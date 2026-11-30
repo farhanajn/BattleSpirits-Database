@@ -40,6 +40,7 @@ import {
   type ImportExecutionResult,
   type RejectedCatalogCard,
 } from './catalogSyncService.ts';
+import { resolveCatalogRuntimeDir } from './catalogStorage.ts';
 
 export type RepairMode =
   | 'all_incomplete'
@@ -160,13 +161,6 @@ export interface CatalogRepairBatchResult {
   repairState: CatalogRepairState;
 }
 
-const DEFAULT_RUNTIME_DIR =
-  process.env.CATALOG_RUNTIME_DIR || path.join('/tmp', 'spiritsdex-runtime');
-const DEFAULT_REPAIR_STATE_FILE = path.join(
-  DEFAULT_RUNTIME_DIR,
-  'catalog-repair-state.json'
-);
-
 interface PublicCardsJsonFile {
   version?: number;
   generatedAt?: string;
@@ -180,7 +174,7 @@ function getDefaultPublicCardsPath(overridePath?: string): string {
 }
 
 function getRepairStatePath(overridePath?: string): string {
-  return overridePath || DEFAULT_REPAIR_STATE_FILE;
+  return overridePath || path.join(resolveCatalogRuntimeDir(), 'catalog-repair-state.json');
 }
 
 function createEmptyRepairState(): CatalogRepairState {
@@ -1503,20 +1497,14 @@ export async function runCatalogRepairBatch(
         reprocessedCount: number;
         recoveredToReadyCount: number;
         addedCardsCount: number;
+        retrySummary?: unknown;
       }
     | undefined;
 
   if (mode === 'reprocess_rejected' || options?.autoImportRecovered) {
-    // Flag non-card titles inside discoveredCards before reprocessing
     for (const entry of Object.values(state.discoveredCards)) {
       if (entry.imported) continue;
       if (isLikelyNonCardWikiTitle(entry.sourceWikiTitle || entry.card.wikiTitle || entry.card.name)) {
-        entry.card = {
-          ...entry.card,
-          isWikiLoaded: false,
-          needsManualReview: true,
-          completionStatus: 'needs_review',
-        };
         entry.approvedForImport = false;
         syncStateDirty = true;
       }
@@ -1528,6 +1516,7 @@ export async function runCatalogRepairBatch(
 
     const repRes = await reprocessAndRetryCatalogEntries(
       {
+        mode: 'recoverable',
         setCodes: options?.setCodes,
         autoImport: Boolean(options?.autoImportRecovered || mode === 'reprocess_rejected'),
         rehydrateSynthetic: true,
@@ -1535,11 +1524,13 @@ export async function runCatalogRepairBatch(
       buildCatalogDeps(deps)
     );
     const addedCardsCount = repRes.importResult?.addedCardsCount ?? 0;
-    repairState.stats.recoveredRejected += repRes.recoveredToReadyCount + addedCardsCount;
+    repairState.stats.recoveredRejected +=
+      repRes.retrySummary?.resolvedCount ?? repRes.recoveredToReadyCount + addedCardsCount;
     reprocessResult = {
       reprocessedCount: repRes.reprocessedCount,
       recoveredToReadyCount: repRes.recoveredToReadyCount,
       addedCardsCount,
+      retrySummary: repRes.retrySummary,
     };
   }
 

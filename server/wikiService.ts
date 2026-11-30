@@ -1762,8 +1762,37 @@ function pickBestTaggedCardBlock(
 }
 
 let activeWikiRequests = 0;
-const MAX_WIKI_CONCURRENCY = 10;
+const MAX_WIKI_CONCURRENCY = 6;
+const WIKI_REQUEST_JITTER_MS = 35;
 const wikiWaitQueue: Array<() => void> = [];
+
+export interface WikiRequestStats {
+  totalRequests: number;
+  failedRequests: number;
+  retriedRequests: number;
+  lastError: string | null;
+  lastFailedAt: string | null;
+}
+
+const wikiRequestStats: WikiRequestStats = {
+  totalRequests: 0,
+  failedRequests: 0,
+  retriedRequests: 0,
+  lastError: null,
+  lastFailedAt: null,
+};
+
+export function getWikiRequestStats(): WikiRequestStats {
+  return { ...wikiRequestStats };
+}
+
+export function resetWikiRequestStats(): void {
+  wikiRequestStats.totalRequests = 0;
+  wikiRequestStats.failedRequests = 0;
+  wikiRequestStats.retriedRequests = 0;
+  wikiRequestStats.lastError = null;
+  wikiRequestStats.lastFailedAt = null;
+}
 
 async function withWikiSemaphore<T>(task: () => Promise<T>): Promise<T> {
   if (activeWikiRequests >= MAX_WIKI_CONCURRENCY) {
@@ -1771,6 +1800,12 @@ async function withWikiSemaphore<T>(task: () => Promise<T>): Promise<T> {
   }
   activeWikiRequests++;
   try {
+    if (WIKI_REQUEST_JITTER_MS > 0 && wikiRequestStats.totalRequests > 0) {
+      const jitter = Math.floor(Math.random() * WIKI_REQUEST_JITTER_MS);
+      if (jitter > 5) {
+        await new Promise((r) => setTimeout(r, jitter));
+      }
+    }
     return await task();
   } finally {
     activeWikiRequests--;
@@ -1782,8 +1817,8 @@ async function withWikiSemaphore<T>(task: () => Promise<T>): Promise<T> {
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
-  maxAttempts = 3,
-  timeoutMs = 10000
+  maxAttempts = 4,
+  timeoutMs = 12000
 ): Promise<Response> {
   let lastError: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -1794,8 +1829,12 @@ async function fetchWithRetry(
       clearTimeout(timer);
       if (res.status === 429 || (res.status >= 500 && res.status < 600)) {
         const retryAfterRaw = res.headers.get('retry-after');
-        const retryAfterMs = retryAfterRaw ? Math.min(5000, Math.max(300, Number(retryAfterRaw) * 1000 || 500)) : 350 * 2 ** attempt;
+        const jitterMs = Math.floor(Math.random() * 180);
+        const retryAfterMs = retryAfterRaw
+          ? Math.min(8000, Math.max(400, (Number(retryAfterRaw) * 1000 || 600) + jitterMs))
+          : Math.min(6000, 400 * 2 ** attempt + jitterMs);
         if (attempt < maxAttempts - 1) {
+          wikiRequestStats.retriedRequests++;
           await new Promise((r) => setTimeout(r, retryAfterMs));
           continue;
         }
@@ -1805,22 +1844,33 @@ async function fetchWithRetry(
       clearTimeout(timer);
       lastError = err;
       if (attempt < maxAttempts - 1) {
-        await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+        wikiRequestStats.retriedRequests++;
+        const backoff = Math.min(5000, 300 * 2 ** attempt + Math.floor(Math.random() * 150));
+        await new Promise((r) => setTimeout(r, backoff));
         continue;
       }
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('Wiki request failed');
+  const msg = lastError instanceof Error ? lastError.message : 'Wiki request failed';
+  wikiRequestStats.failedRequests++;
+  wikiRequestStats.lastError = msg;
+  wikiRequestStats.lastFailedAt = new Date().toISOString();
+  throw lastError instanceof Error ? lastError : new Error(msg);
 }
 
 export async function fetchWikiJson(params: Record<string, string>): Promise<Record<string, unknown>> {
   const search = new URLSearchParams({ ...params, format: 'json' });
   return withWikiSemaphore(async () => {
+    wikiRequestStats.totalRequests++;
     const res = await fetchWithRetry(`${WIKI_API}?${search.toString()}`, {
       headers: { 'User-Agent': USER_AGENT },
     });
     if (!res.ok) {
-      throw new Error(`Wiki API HTTP ${res.status}`);
+      const errMsg = `Wiki API HTTP ${res.status}`;
+      wikiRequestStats.failedRequests++;
+      wikiRequestStats.lastError = errMsg;
+      wikiRequestStats.lastFailedAt = new Date().toISOString();
+      throw new Error(errMsg);
     }
     const jsonPromise = res.json() as Promise<Record<string, unknown>>;
     return await Promise.race([
@@ -1858,60 +1908,102 @@ export async function batchFetchWikiPages(titles: string[]): Promise<Map<string,
     chunks.push(toFetch.slice(i, i + 50));
   }
 
+  type BatchQueryPage = {
+    title?: string;
+    revisions?: { slots?: { main?: { '*'?: string } } }[];
+    images?: { title?: string }[];
+  };
+  type BatchQueryResponse = {
+    batchcomplete?: string | boolean;
+    continue?: Record<string, string>;
+    query?: {
+      normalized?: { from: string; to: string }[];
+      redirects?: { from: string; to: string }[];
+      pages?: Record<string, BatchQueryPage>;
+    };
+  };
+
   await Promise.all(
     chunks.map(async (chunk) => {
       if (chunk.length === 0) return;
       try {
-        const json = (await fetchWikiJson({
-          action: 'query',
-          titles: chunk.join('|'),
-          prop: 'revisions|images',
-          rvprop: 'content',
-          rvslots: 'main',
-          imlimit: '500',
-          redirects: '1',
-        })) as {
-          query?: {
-            normalized?: { from: string; to: string }[];
-            redirects?: { from: string; to: string }[];
-            pages?: Record<
-              string,
-              {
-                title?: string;
-                revisions?: { slots?: { main?: { '*'?: string } } }[];
-                images?: { title?: string }[];
-              }
-            >;
-          };
-        };
-
-        const pages = json.query?.pages || {};
-        const titleToBundle = new Map<string, WikiPageBundle>();
-        for (const p of Object.values(pages)) {
-          const content = p.revisions?.[0]?.slots?.main?.['*'] || '';
-          const imgs = (p.images || [])
-            .map((img) => img.title || '')
-            .filter(Boolean);
-          if (p.title && (content || imgs.length > 0)) {
-            titleToBundle.set(p.title, { wikitext: content, pageImages: imgs });
-          }
-        }
-
+        const titleToBundle = new Map<string, { wikitext: string; pageImagesSet: Set<string> }>();
         const redirectMap = new Map<string, string>();
-        for (const r of json.query?.redirects || []) {
-          redirectMap.set(r.from, r.to);
-        }
         const normMap = new Map<string, string>();
-        for (const n of json.query?.normalized || []) {
-          normMap.set(n.from, n.to);
+        const visitedContinueKeys = new Set<string>();
+        let continueParams: Record<string, string> = {};
+        let rounds = 0;
+
+        while (rounds < 25) {
+          rounds++;
+          const params: Record<string, string> = {
+            action: 'query',
+            titles: chunk.join('|'),
+            prop: 'revisions|images',
+            rvprop: 'content',
+            rvslots: 'main',
+            imlimit: '500',
+            redirects: '1',
+            ...continueParams,
+          };
+          const json = (await fetchWikiJson(params)) as BatchQueryResponse;
+
+          for (const r of json.query?.redirects || []) {
+            if (r.from && r.to) redirectMap.set(r.from, r.to);
+          }
+          for (const n of json.query?.normalized || []) {
+            if (n.from && n.to) normMap.set(n.from, n.to);
+          }
+
+          const pages = json.query?.pages || {};
+          for (const p of Object.values(pages)) {
+            if (!p.title) continue;
+            const content = p.revisions?.[0]?.slots?.main?.['*'] || '';
+            const imgs = (p.images || [])
+              .map((img) => img.title || '')
+              .filter(Boolean);
+            const existing = titleToBundle.get(p.title) || {
+              wikitext: '',
+              pageImagesSet: new Set<string>(),
+            };
+            if (content && !existing.wikitext) {
+              existing.wikitext = content;
+            }
+            for (const img of imgs) {
+              existing.pageImagesSet.add(img);
+            }
+            if (existing.wikitext || existing.pageImagesSet.size > 0) {
+              titleToBundle.set(p.title, existing);
+            }
+          }
+
+          const cont = json.continue;
+          if (!cont || typeof cont !== 'object' || Object.keys(cont).length === 0) {
+            break;
+          }
+          const nextEntries = Object.entries(cont)
+            .filter(([k, v]) => k !== 'continue' && v !== undefined && v !== null)
+            .map(([k, v]) => [k, String(v)] as const);
+          const tokenKey = nextEntries.map(([k, v]) => `${k}=${v}`).sort().join('&');
+          if (!tokenKey || visitedContinueKeys.has(tokenKey)) {
+            break;
+          }
+          visitedContinueKeys.add(tokenKey);
+          continueParams = Object.fromEntries(
+            Object.entries(cont).map(([k, v]) => [k, String(v)])
+          );
         }
 
         for (const origTitle of chunk) {
           const normalized = normMap.get(origTitle) || origTitle;
           const finalTitle = redirectMap.get(normalized) || normalized;
-          const bundle =
+          const accumulated =
             titleToBundle.get(finalTitle) || titleToBundle.get(normalized);
-          if (bundle && bundle.wikitext) {
+          if (accumulated && accumulated.wikitext) {
+            const bundle: WikiPageBundle = {
+              wikitext: accumulated.wikitext,
+              pageImages: Array.from(accumulated.pageImagesSet),
+            };
             result.set(origTitle, bundle);
             pageBundleCache.set(origTitle, {
               value: bundle,
@@ -1923,8 +2015,11 @@ export async function batchFetchWikiPages(titles: string[]): Promise<Map<string,
             });
           }
         }
-      } catch {
-        // tolerate individual chunk error cleanly
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Batch page fetch failed';
+        wikiRequestStats.failedRequests++;
+        wikiRequestStats.lastError = msg;
+        wikiRequestStats.lastFailedAt = new Date().toISOString();
       }
     })
   );
@@ -2093,10 +2188,10 @@ export function hydrateCardFromWikitext(
       ? { Ultimate: 1 }
       : families.some((f) => /grandwalker/i.test(f)) || /grandwalker/i.test(subtypeLabel || '')
       ? { God: 1 }
-      : type === 'Spirit' && Object.keys(base.symbols).length === 0
+      : type === 'Spirit' && Object.keys(base.symbols || {}).length === 0
       ? { [color]: 1 }
-      : Object.keys(base.symbols).length > 0
-      ? base.symbols
+      : Object.keys(base.symbols || {}).length > 0
+      ? (base.symbols || {})
       : { [color]: 1 };
 
   const rawLevelStr = extractTabberSegment(fields.level || '', isRevival);
@@ -2203,6 +2298,7 @@ export function hydrateCardFromWikitext(
   const illustrator =
     cleanWikitextInline(fields.artist1 || '') ||
     cleanWikitextInline(fields.artist || '') ||
+    cleanWikitextInline(fields.illust || '') ||
     cleanWikitextInline(fields.illustrator || '') ||
     base.illustrator;
 
@@ -2340,6 +2436,18 @@ export function hydrateCardFromWikitext(
     finalResolvedSymbols = {};
   }
 
+  // Preserve Tensei / Rebirth Side B identity from {{Reborn|...}} header template when cardNumber lacks (A)/(B)
+  const hasRebornBanner = /\{\{\s*Reborn\s*\|/i.test(wikitext);
+  if (
+    hasRebornBanner &&
+    !/\([AB]\)\s*$/i.test(base.cardNumber || '') &&
+    !/\bside\s*[ab]\b/i.test(resolvedSubtypeLabel || '')
+  ) {
+    resolvedSubtypeLabel = resolvedSubtypeLabel
+      ? `${resolvedSubtypeLabel} · Side B`
+      : 'Side B';
+  }
+
   const restriction = resolveCardRestriction(
     base.cardNumber,
     base.name,
@@ -2388,7 +2496,7 @@ export function hydrateCardFromWikitext(
     braveCondition: braveCond,
     summonCondition: summonCond,
     effects,
-    keywords: Array.from(new Set([...keywordsRaw, ...base.keywords])),
+    keywords: Array.from(new Set([...keywordsRaw, ...(base.keywords || [])])),
     flavorText,
     illustrator,
     artworkImage: primaryArtUrl,
@@ -2630,15 +2738,30 @@ export function extractPromoSectionsAndLinkedSets(
         );
       if (!isKnownPromoPageShape) continue;
 
-      const normalizedCode = target
-        .toUpperCase()
-        .replace(/\s+PROMO$/i, 'PROMO')
-        .replace(/^KFC\s*PROMO$/i, 'KFC')
-        .replace(/^EX\s*PROMO$/i, 'EXPROMO')
-        .replace(/^X(\d+)\s*PROMO$/i, 'X$1')
-        .replace(/[^A-Z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 40);
+      const PROMO_HUB_TITLE_TO_CODE: Record<string, string> = {
+        'promo cards': 'PROMO-X',
+        'promo cards/promo x-rares': 'PROMO-PX',
+        'promo cards/regular promos': 'PROMO-REG',
+        'promo cards/campaign promos': 'PROMO-CMP',
+        'promo cards/limited pack promos': 'PROMO-LIM',
+        'promo cards/jump promos': 'PROMO-JMP',
+        'promo cards/anime promos': 'PROMO-ANM',
+        'standard promo cards/regular promos': 'RP26-STD',
+        'standard promo cards/promo x-rares': 'PX26-STD',
+      };
+      const canonicalHubCode = PROMO_HUB_TITLE_TO_CODE[target.toLowerCase()];
+
+      const normalizedCode =
+        canonicalHubCode ||
+        target
+          .toUpperCase()
+          .replace(/\s+PROMO$/i, 'PROMO')
+          .replace(/^KFC\s*PROMO$/i, 'KFC')
+          .replace(/^EX\s*PROMO$/i, 'EXPROMO')
+          .replace(/^X(\d+)\s*PROMO$/i, 'X$1')
+          .replace(/[^A-Z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 40);
 
       if (!normalizedCode) continue;
       const sourceKind: ExtractedPromoSectionSet['sourceKind'] =
@@ -2648,6 +2771,8 @@ export function extractPromoSectionsAndLinkedSets(
           ? 'event_prize'
           : /campaign|^CP\d+/i.test(target)
           ? 'campaign'
+          : /x-?rare/i.test(target)
+          ? 'px_series'
           : 'promo_list';
 
       addResult({
@@ -2656,7 +2781,7 @@ export function extractPromoSectionsAndLinkedSets(
           : normalizedCode,
         name: display,
         wikiTitle: target,
-        formats,
+        formats: /standard promo/i.test(target) ? ['Standard', 'Eternal'] : formats,
         sourceKind,
       });
     }
@@ -2831,21 +2956,24 @@ export function parseSetTableRows(
           sectionIsToken = /\btoken\b/i.test(secText);
         }
 
-        // Capture header column layout robustly (supports both `!!` multi-line and single-line `! scope="col"` headers)
-        if (row.includes('! scope="col"') || /^\s*!/m.test(row)) {
+        // Capture header column layout robustly (supports `!` headers AND pipe-delimited `|'''Number'''|'''Name'''|` header rows)
+        const looksLikePipeHeader =
+          !row.includes('[[') &&
+          /'''\s*(?:Number|Card\s*Name|Name|Color|Type|Rarity)\s*'''/i.test(row);
+        if (row.includes('! scope="col"') || /^\s*!/m.test(row) || looksLikePipeHeader) {
           const splitHeaderRow = row
-            .replace(/!!/g, '\n!')
+            .replace(/!!|\|\|/g, '\n!')
             .replace(
-              /!\s*(?=(?:scope|width|align|valign|style|class|colspan|rowspan)\s*=|''')/gi,
+              /[!|]\s*(?=(?:scope|width|align|valign|style|class|colspan|rowspan)\s*=|''')/gi,
               '\n!'
             );
           const headerCells = splitHeaderRow
             .split('\n')
             .map((l) => l.trim())
-            .filter((l) => l.startsWith('!') && !/colspan\s*=/i.test(l))
+            .filter((l) => (l.startsWith('!') || (looksLikePipeHeader && l.startsWith('|'))) && !/colspan\s*=/i.test(l))
             .map((l) =>
               cleanWikitextInline(
-                l.replace(/^!+(?:\s*(?:scope|width|align|valign|style|class)\s*=\s*"?[^"|]*"?\s*)*\|?/i, '')
+                l.replace(/^[!|]+(?:\s*(?:scope|width|align|valign|style|class)\s*=\s*"?[^"|]*"?\s*)*\|?/i, '')
               ).toLowerCase()
             )
             .filter(Boolean);

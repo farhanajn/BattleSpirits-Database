@@ -8,6 +8,7 @@ import {
   listManualCardMappings,
 } from './manualCardMappings.ts';
 import { fetchWikiJson, WIKI_BASE } from './wikiService.ts';
+import { resolveCatalogRuntimeDir } from './catalogStorage.ts';
 
 export type ArtworkValidationStatus =
   | 'healthy'
@@ -90,12 +91,9 @@ export interface ManualValidationDependencies {
   intervalHours?: number;
 }
 
-const DEFAULT_RUNTIME_DIR =
-  process.env.SPIRITSDEX_RUNTIME_DIR || '/tmp/spiritsdex-runtime';
-const DEFAULT_VALIDATION_STATE_FILE = path.join(
-  DEFAULT_RUNTIME_DIR,
-  'manual-validation-state.json'
-);
+function getDefaultValidationStateFile(): string {
+  return path.join(resolveCatalogRuntimeDir(), 'manual-validation-state.json');
+}
 
 const DISALLOWED_ICON_RE =
   /(?:^|[_/\s:-])(?:(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all)[_\s]+)?(?:core|symbol|gem|ex[_\s]+symbol)(?:[_.\s]|$)|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|button|banner\.jpe?g|flash\d+\.png|bursticon)/i;
@@ -276,7 +274,7 @@ function createEmptyState(): ManualValidationState {
 }
 
 export function loadValidationState(
-  stateFilePath = DEFAULT_VALIDATION_STATE_FILE
+  stateFilePath = getDefaultValidationStateFile()
 ): ManualValidationState {
   try {
     if (fs.existsSync(stateFilePath)) {
@@ -299,7 +297,7 @@ export function loadValidationState(
 
 export function saveValidationState(
   state: ManualValidationState,
-  stateFilePath = DEFAULT_VALIDATION_STATE_FILE
+  stateFilePath = getDefaultValidationStateFile()
 ): void {
   ensureDir(stateFilePath);
   state.updatedAt = new Date().toISOString();
@@ -315,7 +313,7 @@ export function saveValidationState(
 export function syncMappingsIntoValidationState(
   deps?: ManualValidationDependencies
 ): { state: ManualValidationState; entriesByKey: Map<string, ManualCardMapping> } {
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   const state = loadValidationState(filePath);
   const mappings = (deps?.mappingsProvider || listManualCardMappings)();
   const entriesByKey = new Map<string, ManualCardMapping>();
@@ -346,7 +344,7 @@ export function mergeFirestoreValidationRecords(
   incomingRecords: ArtworkValidationRecord[],
   deps?: ManualValidationDependencies
 ): { mergedCount: number; summary: ManualValidationSummary } {
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   const { state } = syncMappingsIntoValidationState(deps);
   let mergedCount = 0;
 
@@ -875,7 +873,7 @@ export function getValidationDashboardSnapshot(
   cycle: ValidationCycleProgress;
   scheduler: ValidationSchedulerState;
 } {
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   const { state } = syncMappingsIntoValidationState(deps);
   const allRecords = Object.values(state.records);
   const summary = summarizeValidationRecords(allRecords);
@@ -928,7 +926,7 @@ export async function runManualValidationJob(
   records: ArtworkValidationRecord[];
   cycle: ValidationCycleProgress;
 }> {
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   if (runningLocks.has(filePath)) {
     const snap = getValidationDashboardSnapshot(undefined, deps);
     return { skippedOverlap: true, ...snap };
@@ -1026,7 +1024,7 @@ export async function validateSingleMappingByKey(
   mappingKey: string,
   deps?: ManualValidationDependencies
 ): Promise<ArtworkValidationRecord | null> {
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   const { state, entriesByKey } = syncMappingsIntoValidationState(deps);
   if (!entriesByKey.has(mappingKey)) return null;
 
@@ -1041,7 +1039,7 @@ export async function validateSingleMappingByKey(
 export async function triggerScheduledValidation(deps?: ManualValidationDependencies) {
   const nowFn = deps?.nowFn || Date.now;
   const intervalHours = resolveIntervalHours(deps?.intervalHours);
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
   const state = loadValidationState(filePath);
 
   const resumePending = state.cycle.status === 'running' && state.cycle.pendingKeys.length > 0;
@@ -1068,7 +1066,7 @@ export async function triggerScheduledValidation(deps?: ManualValidationDependen
 export function startManualValidationScheduler(deps?: ManualValidationDependencies): () => void {
   const intervalHours = resolveIntervalHours(deps?.intervalHours);
   const intervalMs = Math.max(60_000, Math.round(intervalHours * 3600_000));
-  const filePath = deps?.stateFilePath || DEFAULT_VALIDATION_STATE_FILE;
+  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
 
   // Record next run estimate immediately if empty
   const { state } = syncMappingsIntoValidationState(deps);

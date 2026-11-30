@@ -21,6 +21,7 @@ import { useAdmin } from '../hooks/useAdmin';
 import {
   type ClientArtworkValidationRecord,
   fetchValidationRecordsFromFirestore,
+  invalidatePublishedCatalogCache,
   publishCatalogAdditionsToFirestore,
   syncValidationRecordsToFirestore,
 } from '../utils/catalogCloudSync';
@@ -54,14 +55,24 @@ interface CatalogOverview {
   promoCardsFound?: number;
   promoCardsMissing?: number;
   totalWikiCardsDiscovered: number;
+  totalUniqueCardsDiscovered?: number;
   existingCardsMatched: number;
   missingCards: number;
+  eligibleForImportCount?: number;
   updatedMetadataCards: number;
   cardsPendingReview: number;
   potentialDuplicates: number;
   incompleteMetadataCards: number;
   missingArtworkCards: number;
   importedCardsCount: number;
+  rejectedOrSkippedCount?: number;
+  remainingToImportCount?: number;
+  failedWikiRequestsCount?: number;
+  failedFirestoreWritesCount?: number;
+  lastSuccessfulReconciliationAt?: string | null;
+  globalDiscoveryCompleted?: boolean;
+  globalDiscoveryProcessed?: number;
+  globalDiscoveryTotal?: number;
   coverageComplete?: boolean;
   coverageWarning?: string | null;
   sourceCoverage?: SourceCoverageBucketRow[];
@@ -150,6 +161,8 @@ interface RejectedCatalogCardRow {
   missingFields: string[];
   duplicateMatch?: string;
   classification: string;
+  wikiPageType?: string;
+  matchConfidence?: number;
 }
 
 interface FailedImportDiagnosticRow {
@@ -160,6 +173,31 @@ interface FailedImportDiagnosticRow {
   diagnosticCategory?: RejectionDiagnosticCategory;
   recoverable?: boolean;
   recommendedAction?: string;
+}
+
+interface CatalogRetrySummaryRow {
+  mode: 'recoverable' | 'single' | 'needs_review' | 'all';
+  ranAt: string;
+  recoverableFound: number;
+  reprocessedCount: number;
+  recoveredToReadyCount: number;
+  importedCount: number;
+  matchedExistingCount: number;
+  updatedExistingCount: number;
+  extractedFromSetPagesCount: number;
+  nonCardExcludedCount: number;
+  resolvedCount: number;
+  stillRecoverableCount: number;
+  needsReviewRemainingCount: number;
+  failedAgainCount: number;
+  failureReasons: Array<{
+    category: RejectionDiagnosticCategory;
+    reason: string;
+    count: number;
+    sampleCardNumbers: string[];
+  }>;
+  nextCursor?: string | null;
+  remainingBatchCount?: number;
 }
 
 interface ImportValidationPreview {
@@ -321,7 +359,13 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   const [validationPreview, setValidationPreview] = useState<ImportValidationPreview | null>(null);
   const [rejectedCards, setRejectedCards] = useState<RejectedCatalogCardRow[]>([]);
   const [confirmedDuplicatesCount, setConfirmedDuplicatesCount] = useState<number>(0);
+  const [nonCardExcludedCount, setNonCardExcludedCount] = useState<number>(0);
+  const [setPagesReconciledCount, setSetPagesReconciledCount] = useState<number>(0);
   const [diagnosticFilter, setDiagnosticFilter] = useState<string>('all');
+  const [showAllDiagnostics, setShowAllDiagnostics] = useState<boolean>(false);
+  const [selectedReviewKeys, setSelectedReviewKeys] = useState<string[]>([]);
+  const [retryingSingleKey, setRetryingSingleKey] = useState<string | null>(null);
+  const [retrySummary, setRetrySummary] = useState<CatalogRetrySummaryRow | null>(null);
   const [failedImports, setFailedImports] = useState<FailedImportDiagnosticRow[]>([]);
   const [cloudSyncFailures, setCloudSyncFailures] = useState<{
     sets: Array<{ setCode: string; error: string }>;
@@ -337,9 +381,17 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   } | null>(null);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [autoScanning, setAutoScanning] = useState(false);
+  const [autoImporting, setAutoImporting] = useState(false);
+  const [globalDiscovering, setGlobalDiscovering] = useState(false);
+  const [importBatchProgress, setImportBatchProgress] = useState<{
+    importedSoFar: number;
+    remaining: number;
+  } | null>(null);
   const [importingSetCode, setImportingSetCode] = useState<string | null>(null);
   const [scanningSetCode, setScanningSetCode] = useState<string | null>(null);
   const stopAutoScanRef = useRef(false);
+  const stopAutoImportRef = useRef(false);
+  const stopGlobalDiscoveryRef = useRef(false);
   const rehydratedValidationRef = useRef(false);
 
   // Validation state
@@ -384,6 +436,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       setValidationPreview(null);
       setRejectedCards([]);
       setFailedImports([]);
+      setRetrySummary(null);
+      setSelectedReviewKeys([]);
+      setNonCardExcludedCount(0);
+      setSetPagesReconciledCount(0);
       setCloudSyncFailures(null);
       setValSummary(null);
       setValRecords([]);
@@ -414,6 +470,20 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       setReviewCards(Array.isArray(data.cards) ? data.cards : []);
       setTotalFilteredCards(Number(data.totalFilteredCards || 0));
       setErrorLogs(Array.isArray(data.errorLogs) ? data.errorLogs : []);
+      if (data.diagnostics) {
+        setRejectedCards(
+          Array.isArray(data.diagnostics.rejectedCards) ? data.diagnostics.rejectedCards : []
+        );
+        setFailedImports(
+          Array.isArray(data.diagnostics.failedImports) ? data.diagnostics.failedImports : []
+        );
+        setConfirmedDuplicatesCount(Number(data.diagnostics.confirmedDuplicatesCount || 0));
+        setNonCardExcludedCount(Number(data.diagnostics.nonCardExcludedCount || 0));
+        setSetPagesReconciledCount(Number(data.diagnostics.setPagesReconciledCount || 0));
+        if (data.diagnostics.lastRetrySummary) {
+          setRetrySummary(data.diagnostics.lastRetrySummary);
+        }
+      }
     } catch {
       // ignore transient network errors
     }
@@ -534,7 +604,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Discovery failed');
       onNotify?.(
-        `Discovered ${data.totalDiscovered} Wiki sets (${data.addedCount} new, ${data.numberOnlyCount} number-only)`
+        `Discovered ${data.totalDiscovered} Wiki sets (${data.newlyDiscoveredCount ?? data.addedCount ?? 0} new, ${data.numberOnlyCount} number-only)`
       );
       await loadCatalogStatus();
     } catch (err) {
@@ -542,6 +612,50 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     } finally {
       setCatalogBusy(false);
     }
+  };
+
+  const handleDiscoverCardsGlobal = async () => {
+    stopGlobalDiscoveryRef.current = false;
+    setGlobalDiscovering(true);
+    setCatalogBusy(true);
+    let totalProcessed = 0;
+    let totalNewCards = 0;
+    try {
+      for (let round = 0; round < 120; round++) {
+        if (stopGlobalDiscoveryRef.current) {
+          onNotify?.(
+            `Global card discovery paused (${totalProcessed} Wiki pages inspected, +${totalNewCards} new cards discovered). Click Discover Global Cards to resume.`
+          );
+          break;
+        }
+        const res = await adminFetch('/api/admin/catalog/discover-cards', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batchSize: 150, resume: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Global card discovery failed');
+        totalProcessed += Number(data.processedTitles || 0);
+        totalNewCards += Number(data.newlyDiscoveredCards || 0);
+        if (data.overview) setOverview(data.overview);
+        if (data.completed || Number(data.processedTitles || 0) === 0) {
+          onNotify?.(
+            `Global card index sweep complete: ${totalProcessed} pages scanned, +${totalNewCards} newly discovered cards`
+          );
+          break;
+        }
+      }
+      await loadCatalogStatus();
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Global card discovery failed');
+    } finally {
+      setGlobalDiscovering(false);
+      setCatalogBusy(false);
+    }
+  };
+
+  const handleStopGlobalDiscovery = () => {
+    stopGlobalDiscoveryRef.current = true;
   };
 
   const handleScanBatch = async (mode: 'all' | 'resume' | 'retry_failed') => {
@@ -790,21 +904,35 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     if (!isAdminCloud || !currentUser || (importedSets.length === 0 && importedCards.length === 0)) {
       return '';
     }
+    if (isCloudWriteCooldownActive()) {
+      return ' (saved locally; Cloud sync paused due to Firestore quota cooldown)';
+    }
     try {
       const synced = await publishCatalogAdditionsToFirestore(
         currentUser.uid,
         importedSets,
         importedCards
       );
-      if (synced.failedSets.length > 0 || synced.failedCards.length > 0) {
+      const totalFailures = synced.failedCards.length + synced.failedSets.length;
+      if (totalFailures > 0) {
         setCloudSyncFailures({
           sets: synced.failedSets,
           cards: synced.failedCards,
           failures: Array.isArray(synced.failures) ? synced.failures : [],
         });
+        void adminFetch('/api/admin/catalog/cloud-sync-report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ failedWritesCount: totalFailures }),
+        }).catch(() => {});
         return ` & synced ${synced.pushedCards} cards / ${synced.pushedSets} sets to Cloud (${synced.failedCards.length} card / ${synced.failedSets.length} set failures)`;
       }
       setCloudSyncFailures(null);
+      void adminFetch('/api/admin/catalog/cloud-sync-report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ failedWritesCount: 0 }),
+      }).catch(() => {});
       return ` & synced ${synced.pushedCards} cards / ${synced.pushedSets} sets to Cloud`;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Firestore write error';
@@ -822,58 +950,135 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           },
         ],
       });
+      void adminFetch('/api/admin/catalog/cloud-sync-report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ failedWritesCount: Math.max(1, importedCards.length) }),
+      }).catch(() => {});
       return ` (local import succeeded; Cloud sync error: ${msg})`;
     }
   };
 
-  const handleReprocessAndRetry = async () => {
+  const runReprocessAction = async (payload: {
+    mode?: 'recoverable' | 'single' | 'needs_review' | 'all';
+    discoveryKeys?: string[];
+    discoveryKey?: string;
+    batchSize?: number;
+    cursor?: string | null;
+  }) => {
+    const res = await adminFetch('/api/admin/catalog/reprocess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        autoImport: true,
+        rehydrateSynthetic: true,
+        ...payload,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Reprocess failed');
+
+    const importResult = data.importResult;
+    const importedSets: ProductSet[] = Array.isArray(importResult?.importedSets)
+      ? importResult.importedSets
+      : [];
+    const importedCards: BattleSpiritsCard[] = Array.isArray(importResult?.importedCards)
+      ? importResult.importedCards
+      : [];
+    if (importedSets.length > 0 || importedCards.length > 0) {
+      onCatalogImported?.(importedSets, importedCards);
+    }
+
+    const nextRejected: RejectedCatalogCardRow[] = Array.isArray(data.diagnostics?.rejectedCards)
+      ? data.diagnostics.rejectedCards
+      : Array.isArray(data.validation?.rejectedCards)
+      ? data.validation.rejectedCards
+      : Array.isArray(importResult?.rejectedCards)
+      ? importResult.rejectedCards
+      : [];
+    const nextFailed: FailedImportDiagnosticRow[] = Array.isArray(data.diagnostics?.failedImports)
+      ? data.diagnostics.failedImports
+      : Array.isArray(importResult?.failedImports)
+      ? importResult.failedImports
+      : [];
+
+    setRejectedCards(nextRejected);
+    setFailedImports(nextFailed);
+    setConfirmedDuplicatesCount(
+      Number(
+        data.diagnostics?.confirmedDuplicatesCount ??
+          data.confirmedDuplicatesCount ??
+          importResult?.confirmedDuplicatesCount ??
+          0
+      )
+    );
+    if (data.diagnostics) {
+      setNonCardExcludedCount(Number(data.diagnostics.nonCardExcludedCount || 0));
+      setSetPagesReconciledCount(Number(data.diagnostics.setPagesReconciledCount || 0));
+    }
+    const summary: CatalogRetrySummaryRow | null = data.retrySummary || null;
+    setRetrySummary(summary);
+    setValidationPreview(data.validation || null);
+
+    // Prune resolved keys from checkbox selection
+    const remainingKeySet = new Set(nextRejected.map((r) => r.discoveryKey));
+    setSelectedReviewKeys((prev) => prev.filter((k) => remainingKeySet.has(k)));
+
+    const cloudMsg = await syncAdditionsWithCloud(importedSets, importedCards);
+    if (summary) {
+      onNotify?.(
+        `Reprocessed ${summary.reprocessedCount} entries · Resolved ${summary.resolvedCount} (${summary.importedCount} imported, ${summary.matchedExistingCount} matched existing, ${summary.extractedFromSetPagesCount} sets reconciled, ${summary.nonCardExcludedCount} non-card excluded) · ${summary.stillRecoverableCount} still recoverable${cloudMsg}`
+      );
+    } else {
+      onNotify?.(
+        `Reprocessed ${data.reprocessedCount} entries (${data.recoveredToReadyCount} recovered)${cloudMsg}`
+      );
+    }
+    await loadCatalogStatus();
+  };
+
+  const handleReprocessAndRetry = async (cursor?: string | null) => {
     setCatalogBusy(true);
     try {
-      const res = await adminFetch('/api/admin/catalog/reprocess', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ autoImport: true, rehydrateSynthetic: true }),
+      await runReprocessAction({
+        mode: 'recoverable',
+        batchSize: 200,
+        ...(cursor ? { cursor } : {}),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Reprocess failed');
-
-      const importResult = data.importResult;
-      if (importResult) {
-        const importedSets: ProductSet[] = Array.isArray(importResult.importedSets)
-          ? importResult.importedSets
-          : [];
-        const importedCards: BattleSpiritsCard[] = Array.isArray(importResult.importedCards)
-          ? importResult.importedCards
-          : [];
-        if (importedSets.length > 0 || importedCards.length > 0) {
-          onCatalogImported?.(importedSets, importedCards);
-        }
-        setRejectedCards(
-          Array.isArray(importResult.rejectedCards) ? importResult.rejectedCards : []
-        );
-        setFailedImports(
-          Array.isArray(importResult.failedImports) ? importResult.failedImports : []
-        );
-        setConfirmedDuplicatesCount(
-          Number(importResult.confirmedDuplicatesCount ?? data.confirmedDuplicatesCount ?? 0)
-        );
-        const cloudMsg = await syncAdditionsWithCloud(importedSets, importedCards);
-        onNotify?.(
-          `Reprocessed ${data.reprocessedCount} entries (${data.recoveredToReadyCount} recovered) · imported ${importResult.addedCardsCount} cards${cloudMsg}`
-        );
-      } else {
-        setRejectedCards(
-          Array.isArray(data.validation?.rejectedCards) ? data.validation.rejectedCards : []
-        );
-        setConfirmedDuplicatesCount(Number(data.confirmedDuplicatesCount || 0));
-        setValidationPreview(data.validation || null);
-        onNotify?.(
-          `Reprocessed ${data.reprocessedCount} entries · ${data.recoveredToReadyCount} recovered`
-        );
-      }
-      await loadCatalogStatus();
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Reprocess failed');
+    } finally {
+      setCatalogBusy(false);
+    }
+  };
+
+  const handleRetrySingleEntry = async (discoveryKey: string) => {
+    setRetryingSingleKey(discoveryKey);
+    try {
+      await runReprocessAction({ mode: 'single', discoveryKey });
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Single entry retry failed');
+    } finally {
+      setRetryingSingleKey(null);
+    }
+  };
+
+  const handleReevaluateNeedsReview = async (keysOverride?: string[]) => {
+    setCatalogBusy(true);
+    try {
+      const targetKeys =
+        keysOverride && keysOverride.length > 0
+          ? keysOverride
+          : selectedReviewKeys.length > 0
+          ? selectedReviewKeys
+          : undefined;
+      await runReprocessAction({
+        mode: 'needs_review',
+        ...(targetKeys ? { discoveryKeys: targetKeys } : {}),
+        batchSize: 60,
+      });
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Needs Review re-evaluation failed');
     } finally {
       setCatalogBusy(false);
     }
@@ -889,6 +1094,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         body: JSON.stringify({
           includeMissing: true,
           includeApprovedUpdates: true,
+          batchSize: setCodes && setCodes.length > 0 ? undefined : 250,
           ...(setCodes && setCodes.length > 0 ? { setCodes } : {}),
         }),
       });
@@ -901,14 +1107,25 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         : [];
 
       onCatalogImported?.(importedSets, importedCards);
+      invalidatePublishedCatalogCache();
       setRejectedCards(Array.isArray(data.rejectedCards) ? data.rejectedCards : []);
       setConfirmedDuplicatesCount(Number(data.confirmedDuplicatesCount || 0));
       setFailedImports(Array.isArray(data.failedImports) ? data.failedImports : []);
+      if (typeof data.remainingToImport === 'number') {
+        setImportBatchProgress({
+          importedSoFar: Number(data.addedCardsCount || 0),
+          remaining: data.remainingToImport,
+        });
+      }
 
       const cloudMsg = await syncAdditionsWithCloud(importedSets, importedCards);
 
+      const remMsg =
+        typeof data.remainingToImport === 'number' && data.remainingToImport > 0
+          ? ` · ${data.remainingToImport} remaining`
+          : '';
       onNotify?.(
-        `Imported ${data.addedCardsCount} cards (${data.updatedMetadataCount} updated, ${data.addedSetsCount} sets)${cloudMsg}`
+        `Imported ${data.addedCardsCount} cards (${data.updatedMetadataCount} updated, ${data.addedSetsCount} sets)${remMsg}${cloudMsg}`
       );
       setValidationPreview(null);
       await loadCatalogStatus();
@@ -918,6 +1135,75 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       setCatalogBusy(false);
       setImportingSetCode(null);
     }
+  };
+
+  const handleImportAllBatched = async () => {
+    stopAutoImportRef.current = false;
+    setAutoImporting(true);
+    setCatalogBusy(true);
+    let totalAdded = 0;
+    let totalUpdated = 0;
+    let totalSets = 0;
+    let lastCloudMsg = '';
+    try {
+      for (let round = 0; round < 80; round++) {
+        if (stopAutoImportRef.current) {
+          onNotify?.(
+            `Batched import paused after ${totalAdded} added cards. Click Import All Missing (Batched) to continue.`
+          );
+          break;
+        }
+        const res = await adminFetch('/api/admin/catalog/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            includeMissing: true,
+            includeApprovedUpdates: true,
+            batchSize: 250,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Batched import failed');
+
+        const importedSets: ProductSet[] = Array.isArray(data.importedSets) ? data.importedSets : [];
+        const importedCards: BattleSpiritsCard[] = Array.isArray(data.importedCards)
+          ? data.importedCards
+          : [];
+        if (importedSets.length > 0 || importedCards.length > 0) {
+          onCatalogImported?.(importedSets, importedCards);
+          invalidatePublishedCatalogCache();
+          lastCloudMsg = await syncAdditionsWithCloud(importedSets, importedCards);
+        }
+
+        totalAdded += Number(data.addedCardsCount || 0);
+        totalUpdated += Number(data.updatedMetadataCount || 0);
+        totalSets += Number(data.addedSetsCount || 0);
+        const remaining = Number(data.remainingToImport ?? 0);
+        setImportBatchProgress({ importedSoFar: totalAdded, remaining });
+        setRejectedCards(Array.isArray(data.rejectedCards) ? data.rejectedCards : []);
+        setConfirmedDuplicatesCount(Number(data.confirmedDuplicatesCount || 0));
+        setFailedImports(Array.isArray(data.failedImports) ? data.failedImports : []);
+        if (data.overview) setOverview(data.overview);
+
+        if (remaining <= 0 || Number(data.processedInBatch || 0) === 0) {
+          onNotify?.(
+            `Batched import complete: +${totalAdded} cards, ${totalUpdated} updated, +${totalSets} sets${lastCloudMsg}`
+          );
+          break;
+        }
+      }
+      setValidationPreview(null);
+      await loadCatalogStatus();
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Batched import failed');
+    } finally {
+      setAutoImporting(false);
+      setCatalogBusy(false);
+    }
+  };
+
+  const handleStopAutoImport = () => {
+    stopAutoImportRef.current = true;
   };
 
   const handleSyncAllImportedToCloud = async () => {
@@ -1167,9 +1453,15 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   { label: 'Wiki Cards Found', val: overview?.totalWikiCardsDiscovered ?? 0 },
                   { label: 'Existing Matched', val: overview?.existingCardsMatched ?? 0 },
                   { label: 'Missing Cards', val: overview?.missingCards ?? 0 },
+                  { label: 'Eligible to Import', val: overview?.eligibleForImportCount ?? overview?.missingCards ?? 0 },
+                  { label: 'Imported to Catalog', val: overview?.importedCardsCount ?? 0 },
+                  { label: 'Remaining to Import', val: overview?.remainingToImportCount ?? overview?.missingCards ?? 0 },
                   { label: 'Pending Review', val: overview?.cardsPendingReview ?? 0 },
                   { label: 'Potential Duplicates', val: overview?.potentialDuplicates ?? 0 },
+                  { label: 'Incomplete Metadata', val: overview?.incompleteMetadataCards ?? 0 },
                   { label: 'Missing Artwork', val: overview?.missingArtworkCards ?? 0 },
+                  { label: 'Failed Wiki Requests', val: overview?.failedWikiRequestsCount ?? 0 },
+                  { label: 'Failed Cloud Writes', val: overview?.failedFirestoreWritesCount ?? 0 },
                 ].map((m) => (
                   <div
                     key={m.label}
@@ -1184,6 +1476,21 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   </div>
                 ))}
               </div>
+
+              {overview && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-1">
+                  <span>
+                    Unique Wiki Cards: <strong className="font-mono text-slate-800">{overview.totalUniqueCardsDiscovered ?? overview.totalWikiCardsDiscovered}</strong> · Global Index Swept:{' '}
+                    <strong className="font-mono text-slate-800">
+                      {overview.globalDiscoveryProcessed ?? 0}/{overview.globalDiscoveryTotal ?? 0}
+                    </strong>{' '}
+                    ({overview.globalDiscoveryCompleted ? 'Complete' : 'Resumable'})
+                  </span>
+                  <span>
+                    Last Reconciliation: <strong className="text-slate-800">{formatDateTime(overview.lastSuccessfulReconciliationAt)}</strong>
+                  </span>
+                </div>
+              )}
 
               {/* Action Bar */}
               <div className="flex flex-wrap items-center gap-2">
@@ -1200,6 +1507,27 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   )}
                   <span>Discover Wiki Sets</span>
                 </button>
+
+                {globalDiscovering ? (
+                  <button
+                    type="button"
+                    onClick={handleStopGlobalDiscovery}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Stop Global Card Sweep</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={catalogBusy}
+                    onClick={() => void handleDiscoverCardsGlobal()}
+                    className="min-h-[38px] px-3.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-900 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Discover Global Cards</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1298,11 +1626,32 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   type="button"
                   disabled={catalogBusy || (overview?.missingCards ?? 0) + (overview?.cardsPendingReview ?? 0) === 0}
                   onClick={() => void handleExecuteImport()}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CloudUpload className="w-3.5 h-3.5" />
-                  <span>Import Verified Cards</span>
+                  <span>Import Batch (250)</span>
                 </button>
+
+                {autoImporting ? (
+                  <button
+                    type="button"
+                    onClick={handleStopAutoImport}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Stop Batched Import</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={catalogBusy || (overview?.remainingToImportCount ?? overview?.missingCards ?? 0) === 0}
+                    onClick={() => void handleImportAllBatched()}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>Import All Missing (Batched)</span>
+                  </button>
+                )}
 
                 {isAdminCloud && (
                   <button
@@ -1316,6 +1665,17 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   </button>
                 )}
               </div>
+
+              {(autoImporting || importBatchProgress) && (
+                <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-950 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {autoImporting ? 'Importing verified catalog cards in safe batches...' : 'Last batch import progress'}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    Added: {importBatchProgress?.importedSoFar ?? 0} · Remaining: {importBatchProgress?.remaining ?? overview?.remainingToImportCount ?? 0}
+                  </span>
+                </div>
+              )}
 
               {autoScanning && overview && overview.totalSetsToScan > 0 && (
                 <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1.5">
@@ -1645,34 +2005,78 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   </div>
                 )}
 
-              {(rejectedCards.length > 0 || failedImports.length > 0) && (
-                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2.5">
+              {(rejectedCards.length > 0 || failedImports.length > 0 || retrySummary !== null) && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-semibold">
                         Skipped / Rejected Card Diagnostics ({rejectedCards.length + failedImports.length})
                       </span>
-                      {confirmedDuplicatesCount > 0 && (
+                      {(confirmedDuplicatesCount > 0 || nonCardExcludedCount > 0 || setPagesReconciledCount > 0) && (
                         <span className="ml-2 text-[11px] text-amber-800">
-                          ({confirmedDuplicatesCount} already-in-DB matches excluded cleanly)
+                          ({confirmedDuplicatesCount} already-in-DB matched · {setPagesReconciledCount} sets reconciled · {nonCardExcludedCount} non-card excluded)
                         </span>
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={catalogBusy}
+                        disabled={catalogBusy || Boolean(retryingSingleKey)}
                         onClick={() => void handleReprocessAndRetry()}
                         className="px-2.5 py-1 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
-                        <RotateCcw className="w-3 h-3" />
+                        {catalogBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3 h-3" />
+                        )}
                         <span>Reprocess &amp; Retry Recoverable</span>
                       </button>
+                      {(rejectedCards.some(
+                        (r) =>
+                          (r.diagnosticCategory || 'insufficient_identifying_info') ===
+                          'insufficient_identifying_info'
+                      ) ||
+                        selectedReviewKeys.length > 0) && (
+                        <button
+                          type="button"
+                          disabled={catalogBusy || Boolean(retryingSingleKey)}
+                          onClick={() => void handleReevaluateNeedsReview()}
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>
+                            {selectedReviewKeys.length > 0
+                              ? `Re-evaluate Selected (${selectedReviewKeys.length})`
+                              : 'Re-evaluate Needs Review'}
+                          </span>
+                        </button>
+                      )}
+                      {retrySummary?.nextCursor && (retrySummary.remainingBatchCount ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={catalogBusy || Boolean(retryingSingleKey)}
+                          onClick={() =>
+                            retrySummary.mode === 'needs_review'
+                              ? void runReprocessAction({
+                                  mode: 'needs_review',
+                                  batchSize: 60,
+                                  cursor: retrySummary.nextCursor,
+                                })
+                              : void handleReprocessAndRetry(retrySummary.nextCursor)
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Continue Batch ({retrySummary.remainingBatchCount} left)
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           setRejectedCards([]);
                           setFailedImports([]);
+                          setRetrySummary(null);
+                          setSelectedReviewKeys([]);
                           setDiagnosticFilter('all');
                         }}
                         className="text-[11px] underline text-amber-800 cursor-pointer"
@@ -1682,134 +2086,268 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      { id: 'all', label: `All (${rejectedCards.length + failedImports.length})` },
-                      {
-                        id: 'recoverable',
-                        label: `Recoverable (${rejectedCards.filter((r) => r.recoverable !== false).length + failedImports.filter((f) => f.recoverable !== false).length})`,
-                      },
-                      {
-                        id: 'confirmed_duplicate',
-                        label: `Duplicate (${rejectedCards.filter((r) => r.diagnosticCategory === 'confirmed_duplicate').length})`,
-                      },
-                      {
-                        id: 'insufficient_identifying_info',
-                        label: `Needs Review (${rejectedCards.filter((r) => (r.diagnosticCategory || 'insufficient_identifying_info') === 'insufficient_identifying_info').length})`,
-                      },
-                      {
-                        id: 'invalid_or_unsafe',
-                        label: `Invalid/Unsafe (${rejectedCards.filter((r) => r.diagnosticCategory === 'invalid_or_unsafe' || r.diagnosticCategory === 'unsupported_identifier').length})`,
-                      },
-                    ].map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setDiagnosticFilter(f.id)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer ${
-                          diagnosticFilter === f.id
-                            ? 'bg-amber-900 border-amber-900 text-white'
-                            : 'bg-white border-amber-200 text-amber-900 hover:bg-amber-100'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="max-h-56 overflow-y-auto divide-y divide-amber-200/70">
-                    {failedImports
-                      .filter((f) => {
-                        if (diagnosticFilter === 'all') return true;
-                        if (diagnosticFilter === 'recoverable') return f.recoverable !== false;
-                        return (f.diagnosticCategory || 'database_write_failure') === diagnosticFilter;
-                      })
-                      .map((f) => (
-                        <div key={`fi-${f.discoveryKey}`} className="py-1.5 text-[11px] space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono font-bold">{f.cardNumber}</span>
-                            <span className="font-semibold">{f.name}</span>
-                            <span className="px-1.5 py-0.2 rounded-md bg-red-100 border border-red-200 text-red-900 font-mono text-[10px]">
-                              {f.diagnosticCategory || 'database_write_failure'}
-                            </span>
-                            {f.recoverable !== false && (
-                              <span className="px-1.5 py-0.2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
-                                Recoverable
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-red-800">{f.reason}</div>
-                          {f.recommendedAction && (
-                            <div className="text-[10px] text-amber-900">
-                              Action: {f.recommendedAction}
+                  {retrySummary && (
+                    <div className="p-2.5 rounded-xl bg-white border border-amber-200/90 space-y-2 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">
+                          Last Retry Result ({retrySummary.mode.replace('_', ' ')} ·{' '}
+                          {formatDateTime(retrySummary.ranAt)})
+                        </span>
+                        <span className="font-mono text-slate-600">
+                          Recoverable targeted: {retrySummary.recoverableFound} · Reprocessed:{' '}
+                          {retrySummary.reprocessedCount}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
+                        {[
+                          { label: 'Resolved', val: retrySummary.resolvedCount },
+                          { label: 'Imported', val: retrySummary.importedCount },
+                          { label: 'Matched Existing', val: retrySummary.matchedExistingCount },
+                          { label: 'Sets Reconciled', val: retrySummary.extractedFromSetPagesCount },
+                          { label: 'Non-Card Excluded', val: retrySummary.nonCardExcludedCount },
+                          { label: 'Still Recoverable', val: retrySummary.stillRecoverableCount },
+                          { label: 'Needs Review', val: retrySummary.needsReviewRemainingCount },
+                          { label: 'Failed Again', val: retrySummary.failedAgainCount },
+                        ].map((m) => (
+                          <div
+                            key={m.label}
+                            className="p-1.5 rounded-lg bg-amber-50/70 border border-amber-200/70"
+                          >
+                            <div className="font-mono font-bold text-slate-900 tabular-nums">
+                              {m.val}
                             </div>
-                          )}
-                        </div>
-                      ))}
-                    {rejectedCards
-                      .filter((r) => {
-                        const cat = r.diagnosticCategory || 'insufficient_identifying_info';
-                        if (diagnosticFilter === 'all') return true;
-                        if (diagnosticFilter === 'recoverable') return r.recoverable !== false;
-                        if (diagnosticFilter === 'invalid_or_unsafe') {
-                          return cat === 'invalid_or_unsafe' || cat === 'unsupported_identifier';
-                        }
-                        return cat === diagnosticFilter;
-                      })
-                      .slice(0, 60)
-                      .map((r) => (
-                        <div
-                          key={`rc-${r.discoveryKey}`}
-                          className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono font-bold">{r.cardNumber || '—'}</span>
-                              <span className="font-semibold">{r.name || r.wikiTitle}</span>
-                              <span className="text-slate-600">
-                                ({r.originalSetCode}
-                                {r.normalizedSetCode && r.normalizedSetCode !== r.originalSetCode
-                                  ? ` -> ${r.normalizedSetCode}`
+                            <div className="text-[10px] text-slate-600 leading-tight">
+                              {m.label}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {Array.isArray(retrySummary.failureReasons) &&
+                        retrySummary.failureReasons.length > 0 && (
+                          <div className="space-y-1 pt-1 border-t border-amber-100">
+                            <div className="text-[10px] font-semibold text-slate-700">
+                              Grouped Remaining Reasons:
+                            </div>
+                            {retrySummary.failureReasons.slice(0, 5).map((grp, idx) => (
+                              <div
+                                key={`${grp.category}-${idx}`}
+                                className="text-[10px] text-slate-700 font-mono truncate"
+                              >
+                                [{grp.category}] {grp.count}× — {grp.reason}
+                                {grp.sampleCardNumbers.length > 0
+                                  ? ` (${grp.sampleCardNumbers.join(', ')})`
                                   : ''}
-                                )
-                              </span>
-                              {r.diagnosticCategory && (
-                                <span className="px-1.5 py-0.2 rounded-md bg-white border border-amber-300 text-amber-950 font-mono text-[10px]">
-                                  {r.diagnosticCategory}
-                                </span>
-                              )}
-                              {r.recoverable && (
-                                <span className="px-1.5 py-0.2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
-                                  Recoverable
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-amber-900">
-                              {r.reason}
-                              {r.missingFields.length > 0
-                                ? ` [missing: ${r.missingFields.join(', ')}]`
-                                : ''}
-                              {r.duplicateMatch ? ` [match: ${r.duplicateMatch}]` : ''}
-                            </div>
-                            {r.recommendedAction && (
-                              <div className="text-[10px] text-slate-600">
-                                Action: {r.recommendedAction}
                               </div>
-                            )}
+                            ))}
                           </div>
-                          {(r.classification === 'uncertain' ||
-                            r.classification === 'potential_duplicate') && (
+                        )}
+                    </div>
+                  )}
+
+                  {(rejectedCards.length > 0 || failedImports.length > 0) && (() => {
+                    const filteredFailed = failedImports.filter((f) => {
+                      if (diagnosticFilter === 'all') return true;
+                      if (diagnosticFilter === 'recoverable') return f.recoverable !== false;
+                      return (f.diagnosticCategory || 'database_write_failure') === diagnosticFilter;
+                    });
+                    const filteredRejected = rejectedCards.filter((r) => {
+                      const cat = r.diagnosticCategory || 'insufficient_identifying_info';
+                      if (diagnosticFilter === 'all') return true;
+                      if (diagnosticFilter === 'recoverable') return r.recoverable !== false;
+                      if (diagnosticFilter === 'invalid_or_unsafe') {
+                        return cat === 'invalid_or_unsafe' || cat === 'unsupported_identifier';
+                      }
+                      return cat === diagnosticFilter;
+                    });
+                    const visibleRejected = showAllDiagnostics
+                      ? filteredRejected
+                      : filteredRejected.slice(0, 60);
+
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                              { id: 'all', label: `All (${rejectedCards.length + failedImports.length})` },
+                              {
+                                id: 'recoverable',
+                                label: `Recoverable (${rejectedCards.filter((r) => r.recoverable !== false).length + failedImports.filter((f) => f.recoverable !== false).length})`,
+                              },
+                              {
+                                id: 'confirmed_duplicate',
+                                label: `Duplicate (${rejectedCards.filter((r) => r.diagnosticCategory === 'confirmed_duplicate').length})`,
+                              },
+                              {
+                                id: 'insufficient_identifying_info',
+                                label: `Needs Review (${rejectedCards.filter((r) => (r.diagnosticCategory || 'insufficient_identifying_info') === 'insufficient_identifying_info').length})`,
+                              },
+                              {
+                                id: 'invalid_or_unsafe',
+                                label: `Invalid/Unsafe (${rejectedCards.filter((r) => r.diagnosticCategory === 'invalid_or_unsafe' || r.diagnosticCategory === 'unsupported_identifier').length})`,
+                              },
+                            ].map((f) => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => setDiagnosticFilter(f.id)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer ${
+                                  diagnosticFilter === f.id
+                                    ? 'bg-amber-900 border-amber-900 text-white'
+                                    : 'bg-white border-amber-200 text-amber-900 hover:bg-amber-100'
+                                }`}
+                              >
+                                {f.label}
+                              </button>
+                            ))}
+                          </div>
+                          {filteredRejected.length > 60 && (
                             <button
                               type="button"
-                              onClick={() => void handleToggleApproval(r.discoveryKey, true)}
-                              className="px-2 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-semibold text-amber-950 cursor-pointer shrink-0"
+                              onClick={() => setShowAllDiagnostics((v) => !v)}
+                              className="px-2 py-0.5 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-[10px] font-semibold text-amber-950 cursor-pointer"
                             >
-                              Approve
+                              {showAllDiagnostics
+                                ? 'Show Top 60'
+                                : `Show All (${filteredRejected.length})`}
                             </button>
                           )}
                         </div>
-                      ))}
-                  </div>
+
+                        <div className="max-h-72 overflow-y-auto divide-y divide-amber-200/70">
+                          {filteredFailed.map((f) => (
+                            <div
+                              key={`fi-${f.discoveryKey}`}
+                              className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold">{f.cardNumber}</span>
+                                  <span className="font-semibold">{f.name}</span>
+                                  <span className="px-1.5 py-0.2 rounded-md bg-red-100 border border-red-200 text-red-900 font-mono text-[10px]">
+                                    {f.diagnosticCategory || 'database_write_failure'}
+                                  </span>
+                                  {f.recoverable !== false && (
+                                    <span className="px-1.5 py-0.2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
+                                      Recoverable
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-red-800">{f.reason}</div>
+                                {f.recommendedAction && (
+                                  <div className="text-[10px] text-amber-900">
+                                    Action: {f.recommendedAction}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={catalogBusy || retryingSingleKey === f.discoveryKey}
+                                onClick={() => void handleRetrySingleEntry(f.discoveryKey)}
+                                className="px-2 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-semibold text-amber-950 cursor-pointer shrink-0 disabled:opacity-50"
+                              >
+                                {retryingSingleKey === f.discoveryKey ? 'Retrying...' : 'Retry'}
+                              </button>
+                            </div>
+                          ))}
+
+                          {visibleRejected.map((r) => {
+                            const isNeedsReviewItem =
+                              (r.diagnosticCategory || 'insufficient_identifying_info') ===
+                              'insufficient_identifying_info';
+                            const isChecked = selectedReviewKeys.includes(r.discoveryKey);
+                            return (
+                              <div
+                                key={`rc-${r.discoveryKey}`}
+                                className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                              >
+                                <div className="flex items-start gap-2 min-w-0 flex-1">
+                                  {isNeedsReviewItem && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      aria-label={`Select ${r.name || r.wikiTitle || r.cardNumber}`}
+                                      onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setSelectedReviewKeys((prev) =>
+                                          checked
+                                            ? Array.from(new Set([...prev, r.discoveryKey]))
+                                            : prev.filter((k) => k !== r.discoveryKey)
+                                        );
+                                      }}
+                                      className="mt-1 rounded border-amber-300 cursor-pointer"
+                                    />
+                                  )}
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-mono font-bold">{r.cardNumber || '—'}</span>
+                                      <span className="font-semibold">{r.name || r.wikiTitle}</span>
+                                      <span className="text-slate-600">
+                                        ({r.originalSetCode}
+                                        {r.normalizedSetCode && r.normalizedSetCode !== r.originalSetCode
+                                          ? ` -> ${r.normalizedSetCode}`
+                                          : ''}
+                                        )
+                                      </span>
+                                      {r.diagnosticCategory && (
+                                        <span className="px-1.5 py-0.2 rounded-md bg-white border border-amber-300 text-amber-950 font-mono text-[10px]">
+                                          {r.diagnosticCategory}
+                                        </span>
+                                      )}
+                                      {r.wikiPageType && (
+                                        <span className="px-1.5 py-0.2 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[10px]">
+                                          {r.wikiPageType}
+                                        </span>
+                                      )}
+                                      {r.recoverable && (
+                                        <span className="px-1.5 py-0.2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
+                                          Recoverable
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-amber-900">
+                                      {r.reason}
+                                      {r.missingFields.length > 0
+                                        ? ` [missing: ${r.missingFields.join(', ')}]`
+                                        : ''}
+                                      {r.duplicateMatch ? ` [match: ${r.duplicateMatch}]` : ''}
+                                    </div>
+                                    {r.recommendedAction && (
+                                      <div className="text-[10px] text-slate-600">
+                                        Action: {r.recommendedAction}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {(r.recoverable || r.diagnosticCategory === 'invalid_or_unsafe') && (
+                                    <button
+                                      type="button"
+                                      disabled={catalogBusy || retryingSingleKey === r.discoveryKey}
+                                      onClick={() => void handleRetrySingleEntry(r.discoveryKey)}
+                                      className="px-2 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-semibold text-amber-950 cursor-pointer disabled:opacity-50"
+                                    >
+                                      {retryingSingleKey === r.discoveryKey ? 'Retrying...' : 'Retry'}
+                                    </button>
+                                  )}
+                                  {(r.classification === 'uncertain' ||
+                                    r.classification === 'potential_duplicate') && (
+                                    <button
+                                      type="button"
+                                      disabled={catalogBusy || Boolean(retryingSingleKey)}
+                                      onClick={() => void handleToggleApproval(r.discoveryKey, true)}
+                                      className="px-2 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-900 cursor-pointer disabled:opacity-50"
+                                    >
+                                      Approve
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 

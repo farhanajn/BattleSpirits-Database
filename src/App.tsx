@@ -12,7 +12,7 @@ import {
   Settings,
   Database,
 } from 'lucide-react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   BATTLE_SPIRITS_CARDS,
   PRESET_DECKS,
@@ -37,11 +37,16 @@ import {
 } from './types/card';
 import { SymbolIcon } from './components/SymbolIcon';
 import { CardThumbnail } from './components/CardThumbnail';
-import { FilterControls, FilterSheet } from './components/FilterSheet';
 import { CatalogMenuView } from './components/CatalogMenuView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
 
+const FilterControls = lazy(() =>
+  import('./components/FilterSheet').then((m) => ({ default: m.FilterControls }))
+);
+const FilterSheet = lazy(() =>
+  import('./components/FilterSheet').then((m) => ({ default: m.FilterSheet }))
+);
 const CardDetailSheet = lazy(() =>
   import('./components/CardDetailSheet').then((m) => ({ default: m.CardDetailSheet }))
 );
@@ -51,17 +56,11 @@ const DeckBuilderView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-import { auth, signInWithGoogle, signOutGoogle } from './firebase';
 import {
-  deleteCloudDeck,
-  deleteCloudFolder,
-  fetchUserCloudLibrary,
   isCloudWriteCooldownActive,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
-  syncAllDecksAndFoldersToCloud,
-  syncUserAccountsOnSignIn,
-} from './utils/cloudSync';
+} from './utils/firestoreQuota';
 import { getMaxCardCopies, isTokenCard } from './utils/cardRules';
 import { decodeSharedDeck, SharedDeckPayload } from './utils/deckShare';
 import {
@@ -97,11 +96,7 @@ import {
   DEFAULT_FEATURED_MODE,
   FeaturedCardsMode,
 } from './utils/featuredCards';
-import {
-  readCachedSharedFeaturedConfig,
-  subscribeToSharedFeaturedConfig,
-  updateSharedFeaturedMode,
-} from './utils/featuredConfigSync';
+import { readCachedSharedFeaturedConfig } from './utils/featuredConfigCache';
 import {
   loadFastCachedSets,
   normalizeSetIdentifier,
@@ -109,7 +104,6 @@ import {
   sortSetsForFilterDropdown,
   synchronizeAndIndexSets,
 } from './utils/setMetadataSync';
-import { fetchPublishedCatalogAdditions } from './utils/catalogCloudSync';
 import {
   consolidateCatalogCards,
   consolidateWikiPreviewCards,
@@ -1077,77 +1071,108 @@ export default function App() {
 
   // Listen for Firebase Auth state & sync cloud decks/folders on Google sign-in
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
 
-      if (!user) {
-        cloudHydratedUidRef.current = null;
-        lastSyncedLibrarySignatureRef.current = '';
-        return;
-      }
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        import('firebase/auth'),
+        import('./firebase'),
+        import('./utils/cloudSync'),
+      ])
+        .then(([authMod, firebaseMod, cloudSyncMod]) => {
+          if (cancelled) return;
+          unsub = authMod.onAuthStateChanged(firebaseMod.auth, async (user) => {
+            if (cancelled) return;
+            setCurrentUser(user);
+            setAuthReady(true);
 
-      if (isCloudWriteCooldownActive()) {
-        lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-          foldersRef.current,
-          decksRef.current
-        );
-        cloudHydratedUidRef.current = user.uid;
-        return;
-      }
+            if (!user) {
+              cloudHydratedUidRef.current = null;
+              lastSyncedLibrarySignatureRef.current = '';
+              return;
+            }
 
-      setCloudSyncing(true);
-      try {
-        await syncUserAccountsOnSignIn(user);
-        const cloudLib = await fetchUserCloudLibrary(user.uid);
-        const presetIds = new Set(PRESET_DECKS.map((d) => d.id));
-        const cloudDeckIds = new Set(cloudLib.decks.map((d) => d.id));
-        const localUnsavedDecks = decksRef.current.filter(
-          (d) => !cloudDeckIds.has(d.id) && (cloudLib.decks.length === 0 || !presetIds.has(d.id))
-        );
-        const mergedDecks = [...cloudLib.decks, ...localUnsavedDecks];
+            if (isCloudWriteCooldownActive()) {
+              lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
+                foldersRef.current,
+                decksRef.current
+              );
+              cloudHydratedUidRef.current = user.uid;
+              return;
+            }
 
-        const cloudFolderIds = new Set(cloudLib.folders.map((f) => f.id));
-        const localUnsavedFolders = foldersRef.current.filter((f) => !cloudFolderIds.has(f.id));
-        const mergedFolders = [...cloudLib.folders, ...localUnsavedFolders];
+            setCloudSyncing(true);
+            try {
+              await cloudSyncMod.syncUserAccountsOnSignIn(user);
+              const cloudLib = await cloudSyncMod.fetchUserCloudLibrary(user.uid);
+              const presetIds = new Set(PRESET_DECKS.map((d) => d.id));
+              const cloudDeckIds = new Set(cloudLib.decks.map((d) => d.id));
+              const localUnsavedDecks = decksRef.current.filter(
+                (d) =>
+                  !cloudDeckIds.has(d.id) &&
+                  (cloudLib.decks.length === 0 || !presetIds.has(d.id))
+              );
+              const mergedDecks = [...cloudLib.decks, ...localUnsavedDecks];
 
-        if (mergedFolders.length > 0) {
-          setDeckFolders(mergedFolders);
-        }
-        if (mergedDecks.length > 0) {
-          setDecks(mergedDecks);
-          if (!mergedDecks.some((d) => d.id === activeDeckId)) {
-            setActiveDeckId(mergedDecks[0].id);
+              const cloudFolderIds = new Set(cloudLib.folders.map((f) => f.id));
+              const localUnsavedFolders = foldersRef.current.filter(
+                (f) => !cloudFolderIds.has(f.id)
+              );
+              const mergedFolders = [...cloudLib.folders, ...localUnsavedFolders];
+
+              if (mergedFolders.length > 0) {
+                setDeckFolders(mergedFolders);
+              }
+              if (mergedDecks.length > 0) {
+                setDecks(mergedDecks);
+                if (!mergedDecks.some((d) => d.id === activeDeckId)) {
+                  setActiveDeckId(mergedDecks[0].id);
+                }
+              }
+
+              if (localUnsavedDecks.length > 0 || localUnsavedFolders.length > 0) {
+                await cloudSyncMod.syncAllDecksAndFoldersToCloud(
+                  user.uid,
+                  localUnsavedFolders,
+                  localUnsavedDecks
+                );
+              }
+
+              lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
+                mergedFolders.length > 0 ? mergedFolders : foldersRef.current,
+                mergedDecks.length > 0 ? mergedDecks : decksRef.current
+              );
+              cloudHydratedUidRef.current = user.uid;
+            } catch (err) {
+              if (isFirestoreQuotaError(err)) {
+                markCloudQuotaExhausted();
+                lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
+                  foldersRef.current,
+                  decksRef.current
+                );
+                cloudHydratedUidRef.current = user.uid;
+                showToast('Firestore daily free-tier quota limit reached — decks remain available locally');
+              } else {
+                console.warn('Cloud library sync warning:', err);
+              }
+            } finally {
+              setCloudSyncing(false);
+            }
+          });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAuthReady(true);
           }
-        }
+        });
+    }, 150);
 
-        if (localUnsavedDecks.length > 0 || localUnsavedFolders.length > 0) {
-          await syncAllDecksAndFoldersToCloud(user.uid, localUnsavedFolders, localUnsavedDecks);
-        }
-
-        lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-          mergedFolders.length > 0 ? mergedFolders : foldersRef.current,
-          mergedDecks.length > 0 ? mergedDecks : decksRef.current
-        );
-        cloudHydratedUidRef.current = user.uid;
-      } catch (err) {
-        if (isFirestoreQuotaError(err)) {
-          markCloudQuotaExhausted();
-          lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-            foldersRef.current,
-            decksRef.current
-          );
-          cloudHydratedUidRef.current = user.uid;
-          showToast('Firestore daily free-tier quota limit reached — decks remain available locally');
-        } else {
-          console.warn('Cloud library sync warning:', err);
-        }
-      } finally {
-        setCloudSyncing(false);
-      }
-    });
-
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (unsub) unsub();
+    };
   }, [buildLibrarySyncSignature]);
 
   // Debounced auto-save decks & folders to Firestore whenever signed-in user edits
@@ -1161,7 +1186,10 @@ export default function App() {
     const timer = window.setTimeout(() => {
       if (isCloudWriteCooldownActive()) return;
       setCloudSyncing(true);
-      syncAllDecksAndFoldersToCloud(uid, deckFolders, decks)
+      void import('./utils/cloudSync')
+        .then(({ syncAllDecksAndFoldersToCloud }) =>
+          syncAllDecksAndFoldersToCloud(uid, deckFolders, decks)
+        )
         .then(() => {
           lastSyncedLibrarySignatureRef.current = currentSignature;
         })
@@ -1304,15 +1332,21 @@ export default function App() {
         // Offline / server unavailable — IndexedDB & local bundles handle cleanly
       });
 
-    void fetchPublishedCatalogAdditions().then(({ sets, cards }) => {
-      if (cancelled) return;
-      if (sets.length > 0 || cards.length > 0) {
-        applyImportedCatalogAdditions(sets, cards);
-      }
-    });
+    const cloudTimer = window.setTimeout(() => {
+      void import('./utils/catalogCloudSync')
+        .then(({ fetchPublishedCatalogAdditions }) => fetchPublishedCatalogAdditions())
+        .then(({ sets, cards }) => {
+          if (cancelled) return;
+          if (sets.length > 0 || cards.length > 0) {
+            applyImportedCatalogAdditions(sets, cards);
+          }
+        })
+        .catch(() => {});
+    }, 200);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(cloudTimer);
     };
   }, [applyImportedCatalogAdditions]);
 
@@ -1410,10 +1444,23 @@ export default function App() {
   };
 
   useEffect(() => {
-    const unsub = subscribeToSharedFeaturedConfig((cfg) => {
-      setSharedFeaturedMode(cfg.mode);
-    });
-    return () => unsub();
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    const timer = window.setTimeout(() => {
+      void import('./utils/featuredConfigSync')
+        .then(({ subscribeToSharedFeaturedConfig }) => {
+          if (cancelled) return;
+          unsub = subscribeToSharedFeaturedConfig((cfg) => {
+            setSharedFeaturedMode(cfg.mode);
+          });
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (unsub) unsub();
+    };
   }, []);
 
   const handleChangeSharedFeaturedMode = useCallback(
@@ -1421,6 +1468,7 @@ export default function App() {
       if (!authReady || adminLoading || !isAdmin || !currentUser) {
         throw new Error('Only authenticated administrators can change the Featured Cards mode.');
       }
+      const { updateSharedFeaturedMode } = await import('./utils/featuredConfigSync');
       const updated = await updateSharedFeaturedMode(nextMode, currentUser);
       setSharedFeaturedMode(updated.mode);
     },
@@ -1914,7 +1962,9 @@ export default function App() {
       showToast(`Removed folder "${target.name}" (decks moved to Uncategorized)`);
     }
     if (currentUser) {
-      void deleteCloudFolder(currentUser.uid, folderId).catch(() => {});
+      void import('./utils/cloudSync')
+        .then(({ deleteCloudFolder }) => deleteCloudFolder(currentUser.uid, folderId))
+        .catch(() => {});
     }
   };
 
@@ -1996,7 +2046,9 @@ export default function App() {
       showToast(`Deleted "${target.name}"`);
     }
     if (currentUser) {
-      void deleteCloudDeck(currentUser.uid, deckId).catch(() => {});
+      void import('./utils/cloudSync')
+        .then(({ deleteCloudDeck }) => deleteCloudDeck(currentUser.uid, deckId))
+        .catch(() => {});
     }
   };
 
@@ -2170,6 +2222,7 @@ export default function App() {
     if (signingIn) return;
     setSigningIn(true);
     try {
+      const { signInWithGoogle } = await import('./firebase');
       const user = await signInWithGoogle();
       if (user) {
         showToast(`Signed in as ${user.displayName || user.email || 'Player'} — Cloud Sync active`);
@@ -2188,6 +2241,7 @@ export default function App() {
 
   const handleGoogleSignOut = async () => {
     try {
+      const { signOutGoogle } = await import('./firebase');
       await signOutGoogle();
       showToast('Signed out from Google Cloud');
     } catch {
@@ -2203,6 +2257,7 @@ export default function App() {
     }
     setCloudSyncing(true);
     try {
+      const { syncAllDecksAndFoldersToCloud } = await import('./utils/cloudSync');
       await syncAllDecksAndFoldersToCloud(currentUser.uid, deckFolders, decks, { force: true });
       lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(deckFolders, decks);
       showToast(`Saved ${decks.length} decks to Google Cloud`);
@@ -2347,14 +2402,16 @@ export default function App() {
                 </span>
               </div>
               <div className="p-4 overflow-y-auto flex-1">
-                <FilterControls
-                  filters={filters}
-                  availableSets={availableSets}
-                  availableFamilies={availableFamilies}
-                  availableKeywords={availableKeywords}
-                  onChange={updateFilters}
-                  onReset={() => setFilters(INITIAL_FILTERS)}
-                />
+                <Suspense fallback={null}>
+                  <FilterControls
+                    filters={filters}
+                    availableSets={availableSets}
+                    availableFamilies={availableFamilies}
+                    availableKeywords={availableKeywords}
+                    onChange={updateFilters}
+                    onReset={() => setFilters(INITIAL_FILTERS)}
+                  />
+                </Suspense>
               </div>
             </aside>
 
@@ -3017,17 +3074,21 @@ export default function App() {
       )}
 
       {/* Mobile Filter Bottom Sheet */}
-      <FilterSheet
-        open={filterSheetOpen}
-        resultCount={filteredCards.length}
-        filters={filters}
-        availableSets={availableSets}
-        availableFamilies={availableFamilies}
-        availableKeywords={availableKeywords}
-        onChange={updateFilters}
-        onReset={() => setFilters(INITIAL_FILTERS)}
-        onClose={() => setFilterSheetOpen(false)}
-      />
+      {filterSheetOpen && (
+        <Suspense fallback={null}>
+          <FilterSheet
+            open={filterSheetOpen}
+            resultCount={filteredCards.length}
+            filters={filters}
+            availableSets={availableSets}
+            availableFamilies={availableFamilies}
+            availableKeywords={availableKeywords}
+            onChange={updateFilters}
+            onReset={() => setFilters(INITIAL_FILTERS)}
+            onClose={() => setFilterSheetOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Card Detail Bottom Sheet / Modal */}
       {activeSelectedCard && (

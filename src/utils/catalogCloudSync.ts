@@ -112,7 +112,8 @@ const VALID_SET_CATEGORIES = new Set<string>([
   'Token',
   'Revival',
 ]);
-export const ADMIN_EMAILS = new Set(['farhana.jn2000@gmail.com']);
+import { ADMIN_EMAILS } from './adminAllowlist';
+export { ADMIN_EMAILS };
 const BATCH_CHUNK_SIZE = 200;
 
 enum OperationType {
@@ -583,11 +584,11 @@ export async function publishCatalogAdditionsToFirestore(
     const basePayload: Record<string, unknown> = {
       setCode: safeCode,
       wikiTitle: String(s.wikiTitle || s.name || safeCode).slice(0, 200) || safeCode,
-      name: String(s.name || safeCode).slice(0, 160) || safeCode,
+      name: String(s.name || safeCode).slice(0, 200) || safeCode,
       jpName: String(s.jpName || '').slice(0, 200),
       category: safeCategory,
-      productType: String(s.productType || 'Set').slice(0, 80) || 'Set',
-      releaseDate: String(s.releaseDate || '').slice(0, 60),
+      productType: String(s.productType || 'Set').slice(0, 60) || 'Set',
+      releaseDate: String(s.releaseDate || '').slice(0, 80),
       formats,
       blockLabel: String(s.blockLabel || 'Wiki').slice(0, 80),
       tagline: String(s.tagline || '').slice(0, 500),
@@ -757,8 +758,8 @@ export async function publishCatalogAdditionsToFirestore(
 
     const basePayload: Record<string, unknown> = {
       id: safeId,
-      cardNumber: String(c.cardNumber || safeId).slice(0, 48) || safeId,
-      name: String(c.name || c.jpName || safeId).slice(0, 160) || safeId,
+      cardNumber: String(c.cardNumber || safeId).slice(0, 64) || safeId,
+      name: String(c.name || c.jpName || safeId).slice(0, 200) || safeId,
       jpName: String(c.jpName || '').slice(0, 200),
       color: primaryColor,
       secondaryColor,
@@ -766,7 +767,7 @@ export async function publishCatalogAdditionsToFirestore(
       type: cardType,
       subtypeLabel: String(c.subtypeLabel || '').slice(0, 80),
       rarity: String(c.rarity || 'C').slice(0, 16) || 'C',
-      setCode: String(c.setCode || 'WIKI').slice(0, 48) || 'WIKI',
+      setCode: String(c.setCode || 'WIKI').slice(0, 64) || 'WIKI',
       setName: String(c.setName || '').slice(0, 200),
       formats,
       blockIcon: String(c.blockIcon || 'Wiki').slice(0, 64),

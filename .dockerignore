@@ -11,3 +11,4 @@ tests/
 .env.*.local
 download-data.js
 tmp/
+.runtime/

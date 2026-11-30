@@ -15,10 +15,12 @@ import {
 } from './server/wikiService.ts';
 import {
   compareCatalogWithWiki,
+  discoverAllWikiCardsGlobal,
   discoverAllWikiSets,
   executeCatalogImport,
   getCatalogDashboardSnapshot,
   getImportedCatalogPayload,
+  recordCloudSyncFailureStats,
   reprocessAndRetryCatalogEntries,
   runCatalogScanBatch,
   scanWikiSetByCode,
@@ -301,6 +303,26 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/catalog/discover-cards', async (req, res) => {
+    try {
+      const batchSize =
+        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
+          ? Math.min(500, Math.floor(req.body.batchSize))
+          : 150;
+      const resume = req.body?.resume !== false;
+      const resetCheckpoint = Boolean(req.body?.resetCheckpoint);
+      const result = await discoverAllWikiCardsGlobal({
+        batchSize,
+        resume,
+        resetCheckpoint,
+      });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Global card discovery failed';
+      res.status(500).json({ error: message });
+    }
+  });
+
   app.post('/api/admin/catalog/scan', async (req, res) => {
     try {
       const singleSetCode =
@@ -404,11 +426,21 @@ async function startServer() {
       const setCodes = Array.isArray(req.body?.setCodes)
         ? req.body.setCodes.map((s: unknown) => String(s))
         : undefined;
+      const batchSize =
+        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
+          ? Math.min(1000, Math.floor(req.body.batchSize))
+          : undefined;
+      const cursor =
+        typeof req.body?.cursor === 'string' && req.body.cursor.trim()
+          ? req.body.cursor.trim()
+          : undefined;
       const result = executeCatalogImport({
         discoveryKeys,
         setCodes,
         includeMissing: req.body?.includeMissing !== false,
         includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
+        batchSize,
+        cursor,
       });
       res.json({
         ...result,
@@ -420,15 +452,52 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/catalog/cloud-sync-report', (req, res) => {
+    try {
+      const failedWritesCount = Number(req.body?.failedWritesCount) || 0;
+      const overview = recordCloudSyncFailureStats(failedWritesCount);
+      res.json({ overview });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update cloud sync report';
+      res.status(500).json({ error: message });
+    }
+  });
+
   app.post('/api/admin/catalog/reprocess', async (req, res) => {
     try {
+      const rawMode = typeof req.body?.mode === 'string' ? req.body.mode.trim() : '';
+      const mode =
+        rawMode === 'single' || rawMode === 'needs_review' || rawMode === 'all' || rawMode === 'recoverable'
+          ? rawMode
+          : undefined;
       const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.map((s: unknown) => String(s))
+        ? req.body.setCodes.map((s: unknown) => String(s).trim()).filter(Boolean)
         : undefined;
+      const discoveryKeys = Array.isArray(req.body?.discoveryKeys)
+        ? req.body.discoveryKeys.map((k: unknown) => String(k).trim()).filter(Boolean)
+        : undefined;
+      const discoveryKey =
+        typeof req.body?.discoveryKey === 'string' && req.body.discoveryKey.trim()
+          ? req.body.discoveryKey.trim()
+          : undefined;
+      const batchSize =
+        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
+          ? Math.min(250, Math.floor(req.body.batchSize))
+          : undefined;
+      const cursor =
+        typeof req.body?.cursor === 'string' && req.body.cursor.trim()
+          ? req.body.cursor.trim()
+          : undefined;
+
       const result = await reprocessAndRetryCatalogEntries({
+        mode,
+        discoveryKeys,
+        discoveryKey,
         setCodes,
-        autoImport: Boolean(req.body?.autoImport),
+        autoImport: req.body?.autoImport !== false,
         rehydrateSynthetic: req.body?.rehydrateSynthetic !== false,
+        batchSize,
+        cursor,
       });
       res.json(result);
     } catch (err) {

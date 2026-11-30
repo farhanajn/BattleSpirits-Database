@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, type IdTokenResult, type User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
-import { ADMIN_EMAILS } from '../utils/catalogCloudSync';
+import type { IdTokenResult, User } from 'firebase/auth';
+import { ADMIN_EMAILS } from '../utils/adminAllowlist';
 import {
   isCloudQuotaCooldownActive,
   isFirestoreQuotaError,
@@ -28,6 +26,10 @@ async function defaultHasFirestoreAdminRecord(uid: string): Promise<boolean> {
     return false;
   }
   try {
+    const [{ doc, getDoc }, { db }] = await Promise.all([
+      import('firebase/firestore'),
+      import('../firebase'),
+    ]);
     const marker = await Promise.race([
       getDoc(doc(db, 'admins', uid)),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
@@ -115,7 +117,7 @@ export function useAdmin(
   const isControlled = controlledUser !== undefined;
 
   const [internalUser, setInternalUser] = useState<User | null>(() =>
-    isControlled ? controlledUser : auth.currentUser
+    isControlled ? controlledUser : null
   );
   const [internalAuthReady, setInternalAuthReady] = useState<boolean>(() =>
     isControlled ? (controlledAuthReady ?? true) : false
@@ -127,11 +129,26 @@ export function useAdmin(
       setInternalAuthReady(controlledAuthReady ?? true);
       return;
     }
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setInternalUser(user);
-      setInternalAuthReady(true);
-    });
-    return () => unsub();
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    void Promise.all([import('firebase/auth'), import('../firebase')])
+      .then(([{ onAuthStateChanged }, { auth }]) => {
+        if (cancelled) return;
+        setInternalUser(auth.currentUser);
+        unsub = onAuthStateChanged(auth, (user) => {
+          setInternalUser(user);
+          setInternalAuthReady(true);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInternalAuthReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (unsub) unsub();
+    };
   }, [isControlled, controlledUser, controlledAuthReady]);
 
   const activeUser = isControlled ? (controlledUser ?? null) : internalUser;

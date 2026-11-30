@@ -18,6 +18,7 @@ import {
   type RepairDependencies,
 } from '../server/catalogRepairService.ts';
 import {
+  loadCatalogScanState,
   resetCachedStateForTests,
   saveCatalogScanState,
   type CatalogScanState,
@@ -623,7 +624,7 @@ test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable ch
     assert.equal(vanilla.completionStatus, 'complete');
 
     // Non-card page in discoveredCards is marked needsManualReview and not imported
-    const savedState = JSON.parse(fs.readFileSync(env.stateFilePath, 'utf8')) as CatalogScanState;
+    const savedState = loadCatalogScanState(env.stateFilePath);
     const introEntry = Object.values(savedState.discoveredCards).find(
       (d) => d.sourceWikiTitle === 'Introduction'
     );

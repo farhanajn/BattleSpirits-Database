@@ -34,11 +34,7 @@ import {
   getWibRotationWindow,
   selectFeaturedCards,
 } from '../utils/featuredCards';
-import {
-  readCachedSharedFeaturedConfig,
-  subscribeToSharedFeaturedConfig,
-  updateSharedFeaturedMode,
-} from '../utils/featuredConfigSync';
+import { readCachedSharedFeaturedConfig } from '../utils/featuredConfigCache';
 
 type SetCategoryTab =
   | 'all'
@@ -126,10 +122,20 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
 
   useEffect(() => {
     if (controlledFeaturedMode !== undefined) return;
-    const unsub = subscribeToSharedFeaturedConfig((cfg) => {
-      setInternalFeaturedMode(cfg.mode);
-    });
-    return () => unsub();
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    void import('../utils/featuredConfigSync')
+      .then(({ subscribeToSharedFeaturedConfig }) => {
+        if (cancelled) return;
+        unsub = subscribeToSharedFeaturedConfig((cfg) => {
+          setInternalFeaturedMode(cfg.mode);
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (unsub) unsub();
+    };
   }, [controlledFeaturedMode]);
 
   useEffect(() => {
@@ -195,6 +201,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
       if (onChangeSharedFeaturedMode) {
         await onChangeSharedFeaturedMode(nextMode);
       } else {
+        const { updateSharedFeaturedMode } = await import('../utils/featuredConfigSync');
         const updated = await updateSharedFeaturedMode(nextMode, currentUser);
         setInternalFeaturedMode(updated.mode);
       }

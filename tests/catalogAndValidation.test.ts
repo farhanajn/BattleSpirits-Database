@@ -21,6 +21,7 @@ import {
   getCatalogDashboardSnapshot,
   getCatalogOverview,
   isSyntheticCardNumber,
+  loadCatalogScanState,
   normalizeSetCode,
   reprocessAndRetryCatalogEntries,
   reprocessCachedCatalogEntries,
@@ -982,7 +983,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     // 4. Reprocess & Retry recovery of stale synthetic cached entries without re-scanning Wiki sets
     const seedPath = path.join(tmpDir, `stale-seed-${Date.now()}.json`);
     await discoverAllWikiSets({ ...deps, stateFilePath: seedPath });
-    const staleState = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+    const staleState = loadCatalogScanState(seedPath);
     // Inject a stale synthetic pre-fix rejected entry + an entry missing required cardNumber
     staleState.discoveredCards['PROMO-PX-ARCHIVE::PROMO-PX-ARCHIVE-HIGHEVO-::orig::highevo-delphyne'] = {
       discoveryKey: 'PROMO-PX-ARCHIVE::PROMO-PX-ARCHIVE-HIGHEVO-::orig::highevo-delphyne',
@@ -996,6 +997,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
       sourceSetCode: 'PROMO-PX-ARCHIVE',
       originalSetCode: 'PROMO-PX-ARCHIVE',
       sourceWikiTitle: 'HighEvo-Delphyne',
+      alternateNames: [],
       rawArtworkFile: 'PX26-06.png',
       hasArtworkHint: true,
       incompleteFields: [],
@@ -1014,6 +1016,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
       sourceSetCode: 'BS01',
       originalSetCode: 'BS01',
       sourceWikiTitle: '',
+      alternateNames: [],
       rawArtworkFile: '',
       hasArtworkHint: false,
       incompleteFields: ['artwork'],

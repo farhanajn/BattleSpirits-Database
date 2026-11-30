@@ -1,19 +1,37 @@
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import './index.css';
 
 if (typeof window !== 'undefined') {
-  registerSW({
-    immediate: true,
-    onOfflineReady() {
-      window.dispatchEvent(new CustomEvent('spiritsdex:offline-ready'));
-    },
-    onRegisterError(error) {
-      console.warn('Service worker registration skipped or failed:', error);
-    },
-  });
+  if (import.meta.env.PROD) {
+    void import('virtual:pwa-register')
+      .then(({ registerSW }) => {
+        registerSW({
+          immediate: true,
+          onOfflineReady() {
+            window.dispatchEvent(new CustomEvent('spiritsdex:offline-ready'));
+          },
+          onRegisterError(error) {
+            console.warn('Service worker registration skipped or failed:', error);
+          },
+        });
+      })
+      .catch(() => {});
+  } else if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        for (const reg of registrations) {
+          const scriptUrl =
+            reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+          if (scriptUrl.includes('dev-sw')) {
+            void reg.unregister();
+          }
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

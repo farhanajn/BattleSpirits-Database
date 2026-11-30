@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -22,7 +22,7 @@ import {
   onCloudQuotaExhausted,
 } from './utils/firestoreQuota';
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
@@ -146,7 +146,14 @@ if (typeof document !== 'undefined') {
     void enableNetwork(db).catch(() => {});
   });
 
-  void testConnection();
+  const globalWin = typeof window !== 'undefined' ? (window as unknown as { __spiritsdexFirebaseConnTested?: boolean }) : null;
+  if (globalWin && !globalWin.__spiritsdexFirebaseConnTested) {
+    globalWin.__spiritsdexFirebaseConnTested = true;
+    window.setTimeout(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void testConnection();
+    }, 1500);
+  }
 }
 
 export async function signInWithGoogle(): Promise<User | null> {
