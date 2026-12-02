@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   type ManualCardMapping,
@@ -58,6 +59,10 @@ export interface ValidationSchedulerState {
   nextScheduledRunAt: string | null;
   cloudRunExternalCronEndpoint: string;
   cronSecretConfigured: boolean;
+  storageDir?: string;
+  storageMode?: 'env' | 'workspace' | 'tmp_fallback' | 'custom_path' | 'unavailable';
+  persistenceDurable?: boolean;
+  persistenceAvailable?: boolean;
 }
 
 export interface ManualValidationState {
@@ -91,8 +96,156 @@ export interface ManualValidationDependencies {
   intervalHours?: number;
 }
 
-function getDefaultValidationStateFile(): string {
-  return path.join(resolveCatalogRuntimeDir(), 'manual-validation-state.json');
+export interface ValidationStorageLocation {
+  dir: string;
+  stateFilePath: string;
+  source: 'env' | 'workspace' | 'tmp_fallback' | 'custom_path' | 'unavailable';
+  isTemporary: boolean;
+  writable: boolean;
+  warning?: string;
+}
+
+const VALIDATION_STATE_FILENAME = 'manual-validation-state.json';
+const loggedStorageWarnings = new Set<string>();
+
+export function resetValidationStorageWarningsForTests(): void {
+  loggedStorageWarnings.clear();
+}
+
+function logStorageWarningOnce(key: string, message: string): void {
+  if (loggedStorageWarnings.has(key)) return;
+  loggedStorageWarnings.add(key);
+  console.warn(message);
+}
+
+function isTemporaryStoragePath(targetPath: string): boolean {
+  const resolved = path.resolve(targetPath);
+  const tmpRoot = path.resolve(os.tmpdir());
+  return (
+    resolved === tmpRoot ||
+    resolved.startsWith(tmpRoot + path.sep) ||
+    resolved === '/tmp' ||
+    resolved.startsWith('/tmp/')
+  );
+}
+
+function isDeployedCloudRunEnvironment(): boolean {
+  if (process.env.K_REVISION && process.env.K_REVISION.trim()) {
+    return true;
+  }
+  const kService = process.env.K_SERVICE?.trim();
+  return Boolean(kService && !kService.startsWith('ais-dev-'));
+}
+
+function canWriteDirectory(dirPath: string): boolean {
+  try {
+    let current = path.resolve(dirPath);
+    while (true) {
+      if (fs.existsSync(current)) {
+        const stat = fs.statSync(current);
+        if (!stat.isDirectory()) return false;
+        fs.accessSync(current, fs.constants.W_OK | fs.constants.X_OK);
+        return true;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) return false;
+      current = parent;
+    }
+  } catch {
+    return false;
+  }
+}
+
+export function resolveValidationRuntimeStorage(overrideDir?: string): ValidationStorageLocation {
+  const rawOverride =
+    overrideDir !== undefined ? overrideDir.trim() : process.env.VALIDATION_RUNTIME_DIR?.trim();
+
+  if (rawOverride) {
+    const resolvedDir = path.resolve(rawOverride);
+    const isTemporary = isTemporaryStoragePath(resolvedDir);
+    const writable = canWriteDirectory(resolvedDir);
+    const stateFilePath = path.join(resolvedDir, VALIDATION_STATE_FILENAME);
+    if (!writable) {
+      const warning =
+        `[manualUrlValidator] VALIDATION_RUNTIME_DIR "${resolvedDir}" is not writable; ` +
+        'manual URL validation persistence is unavailable.';
+      logStorageWarningOnce(`unavailable:env:${resolvedDir}`, warning);
+      return {
+        dir: resolvedDir,
+        stateFilePath,
+        source: 'unavailable',
+        isTemporary,
+        writable: false,
+        warning,
+      };
+    }
+    if (isTemporary) {
+      const warning =
+        `[manualUrlValidator] Using temporary validation directory "${resolvedDir}". ` +
+        'Validation state here is ephemeral and will not persist across container restarts or deployments.';
+      logStorageWarningOnce(`tmp:env:${resolvedDir}`, warning);
+    }
+    return {
+      dir: resolvedDir,
+      stateFilePath,
+      source: 'env',
+      isTemporary,
+      writable: true,
+    };
+  }
+
+  const workspaceDir = resolveCatalogRuntimeDir();
+  const cloudRunDeployed = isDeployedCloudRunEnvironment();
+  if (!cloudRunDeployed && canWriteDirectory(workspaceDir)) {
+    return {
+      dir: workspaceDir,
+      stateFilePath: path.join(workspaceDir, VALIDATION_STATE_FILENAME),
+      source: 'workspace',
+      isTemporary: isTemporaryStoragePath(workspaceDir),
+      writable: true,
+    };
+  }
+
+  const tmpFallbackDir = path.join(os.tmpdir(), 'spiritsdex-validation');
+  const tmpStateFile = path.join(tmpFallbackDir, VALIDATION_STATE_FILENAME);
+  if (canWriteDirectory(tmpFallbackDir)) {
+    const reason = cloudRunDeployed
+      ? 'Cloud Run deployment runtime detected'
+      : `workspace directory "${workspaceDir}" is not writable`;
+    const warning =
+      `[manualUrlValidator] ${reason}; storing manual URL validation state in temporary directory "${tmpFallbackDir}". ` +
+      'This /tmp state is ephemeral across container restarts/revisions. Configure VALIDATION_RUNTIME_DIR with persistent storage or Firestore rehydration for durable state.';
+    logStorageWarningOnce(`tmp:fallback:${tmpFallbackDir}`, warning);
+    return {
+      dir: tmpFallbackDir,
+      stateFilePath: tmpStateFile,
+      source: 'tmp_fallback',
+      isTemporary: true,
+      writable: true,
+      warning,
+    };
+  }
+
+  const warning =
+    `[manualUrlValidator] Neither workspace directory "${workspaceDir}" nor fallback "${tmpFallbackDir}" is writable; ` +
+    'manual URL validation persistence is unavailable.';
+  logStorageWarningOnce(`unavailable:fallback:${tmpFallbackDir}`, warning);
+  return {
+    dir: tmpFallbackDir,
+    stateFilePath: tmpStateFile,
+    source: 'unavailable',
+    isTemporary: true,
+    writable: false,
+    warning,
+  };
+}
+
+export function resolveValidationRuntimeDir(overrideDir?: string): string {
+  return resolveValidationRuntimeStorage(overrideDir).dir;
+}
+
+export function getDefaultValidationStateFile(overrideDir?: string): string {
+  return resolveValidationRuntimeStorage(overrideDir).stateFilePath;
 }
 
 const DISALLOWED_ICON_RE =
@@ -298,12 +451,29 @@ export function loadValidationState(
 export function saveValidationState(
   state: ManualValidationState,
   stateFilePath = getDefaultValidationStateFile()
-): void {
-  ensureDir(stateFilePath);
-  state.updatedAt = new Date().toISOString();
+): boolean {
   const tmpPath = `${stateFilePath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, stateFilePath);
+  try {
+    ensureDir(stateFilePath);
+    state.updatedAt = new Date().toISOString();
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, stateFilePath);
+    return true;
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    } catch {
+      // ignore cleanup error
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    logStorageWarningOnce(
+      `write-error:${stateFilePath}`,
+      `[manualUrlValidator] Validation persistence unavailable at "${stateFilePath}" (${reason}); continuing without saving validation state to disk.`
+    );
+    return false;
+  }
 }
 
 /**
@@ -873,7 +1043,15 @@ export function getValidationDashboardSnapshot(
   cycle: ValidationCycleProgress;
   scheduler: ValidationSchedulerState;
 } {
-  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
+  const storage = deps?.stateFilePath
+    ? {
+        dir: path.dirname(path.resolve(deps.stateFilePath)),
+        stateFilePath: path.resolve(deps.stateFilePath),
+        source: 'custom_path' as const,
+        isTemporary: isTemporaryStoragePath(deps.stateFilePath),
+        writable: canWriteDirectory(path.dirname(path.resolve(deps.stateFilePath))),
+      }
+    : resolveValidationRuntimeStorage();
   const { state } = syncMappingsIntoValidationState(deps);
   const allRecords = Object.values(state.records);
   const summary = summarizeValidationRecords(allRecords);
@@ -908,6 +1086,10 @@ export function getValidationDashboardSnapshot(
       nextScheduledRunAt: state.nextScheduledRunAt,
       cloudRunExternalCronEndpoint: 'POST /api/admin/validation/scheduled',
       cronSecretConfigured: Boolean(process.env.VALIDATION_CRON_SECRET),
+      storageDir: storage.dir,
+      storageMode: storage.source,
+      persistenceDurable: storage.writable && !storage.isTemporary,
+      persistenceAvailable: storage.writable,
     },
   };
 }
@@ -1064,53 +1246,103 @@ export async function triggerScheduledValidation(deps?: ManualValidationDependen
 }
 
 export function startManualValidationScheduler(deps?: ManualValidationDependencies): () => void {
-  const intervalHours = resolveIntervalHours(deps?.intervalHours);
-  const intervalMs = Math.max(60_000, Math.round(intervalHours * 3600_000));
-  const filePath = deps?.stateFilePath || getDefaultValidationStateFile();
-
-  // Record next run estimate immediately if empty
-  const { state } = syncMappingsIntoValidationState(deps);
-  if (!state.nextScheduledRunAt) {
-    state.nextScheduledRunAt = new Date(Date.now() + intervalMs).toISOString();
+  if (activeSchedulerTimer) {
+    clearInterval(activeSchedulerTimer);
+    activeSchedulerTimer = null;
   }
-  saveValidationState(state, filePath);
+  if (activeCatchupTimer) {
+    clearTimeout(activeCatchupTimer);
+    activeCatchupTimer = null;
+  }
 
-  if (activeSchedulerTimer) clearInterval(activeSchedulerTimer);
-  if (activeCatchupTimer) clearTimeout(activeCatchupTimer);
+  try {
+    const intervalHours = resolveIntervalHours(deps?.intervalHours);
+    const intervalMs = Math.max(60_000, Math.round(intervalHours * 3600_000));
+    const resolvedStorage = deps?.stateFilePath
+      ? {
+          dir: path.dirname(path.resolve(deps.stateFilePath)),
+          stateFilePath: path.resolve(deps.stateFilePath),
+          source: 'custom_path' as const,
+          isTemporary: isTemporaryStoragePath(deps.stateFilePath),
+          writable: canWriteDirectory(path.dirname(path.resolve(deps.stateFilePath))),
+        }
+      : resolveValidationRuntimeStorage();
+    const filePath = resolvedStorage.stateFilePath;
 
-  // Startup catch-up check after 15s: resumes interrupted cycle or runs if overdue by > intervalHours
-  activeCatchupTimer = setTimeout(() => {
-    const current = loadValidationState(filePath);
-    const interrupted = current.cycle.pendingKeys.length > 0;
-    const lastRunMs = current.lastScheduledRunAt ? Date.parse(current.lastScheduledRunAt) : 0;
-    const overdue = !lastRunMs || Date.now() - lastRunMs >= intervalMs;
-    if (interrupted || overdue) {
-      void triggerScheduledValidation(deps).catch((err) => {
-        console.warn('Scheduled manual artwork validation catch-up warning:', err);
-      });
+    if (!resolvedStorage.writable) {
+      logStorageWarningOnce(
+        `scheduler-disabled:${filePath}`,
+        `[manualUrlValidator] Validation persistence is unavailable at "${filePath}". Manual artwork validation scheduler disabled; HTTP server continues normally.`
+      );
+      return () => {};
     }
-  }, 15_000);
-  if (typeof activeCatchupTimer.unref === 'function') {
-    activeCatchupTimer.unref();
-  }
 
-  activeSchedulerTimer = setInterval(() => {
-    void triggerScheduledValidation(deps).catch((err) => {
-      console.warn('Periodic manual artwork validation warning:', err);
+    // Record next run estimate immediately if empty
+    const { state } = syncMappingsIntoValidationState({
+      ...deps,
+      stateFilePath: filePath,
     });
-  }, intervalMs);
-  if (typeof activeSchedulerTimer.unref === 'function') {
-    activeSchedulerTimer.unref();
-  }
+    if (!state.nextScheduledRunAt) {
+      state.nextScheduledRunAt = new Date(Date.now() + intervalMs).toISOString();
+    }
+    const persisted = saveValidationState(state, filePath);
+    if (!persisted) {
+      logStorageWarningOnce(
+        `scheduler-write-failed:${filePath}`,
+        `[manualUrlValidator] Unable to initialize validation state at "${filePath}". Manual artwork validation scheduler disabled; HTTP server continues normally.`
+      );
+      return () => {};
+    }
 
-  return () => {
-    if (activeCatchupTimer) {
-      clearTimeout(activeCatchupTimer);
-      activeCatchupTimer = null;
+    const schedulerDeps: ManualValidationDependencies = {
+      ...deps,
+      stateFilePath: filePath,
+    };
+
+    // Startup catch-up check after 15s: resumes interrupted cycle or runs if overdue by > intervalHours
+    activeCatchupTimer = setTimeout(() => {
+      try {
+        const current = loadValidationState(filePath);
+        const interrupted = current.cycle.pendingKeys.length > 0;
+        const lastRunMs = current.lastScheduledRunAt ? Date.parse(current.lastScheduledRunAt) : 0;
+        const overdue = !lastRunMs || Date.now() - lastRunMs >= intervalMs;
+        if (interrupted || overdue) {
+          void triggerScheduledValidation(schedulerDeps).catch((err) => {
+            console.warn('Scheduled manual artwork validation catch-up warning:', err);
+          });
+        }
+      } catch (err) {
+        console.warn('Scheduled manual artwork validation catch-up error:', err);
+      }
+    }, 15_000);
+    if (typeof activeCatchupTimer.unref === 'function') {
+      activeCatchupTimer.unref();
     }
-    if (activeSchedulerTimer) {
-      clearInterval(activeSchedulerTimer);
-      activeSchedulerTimer = null;
+
+    activeSchedulerTimer = setInterval(() => {
+      void triggerScheduledValidation(schedulerDeps).catch((err) => {
+        console.warn('Periodic manual artwork validation warning:', err);
+      });
+    }, intervalMs);
+    if (typeof activeSchedulerTimer.unref === 'function') {
+      activeSchedulerTimer.unref();
     }
-  };
+
+    return () => {
+      if (activeCatchupTimer) {
+        clearTimeout(activeCatchupTimer);
+        activeCatchupTimer = null;
+      }
+      if (activeSchedulerTimer) {
+        clearInterval(activeSchedulerTimer);
+        activeSchedulerTimer = null;
+      }
+    };
+  } catch (err) {
+    console.warn(
+      '[manualUrlValidator] Failed to start manual artwork validation scheduler; HTTP server continues normally:',
+      err instanceof Error ? err.message : err
+    );
+    return () => {};
+  }
 }

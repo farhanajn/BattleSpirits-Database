@@ -35,17 +35,22 @@ import {
 } from '../server/catalogSyncService.ts';
 import {
   buildDeterministicMappingKey,
+  getDefaultValidationStateFile,
   getValidationDashboardSnapshot,
   loadValidationState,
   mergeFirestoreValidationRecords,
+  resetValidationStorageWarningsForTests,
+  resolveValidationRuntimeStorage,
   runManualValidationJob,
   saveValidationState,
+  startManualValidationScheduler,
   syncMappingsIntoValidationState,
   triggerScheduledValidation,
   validateSingleMappingByKey,
   verifyScheduledValidationAuth,
   type ManualValidationDependencies,
 } from '../server/manualUrlValidator.ts';
+import { resolveCatalogRuntimeDir } from '../server/catalogStorage.ts';
 import { createScheduledValidationHandler } from '../server/api/validation/scheduled.ts';
 import { createArtworkValidationRouter } from '../server/controllers/artworkValidationController.ts';
 import {
@@ -1494,6 +1499,109 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
       });
     }
   });
+
+  it('separates VALIDATION_RUNTIME_DIR, preserves workspace .runtime/catalog-sync, falls back to /tmp in Cloud Run, and survives unwritable storage non-fatally', () => {
+    const savedValidationDir = process.env.VALIDATION_RUNTIME_DIR;
+    const savedCatalogDir = process.env.SPIRITSDEX_RUNTIME_DIR;
+    const savedKService = process.env.K_SERVICE;
+    const savedKRevision = process.env.K_REVISION;
+
+    const customValDir = path.join(tmpDir, 'custom-validation-runtime');
+    const blockerFile = path.join(tmpDir, 'not-a-directory-blocker');
+    fs.writeFileSync(blockerFile, 'blocker', 'utf8');
+    const unwritableStateFile = path.join(blockerFile, 'nested', 'manual-validation-state.json');
+
+    const capturedWarnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      capturedWarnings.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      delete process.env.SPIRITSDEX_RUNTIME_DIR;
+      resetValidationStorageWarningsForTests();
+
+      // 1. Explicit VALIDATION_RUNTIME_DIR separates validation storage without moving catalog checkpoints
+      process.env.VALIDATION_RUNTIME_DIR = customValDir;
+      delete process.env.K_REVISION;
+      process.env.K_SERVICE = 'bsdatabase';
+      const envStorage = resolveValidationRuntimeStorage();
+      assert.equal(envStorage.source, 'env');
+      assert.equal(envStorage.writable, true);
+      assert.equal(envStorage.dir, path.resolve(customValDir));
+      assert.equal(
+        getDefaultValidationStateFile(),
+        path.join(path.resolve(customValDir), 'manual-validation-state.json')
+      );
+      assert.ok(
+        resolveCatalogRuntimeDir().endsWith(path.join('.runtime', 'catalog-sync')),
+        'Catalog sync runtime dir remains isolated at .runtime/catalog-sync'
+      );
+
+      // 2. AI Studio workspace preserves .runtime/catalog-sync when VALIDATION_RUNTIME_DIR is unset
+      delete process.env.VALIDATION_RUNTIME_DIR;
+      delete process.env.K_REVISION;
+      process.env.K_SERVICE = 'ais-dev-workspace';
+      resetValidationStorageWarningsForTests();
+      const wsStorage = resolveValidationRuntimeStorage();
+      assert.equal(wsStorage.source, 'workspace');
+      assert.equal(wsStorage.isTemporary, false);
+      assert.equal(wsStorage.writable, true);
+      assert.ok(wsStorage.dir.endsWith(path.join('.runtime', 'catalog-sync')));
+
+      // 3. Deployed Cloud Run falls back to /tmp/spiritsdex-validation (marked temporary, catalog dir untouched)
+      process.env.K_SERVICE = 'bsdatabase';
+      process.env.K_REVISION = 'bsdatabase-00001-56n';
+      resetValidationStorageWarningsForTests();
+      const cloudRunStorage = resolveValidationRuntimeStorage();
+      assert.equal(cloudRunStorage.source, 'tmp_fallback');
+      assert.equal(cloudRunStorage.isTemporary, true);
+      assert.equal(cloudRunStorage.writable, true);
+      assert.equal(cloudRunStorage.dir, path.join(os.tmpdir(), 'spiritsdex-validation'));
+      assert.ok(
+        resolveCatalogRuntimeDir().endsWith(path.join('.runtime', 'catalog-sync')),
+        'Cloud Run validation fallback must never redirect catalog checkpoints to /tmp'
+      );
+      assert.ok(
+        capturedWarnings.some((w) => w.includes('spiritsdex-validation') && w.includes('ephemeral')),
+        'Logs explicit warning when using temporary /tmp validation directory'
+      );
+
+      // 4. Unwritable validation path fails gracefully without crashing saveValidationState or startManualValidationScheduler
+      resetValidationStorageWarningsForTests();
+      const { state } = syncMappingsIntoValidationState({
+        stateFilePath: unwritableStateFile,
+        mappingsProvider: () => [],
+      });
+      const savedOk = saveValidationState(state, unwritableStateFile);
+      assert.equal(savedOk, false);
+
+      let stopFn: (() => void) | null = null;
+      assert.doesNotThrow(() => {
+        stopFn = startManualValidationScheduler({
+          stateFilePath: unwritableStateFile,
+          mappingsProvider: () => [],
+        });
+      });
+      if (stopFn) (stopFn as () => void)();
+      assert.ok(
+        capturedWarnings.some((w) => w.includes('Validation persistence is unavailable')),
+        'Logs clear warning when validation persistence is unavailable'
+      );
+    } finally {
+      console.warn = origWarn;
+      if (savedValidationDir !== undefined) process.env.VALIDATION_RUNTIME_DIR = savedValidationDir;
+      else delete process.env.VALIDATION_RUNTIME_DIR;
+      if (savedCatalogDir !== undefined) process.env.SPIRITSDEX_RUNTIME_DIR = savedCatalogDir;
+      else delete process.env.SPIRITSDEX_RUNTIME_DIR;
+      if (savedKService !== undefined) process.env.K_SERVICE = savedKService;
+      else delete process.env.K_SERVICE;
+      if (savedKRevision !== undefined) process.env.K_REVISION = savedKRevision;
+      else delete process.env.K_REVISION;
+      resetValidationStorageWarningsForTests();
+    }
+  });
 });
+
 
 

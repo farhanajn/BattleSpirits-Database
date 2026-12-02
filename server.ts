@@ -743,7 +743,14 @@ export class ErrorOverlay extends BaseHTMLElement {}
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`BattleSpirits Wiki server running on http://0.0.0.0:${PORT}`);
     if (process.env.DISABLE_VALIDATION_SCHEDULER !== '1') {
-      startManualValidationScheduler();
+      try {
+        startManualValidationScheduler();
+      } catch (err) {
+        console.warn(
+          '[server] Manual artwork validation scheduler failed to initialize; continuing without background scheduler:',
+          err instanceof Error ? err.message : err
+        );
+      }
     }
   });
 }
