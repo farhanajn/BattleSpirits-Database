@@ -16,7 +16,6 @@ import type { User } from 'firebase/auth';
 import {
   BATTLE_SPIRITS_CARDS,
   PRESET_DECKS,
-  PRESET_DECK_FOLDERS,
   PRODUCT_SETS,
 } from './data/cards';
 import { ALL_COLORS, COLOR_META } from './data/theme';
@@ -28,7 +27,6 @@ import {
   ColorFilter,
   Deck,
   DeckEntry,
-  DeckFolder,
   FilterState,
   FormatFilter,
   GameFormat,
@@ -57,7 +55,9 @@ const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
 import {
+  isBrowserOffline,
   isCloudWriteCooldownActive,
+  isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 } from './utils/firestoreQuota';
@@ -109,6 +109,7 @@ import {
   consolidateWikiPreviewCards,
   normalizeReprintBaseName,
 } from './utils/reprintConsolidation';
+import { computeCanonicalSetReleaseRank } from './utils/setChronology';
 import {
   COST_BRACKET_OPTIONS,
   extractAvailableFamilies,
@@ -184,62 +185,8 @@ const VALID_SORTS: SortOption[] = [
   'name',
 ];
 
-const MONTH_INDEX: Record<string, number> = {
-  jan: 1,
-  feb: 2,
-  mar: 3,
-  apr: 4,
-  may: 5,
-  jun: 6,
-  jul: 7,
-  aug: 8,
-  sep: 9,
-  oct: 10,
-  nov: 11,
-  dec: 12,
-};
-
 function computeSetReleaseRank(s: ProductSet, idx: number, total: number): number {
-  const rd = (s.releaseDate || '').trim();
-  const ym = rd.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{4})\b/i);
-  if (ym) {
-    const year = Number(ym[2]);
-    const mon = MONTH_INDEX[ym[1].slice(0, 3).toLowerCase()] || 6;
-    return year * 10000 + mon * 100 + Math.max(0, total - idx);
-  }
-  const iso = rd.match(/\b(\d{4})-(\d{2})(?:-(\d{2}))?\b/);
-  if (iso) {
-    return Number(iso[1]) * 10000 + Number(iso[2]) * 100 + Math.max(0, total - idx);
-  }
-  const yOnly = rd.match(/\b(20\d{2})\b/);
-  if (yOnly) {
-    return Number(yOnly[1]) * 10000 + 600 + Math.max(0, total - idx);
-  }
-
-  // Estimate chronological era from setCode when explicit releaseDate lacks year
-  const code = s.setCode.toUpperCase();
-  if (/^26R/.test(code)) return 20260400 + Math.max(0, total - idx);
-  const bsM = code.match(/^BS(\d{2})$/);
-  if (bsM) {
-    const num = Number(bsM[1]);
-    return (200800 + Math.round((num / 77) * 1800)) * 100 + Math.max(0, total - idx);
-  }
-  const sdM = code.match(/^SD(\d{2})$/);
-  if (sdM) {
-    const num = Number(sdM[1]);
-    return (200800 + Math.round((num / 70) * 1800)) * 100 + Math.max(0, total - idx);
-  }
-  const cbM = code.match(/^CB(\d{2})$/);
-  if (cbM) {
-    const num = Number(cbM[1]);
-    return (201700 + Math.round((num / 35) * 900)) * 100 + Math.max(0, total - idx);
-  }
-  const bscM = code.match(/^BSC(\d{2})$/);
-  if (bscM) {
-    const num = Number(bscM[1]);
-    return (200900 + Math.round((num / 51) * 1700)) * 100 + Math.max(0, total - idx);
-  }
-  return 20150000 + Math.max(0, total - idx);
+  return computeCanonicalSetReleaseRank(s.setCode, s, Math.max(0, total - idx));
 }
 
 export function normalizeSetCodeForClient(rawCode: string): string {
@@ -294,7 +241,7 @@ function parseStateFromUrl(): {
       ? rawSort
       : rawSearch.trim()
       ? 'relevance'
-      : 'number';
+      : 'newest';
 
   return {
     tab,
@@ -332,7 +279,7 @@ function buildUrlSearch(tab: AppTab, filters: FilterState): string {
   if (filters.setCode !== 'All') params.set('set', filters.setCode);
   if (filters.costBracket !== 'All') params.set('cost', filters.costBracket);
   if (filters.keyword !== 'All') params.set('kw', filters.keyword);
-  const defaultSortForQuery: SortOption = filters.search.trim() ? 'relevance' : 'number';
+  const defaultSortForQuery: SortOption = filters.search.trim() ? 'relevance' : 'newest';
   if (filters.sortBy !== defaultSortForQuery) params.set('sort', filters.sortBy);
   if (filters.setQuery) params.set('setq', filters.setQuery);
   if (filters.search) params.set('q', filters.search);
@@ -341,7 +288,6 @@ function buildUrlSearch(tab: AppTab, filters: FilterState): string {
 }
 
 const STORAGE_DECKS_KEY = 'spiritsdex_decks_v1';
-const STORAGE_DECK_FOLDERS_KEY = 'spiritsdex_deck_folders_v1';
 const STORAGE_ACTIVE_DECK_KEY = 'spiritsdex_active_deck_v1';
 const STORAGE_WIKI_CARDS_KEY = 'spiritsdex_wiki_cards_v4';
 
@@ -837,12 +783,10 @@ export default function App() {
   const cloudHydratedUidRef = useRef<string | null>(null);
   const lastSyncedLibrarySignatureRef = useRef<string>('');
   const decksRef = useRef<Deck[]>([]);
-  const foldersRef = useRef<DeckFolder[]>([]);
 
-  const buildLibrarySyncSignature = useCallback((foldersList: DeckFolder[], decksList: Deck[]) => {
-    return JSON.stringify({
-      f: foldersList.map((f) => [f.id, f.name, f.color || '', f.createdAt || '']),
-      d: decksList.map((d) => [
+  const buildLibrarySyncSignature = useCallback((decksList: Deck[]) => {
+    return JSON.stringify(
+      decksList.map((d) => [
         d.id,
         d.name,
         d.format,
@@ -851,8 +795,8 @@ export default function App() {
         d.category || '',
         d.updatedAt || '',
         d.entries.map((e) => [e.cardId, e.quantity]),
-      ]),
-    });
+      ])
+    );
   }, []);
 
   const [cardsMap, setCardsMap] = useState<Record<string, BattleSpiritsCard>>(() => {
@@ -873,28 +817,6 @@ export default function App() {
       // ignore storage errors
     }
     return initial;
-  });
-
-  const [deckFolders, setDeckFolders] = useState<DeckFolder[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_DECK_FOLDERS_KEY);
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed
-            .filter((f): f is Record<string, any> => Boolean(f && typeof f === 'object' && f.id))
-            .map((f) => ({
-              id: String(f.id),
-              name: String(f.name || 'Untitled Folder').trim() || 'Untitled Folder',
-              color: f.color && COLOR_META[f.color as CardColor] ? (f.color as CardColor) : undefined,
-              createdAt: String(f.createdAt || new Date().toISOString().slice(0, 10)),
-            }));
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return PRESET_DECK_FOLDERS;
   });
 
   const [decks, setDecks] = useState<Deck[]>(() => {
@@ -1060,16 +982,7 @@ export default function App() {
     }
   }, [decks]);
 
-  useEffect(() => {
-    foldersRef.current = deckFolders;
-    try {
-      localStorage.setItem(STORAGE_DECK_FOLDERS_KEY, JSON.stringify(deckFolders));
-    } catch {
-      // ignore
-    }
-  }, [deckFolders]);
-
-  // Listen for Firebase Auth state & sync cloud decks/folders on Google sign-in
+  // Listen for Firebase Auth state & sync cloud decks on Google sign-in
   useEffect(() => {
     let cancelled = false;
     let unsub: (() => void) | null = null;
@@ -1093,9 +1006,8 @@ export default function App() {
               return;
             }
 
-            if (isCloudWriteCooldownActive()) {
+            if (isCloudWriteCooldownActive() || isBrowserOffline()) {
               lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-                foldersRef.current,
                 decksRef.current
               );
               cloudHydratedUidRef.current = user.uid;
@@ -1115,15 +1027,6 @@ export default function App() {
               );
               const mergedDecks = [...cloudLib.decks, ...localUnsavedDecks];
 
-              const cloudFolderIds = new Set(cloudLib.folders.map((f) => f.id));
-              const localUnsavedFolders = foldersRef.current.filter(
-                (f) => !cloudFolderIds.has(f.id)
-              );
-              const mergedFolders = [...cloudLib.folders, ...localUnsavedFolders];
-
-              if (mergedFolders.length > 0) {
-                setDeckFolders(mergedFolders);
-              }
               if (mergedDecks.length > 0) {
                 setDecks(mergedDecks);
                 if (!mergedDecks.some((d) => d.id === activeDeckId)) {
@@ -1131,16 +1034,15 @@ export default function App() {
                 }
               }
 
-              if (localUnsavedDecks.length > 0 || localUnsavedFolders.length > 0) {
+              if (localUnsavedDecks.length > 0) {
                 await cloudSyncMod.syncAllDecksAndFoldersToCloud(
                   user.uid,
-                  localUnsavedFolders,
+                  [],
                   localUnsavedDecks
                 );
               }
 
               lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-                mergedFolders.length > 0 ? mergedFolders : foldersRef.current,
                 mergedDecks.length > 0 ? mergedDecks : decksRef.current
               );
               cloudHydratedUidRef.current = user.uid;
@@ -1148,11 +1050,15 @@ export default function App() {
               if (isFirestoreQuotaError(err)) {
                 markCloudQuotaExhausted();
                 lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
-                  foldersRef.current,
                   decksRef.current
                 );
                 cloudHydratedUidRef.current = user.uid;
                 showToast('Firestore daily free-tier quota limit reached — decks remain available locally');
+              } else if (isFirestoreOfflineError(err)) {
+                lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
+                  decksRef.current
+                );
+                cloudHydratedUidRef.current = user.uid;
               } else {
                 console.warn('Cloud library sync warning:', err);
               }
@@ -1175,11 +1081,11 @@ export default function App() {
     };
   }, [buildLibrarySyncSignature]);
 
-  // Debounced auto-save decks & folders to Firestore whenever signed-in user edits
+  // Debounced auto-save decks to Firestore whenever signed-in user edits
   useEffect(() => {
     if (!currentUser || cloudHydratedUidRef.current !== currentUser.uid) return;
     if (isCloudWriteCooldownActive()) return;
-    const currentSignature = buildLibrarySyncSignature(deckFolders, decks);
+    const currentSignature = buildLibrarySyncSignature(decks);
     if (currentSignature === lastSyncedLibrarySignatureRef.current) return;
 
     const uid = currentUser.uid;
@@ -1188,7 +1094,7 @@ export default function App() {
       setCloudSyncing(true);
       void import('./utils/cloudSync')
         .then(({ syncAllDecksAndFoldersToCloud }) =>
-          syncAllDecksAndFoldersToCloud(uid, deckFolders, decks)
+          syncAllDecksAndFoldersToCloud(uid, [], decks)
         )
         .then(() => {
           lastSyncedLibrarySignatureRef.current = currentSignature;
@@ -1198,6 +1104,8 @@ export default function App() {
             markCloudQuotaExhausted();
             lastSyncedLibrarySignatureRef.current = currentSignature;
             showToast('Firestore daily free-tier quota limit reached (resets tomorrow) — decks saved locally');
+          } else if (isFirestoreOfflineError(err)) {
+            // Offline — keep changes locally without noisy warnings
           } else {
             console.warn('Cloud auto-save error:', err);
           }
@@ -1205,7 +1113,7 @@ export default function App() {
         .finally(() => setCloudSyncing(false));
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [currentUser, decks, deckFolders, buildLibrarySyncSignature]);
+  }, [currentUser, decks, buildLibrarySyncSignature]);
 
   // Automatically strip any Token cards from saved decks once card metadata is loaded
   useEffect(() => {
@@ -1577,10 +1485,10 @@ export default function App() {
       const hadQuery = prev.search.trim().length > 0;
       const hasQuery = nextSearch.trim().length > 0;
       let nextSort = prev.sortBy;
-      if (!hadQuery && hasQuery && prev.sortBy === 'number') {
+      if (!hadQuery && hasQuery && prev.sortBy === 'newest') {
         nextSort = 'relevance';
       } else if (hadQuery && !hasQuery && prev.sortBy === 'relevance') {
-        nextSort = 'number';
+        nextSort = 'newest';
       }
       return {
         ...prev,
@@ -1594,7 +1502,11 @@ export default function App() {
     const map = new Map<string, number>();
     const total = syncedProductSets.length;
     syncedProductSets.forEach((s, idx) => {
-      map.set(s.setCode.toUpperCase(), computeSetReleaseRank(s, idx, total));
+      const rank = computeSetReleaseRank(s, idx, total);
+      const upper = s.setCode.toUpperCase();
+      const norm = normalizeSetIdentifier(s.setCode);
+      map.set(upper, rank);
+      if (norm) map.set(norm, rank);
     });
     return map;
   }, [syncedProductSets]);
@@ -1891,105 +1803,20 @@ export default function App() {
   const handleCreateDeck = (
     name: string,
     format: GameFormat,
-    archetype: string,
-    folderId?: string
+    archetype: string
   ) => {
     const id = `deck-${Date.now()}`;
-    const matchedFolder = folderId ? deckFolders.find((f) => f.id === folderId) : undefined;
     const newDeck: Deck = {
       id,
       name,
       format,
       archetype,
-      ...(matchedFolder ? { folderId: matchedFolder.id, category: matchedFolder.name } : {}),
       updatedAt: new Date().toISOString().slice(0, 10),
       entries: [],
     };
     setDecks((prev) => [newDeck, ...prev]);
     setActiveDeckId(id);
-    showToast(
-      matchedFolder
-        ? `Created ${format} deck "${name}" in ${matchedFolder.name}`
-        : `Created ${format} deck "${name}"`
-    );
-  };
-
-  const handleCreateFolder = (name: string, color?: CardColor): string => {
-    const cleanName = name.trim();
-    if (!cleanName) return '';
-    const existing = deckFolders.find(
-      (f) => f.name.toLowerCase() === cleanName.toLowerCase()
-    );
-    if (existing) {
-      showToast(`Folder "${existing.name}" already exists`);
-      return existing.id;
-    }
-    const id = `folder-${Date.now()}`;
-    const folder: DeckFolder = {
-      id,
-      name: cleanName,
-      color,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setDeckFolders((prev) => [...prev, folder]);
-    showToast(`Created folder "${cleanName}"`);
-    return id;
-  };
-
-  const handleRenameFolder = (folderId: string, name: string, color?: CardColor) => {
-    const cleanName = name.trim();
-    if (!cleanName) return;
-    setDeckFolders((prev) =>
-      prev.map((f) =>
-        f.id === folderId ? { ...f, name: cleanName, color: color ?? f.color } : f
-      )
-    );
-    setDecks((prev) =>
-      prev.map((d) => (d.folderId === folderId ? { ...d, category: cleanName } : d))
-    );
-    showToast(`Updated folder "${cleanName}"`);
-  };
-
-  const handleDeleteFolder = (folderId: string) => {
-    const target = deckFolders.find((f) => f.id === folderId);
-    setDeckFolders((prev) => prev.filter((f) => f.id !== folderId));
-    setDecks((prev) =>
-      prev.map((d) =>
-        d.folderId === folderId ? { ...d, folderId: undefined, category: undefined } : d
-      )
-    );
-    if (target) {
-      showToast(`Removed folder "${target.name}" (decks moved to Uncategorized)`);
-    }
-    if (currentUser) {
-      void import('./utils/cloudSync')
-        .then(({ deleteCloudFolder }) => deleteCloudFolder(currentUser.uid, folderId))
-        .catch(() => {});
-    }
-  };
-
-  const handleMoveDeckToFolder = (deckId: string, folderId?: string) => {
-    const matchedFolder = folderId ? deckFolders.find((f) => f.id === folderId) : undefined;
-    setDecks((prev) =>
-      prev.map((d) =>
-        d.id === deckId
-          ? {
-              ...d,
-              folderId: matchedFolder?.id,
-              category: matchedFolder?.name,
-              updatedAt: new Date().toISOString().slice(0, 10),
-            }
-          : d
-      )
-    );
-    const deck = decks.find((d) => d.id === deckId);
-    if (deck) {
-      showToast(
-        matchedFolder
-          ? `Moved "${deck.name}" to ${matchedFolder.name}`
-          : `Moved "${deck.name}" to Uncategorized`
-      );
-    }
+    showToast(`Created ${format} deck "${name}"`);
   };
 
   const handleChangeDeckFormat = (deckId: string, format: GameFormat) => {
@@ -2058,29 +1885,23 @@ export default function App() {
     newDeckName,
     newDeckFormat,
     newDeckArchetype,
-    newDeckFolderId,
   }: {
     mode: 'replace' | 'merge' | 'new';
     entries: DeckEntry[];
     newDeckName?: string;
     newDeckFormat?: GameFormat;
     newDeckArchetype?: string;
-    newDeckFolderId?: string;
   }) => {
     const today = new Date().toISOString().slice(0, 10);
     if (mode === 'new' || !activeDeck) {
       const id = `deck-${Date.now()}`;
       const fmt: GameFormat = newDeckFormat || 'Eternal';
       const name = (newDeckName || '').trim() || `Imported ${fmt} Deck`;
-      const matchedFolder = newDeckFolderId
-        ? deckFolders.find((f) => f.id === newDeckFolderId)
-        : undefined;
       const newDeck: Deck = {
         id,
         name,
         format: fmt,
         archetype: (newDeckArchetype || '').trim() || 'Imported List',
-        ...(matchedFolder ? { folderId: matchedFolder.id, category: matchedFolder.name } : {}),
         updatedAt: today,
         entries,
       };
@@ -2255,16 +2076,22 @@ export default function App() {
       showToast('Firestore daily free-tier quota reached (resets tomorrow) — decks saved locally');
       return;
     }
+    if (isBrowserOffline()) {
+      showToast('You are offline — decks remain saved locally');
+      return;
+    }
     setCloudSyncing(true);
     try {
       const { syncAllDecksAndFoldersToCloud } = await import('./utils/cloudSync');
-      await syncAllDecksAndFoldersToCloud(currentUser.uid, deckFolders, decks, { force: true });
-      lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(deckFolders, decks);
+      await syncAllDecksAndFoldersToCloud(currentUser.uid, [], decks, { force: true });
+      lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(decks);
       showToast(`Saved ${decks.length} decks to Google Cloud`);
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markCloudQuotaExhausted();
         showToast('Firestore daily free-tier quota limit reached (resets tomorrow) — decks remain saved locally');
+      } else if (isFirestoreOfflineError(err)) {
+        showToast('Cloud is offline — decks remain saved locally');
       } else {
         showToast('Cloud sync failed — please retry');
       }
@@ -2505,9 +2332,9 @@ export default function App() {
                       }
                       className="min-h-[38px] px-2.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-600 cursor-pointer"
                     >
+                      <option value="newest">Sort: Newest Set First</option>
                       <option value="relevance">Sort: Best Match (Relevance)</option>
                       <option value="number">Sort: Set &amp; Number</option>
-                      <option value="newest">Sort: Newest Release</option>
                       <option value="rarity-desc">Sort: Highest Rarity</option>
                       <option value="color">Sort: Color</option>
                       <option value="cost-asc">Sort: Cost (Low–High)</option>
@@ -2829,15 +2656,10 @@ export default function App() {
             >
               <DeckBuilderView
                 decks={decks}
-                folders={deckFolders}
                 activeDeckId={activeDeck?.id || ''}
                 cardsById={cardsMap}
                 onSelectDeck={setActiveDeckId}
                 onCreateDeck={handleCreateDeck}
-                onCreateFolder={handleCreateFolder}
-                onRenameFolder={handleRenameFolder}
-                onDeleteFolder={handleDeleteFolder}
-                onMoveDeckToFolder={handleMoveDeckToFolder}
                 onChangeDeckFormat={handleChangeDeckFormat}
                 onRemoveIllegalCards={handleRemoveIllegalCards}
                 onDeleteDeck={handleDeleteDeck}
@@ -2877,7 +2699,6 @@ export default function App() {
                 signingIn={signingIn}
                 cloudSyncing={cloudSyncing}
                 deckCount={decks.length}
-                folderCount={deckFolders.length}
                 onSignInGoogle={() => void handleGoogleSignIn()}
                 onSignOutGoogle={() => void handleGoogleSignOut()}
                 onSyncNow={() => void handleManualCloudSync()}

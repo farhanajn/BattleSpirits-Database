@@ -333,7 +333,7 @@ const MONTH_NAME_MAP: Record<string, number> = {
  */
 export function parseReleaseDateToSortKey(
   rawDate?: string | null
-): { sortKey: number; timestampMs: number | null } | null {
+): { sortKey: number; timestampMs: number | null; hasExplicitDay: boolean } | null {
   const raw = (rawDate || '').trim();
   if (!raw) return null;
 
@@ -342,10 +342,11 @@ export function parseReleaseDateToSortKey(
   if (isoMatch) {
     const year = Number(isoMatch[1]);
     const month = Math.min(12, Math.max(1, Number(isoMatch[2])));
+    const hasExplicitDay = Boolean(isoMatch[3]);
     const day = isoMatch[3] ? Math.min(31, Math.max(1, Number(isoMatch[3]))) : 15;
     const sortKey = year * 10000 + month * 100 + day;
     const timestampMs = Date.UTC(year, month - 1, day);
-    return { sortKey, timestampMs };
+    return { sortKey, timestampMs, hasExplicitDay };
   }
 
   // "Month Day(st/nd/rd/th), Year" e.g. "September 30th, 2017"
@@ -358,7 +359,7 @@ export function parseReleaseDateToSortKey(
     const year = Number(mdyMatch[3]);
     const sortKey = year * 10000 + month * 100 + day;
     const timestampMs = Date.UTC(year, month - 1, day);
-    return { sortKey, timestampMs };
+    return { sortKey, timestampMs, hasExplicitDay: true };
   }
 
   // "Day(st/nd/rd/th) Month Year" e.g. "21st November 2026"
@@ -371,7 +372,7 @@ export function parseReleaseDateToSortKey(
     const year = Number(dmyMatch[3]);
     const sortKey = year * 10000 + month * 100 + day;
     const timestampMs = Date.UTC(year, month - 1, day);
-    return { sortKey, timestampMs };
+    return { sortKey, timestampMs, hasExplicitDay: true };
   }
 
   // "Month Year" e.g. "Apr 2026"
@@ -383,7 +384,7 @@ export function parseReleaseDateToSortKey(
     const year = Number(myMatch[2]);
     const sortKey = year * 10000 + month * 100 + 15;
     const timestampMs = Date.UTC(year, month - 1, 15);
-    return { sortKey, timestampMs };
+    return { sortKey, timestampMs, hasExplicitDay: false };
   }
 
   // Year range or bare year e.g. "2014–2025" or "2026"
@@ -392,7 +393,7 @@ export function parseReleaseDateToSortKey(
     const year = Number(yMatch[1]);
     const sortKey = year * 10000 + 601;
     const timestampMs = Date.UTC(year, 5, 1);
-    return { sortKey, timestampMs };
+    return { sortKey, timestampMs, hasExplicitDay: false };
   }
 
   return null;
@@ -495,6 +496,20 @@ export function resolveSetReleaseInfo(
   const canonicalCode =
     normalizeSetIdentifier(setCodeRaw) || (setCodeRaw || '').trim().toUpperCase() || 'UNKNOWN';
 
+  const parsedProduct = productSet?.releaseDate
+    ? parseReleaseDateToSortKey(productSet.releaseDate)
+    : null;
+
+  if (parsedProduct?.hasExplicitDay) {
+    return {
+      setCode: canonicalCode,
+      releaseDate: productSet!.releaseDate,
+      sortKey: parsedProduct.sortKey,
+      releaseTimestampMs: parsedProduct.timestampMs,
+      source: 'product_set_date',
+    };
+  }
+
   const officialIso = OFFICIAL_SET_RELEASE_DATES[canonicalCode];
   if (officialIso) {
     const parsed = parseReleaseDateToSortKey(officialIso);
@@ -509,17 +524,14 @@ export function resolveSetReleaseInfo(
     }
   }
 
-  if (productSet?.releaseDate) {
-    const parsed = parseReleaseDateToSortKey(productSet.releaseDate);
-    if (parsed) {
-      return {
-        setCode: canonicalCode,
-        releaseDate: productSet.releaseDate,
-        sortKey: parsed.sortKey,
-        releaseTimestampMs: parsed.timestampMs,
-        source: 'product_set_date',
-      };
-    }
+  if (parsedProduct) {
+    return {
+      setCode: canonicalCode,
+      releaseDate: productSet!.releaseDate,
+      sortKey: parsedProduct.sortKey,
+      releaseTimestampMs: parsedProduct.timestampMs,
+      source: 'product_set_date',
+    };
   }
 
   const estimatedKey = estimateSeriesChronologySortKey(canonicalCode);
@@ -530,6 +542,32 @@ export function resolveSetReleaseInfo(
     releaseTimestampMs: null,
     source: 'series_estimate',
   };
+}
+
+/**
+ * Computes a deterministic numeric release rank (larger = newer release) for Search "Newest Set First" ordering.
+ * Unknown/empty sets return 0 so undated fallbacks never outrank dated releases.
+ */
+export function computeCanonicalSetReleaseRank(
+  setCodeRaw: string,
+  productSet?: ProductSet,
+  tieBreaker = 0
+): number {
+  const canonicalCode =
+    normalizeSetIdentifier(setCodeRaw) || (setCodeRaw || '').trim().toUpperCase();
+  if (!canonicalCode || canonicalCode === 'UNKNOWN') {
+    return 0;
+  }
+
+  const info = resolveSetReleaseInfo(canonicalCode, productSet);
+  const precisionBonus =
+    info.source === 'official_date'
+      ? 3
+      : info.source === 'product_set_date'
+      ? 2
+      : 1;
+  const boundedTie = Math.max(0, Math.min(99999, Math.trunc(tieBreaker)));
+  return info.sortKey * 1_000_000 + precisionBonus * 100_000 + boundedTie;
 }
 
 function extractNumericOrderInCardNumber(cardNumber: string): number {

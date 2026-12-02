@@ -218,7 +218,6 @@ describe('Admin Access Control & Fail-Closed Authorization', () => {
           signingIn: false,
           cloudSyncing: false,
           deckCount: 2,
-          folderCount: 1,
           onSignInGoogle: () => {},
           onSignOutGoogle: () => {},
           onSyncNow: () => {},

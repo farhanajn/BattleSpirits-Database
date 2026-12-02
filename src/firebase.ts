@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import {
+  isBrowserOffline,
   isCloudQuotaCooldownActive,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
@@ -81,7 +82,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
-  if (isCloudQuotaCooldownActive()) return;
+  if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -89,11 +90,12 @@ async function testConnection() {
       markCloudQuotaExhausted();
       return;
     }
+    if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
     if (
       error instanceof Error &&
       error.message.includes('the client is offline')
     ) {
-      console.error('Please check your Firebase configuration.');
+      console.warn('Firestore connection check skipped while client is offline.');
     }
   }
 }
@@ -146,11 +148,19 @@ if (typeof document !== 'undefined') {
     void enableNetwork(db).catch(() => {});
   });
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', () => {
+      if (!isCloudQuotaCooldownActive()) {
+        void enableNetwork(db).catch(() => {});
+      }
+    });
+  }
+
   const globalWin = typeof window !== 'undefined' ? (window as unknown as { __spiritsdexFirebaseConnTested?: boolean }) : null;
   if (globalWin && !globalWin.__spiritsdexFirebaseConnTested) {
     globalWin.__spiritsdexFirebaseConnTested = true;
     window.setTimeout(() => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isBrowserOffline() || isCloudQuotaCooldownActive()) return;
       void testConnection();
     }, 1500);
   }

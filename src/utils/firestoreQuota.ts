@@ -84,6 +84,18 @@ export function createQuotaExceededError(
   return err;
 }
 
+export function createOfflineError(
+  message = 'Client is offline; Firestore sync deferred.'
+): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.code = 'unavailable';
+  return err;
+}
+
+export function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 export function isFirestoreQuotaError(error: unknown): boolean {
   if (!error) return false;
   const code =
@@ -99,6 +111,26 @@ export function isFirestoreQuotaError(error: unknown): boolean {
   return (
     code === 'resource-exhausted' ||
     /resource-exhausted|Quota(?:\s+limit)?\s+exceeded|Free daily (?:write|read) units/i.test(message)
+  );
+}
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+      ? error
+      : String(error);
+  return (
+    code === 'unavailable' ||
+    /client is offline|failed to get document because the client is offline|network-request-failed/i.test(
+      message
+    )
   );
 }
 

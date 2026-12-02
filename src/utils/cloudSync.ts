@@ -22,10 +22,13 @@ import {
 
 import {
   clearCloudQuotaCooldown,
+  createOfflineError,
   createQuotaExceededError,
   guardFirestoreWrite,
+  isBrowserOffline,
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
+  isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 } from './firestoreQuota';
@@ -34,6 +37,7 @@ export {
   clearCloudQuotaCooldown,
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
+  isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 };
@@ -57,6 +61,9 @@ function rethrowFirestoreError(
   if (isFirestoreQuotaError(error)) {
     markCloudQuotaExhausted();
     throw error instanceof Error ? error : createQuotaExceededError(String(error));
+  }
+  if (isFirestoreOfflineError(error)) {
+    throw error instanceof Error ? error : createOfflineError(String(error));
   }
   handleFirestoreError(error, operationType, path);
 }
@@ -91,7 +98,7 @@ function serializeDeckSnapshot(
 }
 
 export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
-  if (!user?.uid || !user.emailVerified || isCloudQuotaCooldownActive()) return;
+  if (!user?.uid || !user.emailVerified || isCloudQuotaCooldownActive() || isBrowserOffline()) return;
   const uid = user.uid;
   const displayName = (
     user.displayName?.trim() ||
@@ -144,6 +151,9 @@ export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
       );
     }
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return;
+    }
     rethrowFirestoreError(error, currentOp, `users/${uid}`);
   }
 
@@ -183,6 +193,9 @@ export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
     }
     syncedAccountSignatureByUid.set(uid, accountSig);
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      return;
+    }
     rethrowFirestoreError(error, profileOp, `publicProfiles/${uid}`);
   }
 }
@@ -194,6 +207,9 @@ export async function fetchUserCloudLibrary(uid: string): Promise<{
   if (!uid) return { folders: [], decks: [] };
   if (isCloudQuotaCooldownActive()) {
     throw createQuotaExceededError();
+  }
+  if (isBrowserOffline()) {
+    throw createOfflineError();
   }
 
   const foldersPath = `users/${uid}/folders`;
@@ -284,6 +300,12 @@ export async function syncAllDecksAndFoldersToCloud(
   if (isCloudQuotaCooldownActive()) {
     if (options?.force) {
       throw createQuotaExceededError();
+    }
+    return;
+  }
+  if (isBrowserOffline()) {
+    if (options?.force) {
+      throw createOfflineError();
     }
     return;
   }
@@ -480,7 +502,7 @@ export async function syncAllDecksAndFoldersToCloud(
 }
 
 export async function deleteCloudDeck(uid: string, deckId: string): Promise<void> {
-  if (isCloudQuotaCooldownActive()) return;
+  if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
   const safeId = sanitizeId(deckId);
   const path = `users/${uid}/decks/${safeId}`;
   try {
@@ -492,7 +514,7 @@ export async function deleteCloudDeck(uid: string, deckId: string): Promise<void
 }
 
 export async function deleteCloudFolder(uid: string, folderId: string): Promise<void> {
-  if (isCloudQuotaCooldownActive()) return;
+  if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
   const safeId = sanitizeId(folderId);
   const path = `users/${uid}/folders/${safeId}`;
   try {

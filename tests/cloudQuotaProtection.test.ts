@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { after, beforeEach, describe } from 'node:test';
-import { terminate } from 'firebase/firestore';
+import { disableNetwork, enableNetwork, terminate } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 import { db } from '../src/firebase.ts';
 import {
   clearCloudQuotaCooldown,
@@ -10,6 +11,7 @@ import {
   guardFirestoreWrite,
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
+  isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
   onCloudQuotaCleared,
@@ -18,6 +20,7 @@ import {
 import {
   fetchUserCloudLibrary,
   syncAllDecksAndFoldersToCloud,
+  syncUserAccountsOnSignIn,
 } from '../src/utils/cloudSync.ts';
 import {
   fetchPublishedCatalogAdditions,
@@ -209,5 +212,74 @@ describe('Firestore Read/Write Quota Protection & Cooldown', () => {
       /allow list:\s*if existing\(\)\.isPublished == true \|\| isAdmin\(\);/,
       'catalogCards allow list must support published public queries and verified admins'
     );
+  });
+
+  test('isFirestoreOfflineError detects client-offline and unavailable errors without matching permission errors', () => {
+    const offlineErr = Object.assign(
+      new Error('Failed to get document because the client is offline.'),
+      { code: 'unavailable' }
+    );
+    const msgOnlyOfflineErr = new Error('Failed to get document because the client is offline.');
+    const permErr = new Error('Missing or insufficient permissions.');
+
+    assert.equal(isFirestoreOfflineError(offlineErr), true);
+    assert.equal(isFirestoreOfflineError(msgOnlyOfflineErr), true);
+    assert.equal(isFirestoreOfflineError(permErr), false);
+    assert.equal(isFirestoreOfflineError(null), false);
+  });
+
+  test('syncUserAccountsOnSignIn and cloudSync degrade cleanly when Firestore client is offline without emitting Firestore Error traces', async () => {
+    const loggedErrors: string[] = [];
+    const origConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      loggedErrors.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      await disableNetwork(db);
+
+      const mockUser = {
+        uid: 'offline-test-uid',
+        email: 'offline-test@example.com',
+        emailVerified: true,
+        displayName: 'Offline Test',
+        photoURL: '',
+      } as unknown as User;
+
+      // Should return cleanly without throwing or logging "Firestore Error:"
+      await syncUserAccountsOnSignIn(mockUser);
+
+      // With network disabled (memory cache only), getDocs returns cleanly without logging "Firestore Error:"
+      const cachedLib = await fetchUserCloudLibrary('offline-test-uid');
+      assert.deepEqual(cachedLib, { folders: [], decks: [] });
+
+      // When navigator.onLine is false, fetchUserCloudLibrary rejects with offline error, NOT a logged "Firestore Error:"
+      const origDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: false },
+      });
+      try {
+        await assert.rejects(
+          () => fetchUserCloudLibrary('offline-test-uid'),
+          (err: unknown) => isFirestoreOfflineError(err)
+        );
+      } finally {
+        if (origDescriptor) {
+          Object.defineProperty(globalThis, 'navigator', origDescriptor);
+        } else {
+          delete (globalThis as Record<string, unknown>).navigator;
+        }
+      }
+
+      assert.equal(
+        loggedErrors.some((msg) => msg.includes('Firestore Error:')),
+        false,
+        'Offline Firestore calls must not emit fatal Firestore Error console traces'
+      );
+    } finally {
+      console.error = origConsoleError;
+      await enableNetwork(db).catch(() => {});
+    }
   });
 });

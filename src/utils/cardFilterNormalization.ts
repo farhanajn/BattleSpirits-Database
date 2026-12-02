@@ -20,12 +20,24 @@ import {
   type CardSearchEvaluation,
 } from './cardSearch';
 import { buildCompositeCardIdentityKey } from './cardIdentity';
+import { computeCanonicalSetReleaseRank } from './setChronology';
 import type { TenseiSide } from './cardRules';
 import type {
   CardPrintingOption,
   ConsolidatedCardGroup,
   ConsolidatedCatalogResult,
 } from './reprintConsolidation';
+
+const CARD_NUMBER_COLLATOR = new Intl.Collator('en', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+function compareCardNumbersAscending(a: string, b: string): number {
+  const numA = a || '';
+  const numB = b || '';
+  return CARD_NUMBER_COLLATOR.compare(numA, numB) || numA.localeCompare(numB);
+}
 
 export const COST_BRACKET_OPTIONS: readonly CostBracketFilter[] = [
   'All',
@@ -54,7 +66,7 @@ export const INITIAL_FILTER_STATE: FilterState = {
   setCode: 'All',
   costBracket: 'All',
   keyword: 'All',
-  sortBy: 'number',
+  sortBy: 'newest',
 };
 
 const JP_COLOR_MAP: Record<string, CardColor> = {
@@ -808,6 +820,19 @@ export function filterCatalogCards(
   };
 
   const releaseRankBySetCode = effectiveContext.releaseRankBySetCode;
+  const getEffectiveSetReleaseRank = (setCodeRaw: string): number => {
+    const rawUpper = (setCodeRaw || '').trim().toUpperCase();
+    const normCode = normalizeSetIdentifier(setCodeRaw) || rawUpper;
+    if (releaseRankBySetCode) {
+      const fromMap = releaseRankBySetCode.get(normCode) ?? releaseRankBySetCode.get(rawUpper);
+      if (fromMap !== undefined) return fromMap;
+    }
+    const ps =
+      effectiveContext.setLookupByCode?.get(normCode) ??
+      effectiveContext.setLookupByCode?.get(rawUpper);
+    return computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+  };
+
   const useRelevanceRanking =
     q.length > 0 &&
     (filters.sortBy === 'relevance' ||
@@ -828,13 +853,14 @@ export function filterCatalogCards(
     }
 
     if (filters.sortBy === 'newest') {
-      const ra = releaseRankBySetCode?.get((a.setCode || '').toUpperCase()) || 0;
-      const rb = releaseRankBySetCode?.get((b.setCode || '').toUpperCase()) || 0;
+      const ra = getEffectiveSetReleaseRank(a.setCode);
+      const rb = getEffectiveSetReleaseRank(b.setCode);
       return (
         rb - ra ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
         getNativePriority(a) - getNativePriority(b) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'rarity-desc') {
@@ -1104,6 +1130,19 @@ export function filterConsolidatedCatalogCards(
   };
 
   const releaseRankBySetCode = effectiveContext.releaseRankBySetCode;
+  const getEffectiveSetReleaseRank = (setCodeRaw: string): number => {
+    const rawUpper = (setCodeRaw || '').trim().toUpperCase();
+    const normCode = normalizeSetIdentifier(setCodeRaw) || rawUpper;
+    if (releaseRankBySetCode) {
+      const fromMap = releaseRankBySetCode.get(normCode) ?? releaseRankBySetCode.get(rawUpper);
+      if (fromMap !== undefined) return fromMap;
+    }
+    const ps =
+      effectiveContext.setLookupByCode?.get(normCode) ??
+      effectiveContext.setLookupByCode?.get(rawUpper);
+    return computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+  };
+
   const useRelevanceRanking =
     q.length > 0 &&
     (filters.sortBy === 'relevance' ||
@@ -1124,13 +1163,14 @@ export function filterConsolidatedCatalogCards(
     }
 
     if (filters.sortBy === 'newest') {
-      const ra = releaseRankBySetCode?.get((a.setCode || '').toUpperCase()) || 0;
-      const rb = releaseRankBySetCode?.get((b.setCode || '').toUpperCase()) || 0;
+      const ra = getEffectiveSetReleaseRank(a.setCode);
+      const rb = getEffectiveSetReleaseRank(b.setCode);
       return (
         rb - ra ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
         getNativePriority(a) - getNativePriority(b) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'rarity-desc') {

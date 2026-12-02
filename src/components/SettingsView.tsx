@@ -34,13 +34,59 @@ interface SettingsViewProps {
   signingIn: boolean;
   cloudSyncing: boolean;
   deckCount: number;
-  folderCount: number;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onSyncNow: () => void;
   onCatalogImported?: (sets: ProductSet[], cards: BattleSpiritsCard[]) => void;
   onNotify?: (message: string) => void;
 }
+
+export function computeCanRenderAdminTools(params: {
+  authReady: boolean;
+  currentUser: User | null;
+  hookAdminLoading: boolean;
+  parentAdminLoading: boolean;
+  verifiedHookAdmin: boolean;
+  parentIsAdmin?: boolean;
+}): boolean {
+  return Boolean(
+    params.authReady &&
+      params.currentUser &&
+      !params.hookAdminLoading &&
+      !params.parentAdminLoading &&
+      params.verifiedHookAdmin &&
+      (params.parentIsAdmin === undefined || params.parentIsAdmin === true)
+  );
+}
+
+export const CloudQuotaWarningBanner: React.FC = () => (
+  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+    <p className="font-semibold">
+      Cloud sync paused — Firestore daily free-tier quota exceeded.
+    </p>
+    <p className="text-[11px] text-amber-900 leading-relaxed">
+      Your decks remain safely saved on this device. Free daily quota resets tomorrow (midnight Pacific Time).
+    </p>
+    <div className="flex flex-wrap gap-3 pt-0.5 text-[11px] font-semibold">
+      <a
+        href="https://firebase.google.com/pricing#cloud-firestore"
+        target="_blank"
+        rel="noreferrer"
+        className="text-amber-900 underline hover:text-amber-700"
+      >
+        Spark / Enterprise Quota Info
+      </a>
+      <a
+        href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`}
+        target="_blank"
+        rel="noreferrer"
+        className="text-amber-900 underline hover:text-amber-700"
+      >
+        Open Firebase Console
+      </a>
+    </div>
+  </div>
+);
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
@@ -50,7 +96,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   signingIn,
   cloudSyncing,
   deckCount,
-  folderCount,
   onSignInGoogle,
   onSignOutGoogle,
   onSyncNow,
@@ -61,14 +106,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     currentUser,
     authReady
   );
-  const canRenderAdminTools = Boolean(
-    authReady &&
-      currentUser &&
-      !hookAdminLoading &&
-      !parentAdminLoading &&
-      verifiedHookAdmin &&
-      (parentIsAdmin === undefined || parentIsAdmin === true)
-  );
+  const canRenderAdminTools = computeCanRenderAdminTools({
+    authReady,
+    currentUser,
+    hookAdminLoading,
+    parentAdminLoading,
+    verifiedHookAdmin,
+    parentIsAdmin,
+  });
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -161,7 +206,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {currentUser
                     ? currentUser.email || 'Signed in with Google'
                     : authReady
-                    ? 'Sign in with Google to save decks and folders across devices'
+                    ? 'Sign in with Google to save decks across devices'
                     : 'Checking authentication status...'}
                 </p>
               </div>
@@ -195,7 +240,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {!currentUser && (
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
-              Your decks and card catalog remain 100% usable locally and offline without signing in. Sign in with Google whenever you want automatic cloud backup for your deck lists and folders.
+              Your decks and card catalog remain 100% usable locally and offline without signing in. Sign in with Google whenever you want automatic cloud backup for your deck lists.
             </div>
           )}
         </div>
@@ -218,49 +263,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 text-center">
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
-                <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                  {deckCount}
-                </div>
-                <div className="text-[11px] font-medium text-slate-500">Saved Decks</div>
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-center">
+              <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                {deckCount}
               </div>
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
-                <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                  {folderCount}
-                </div>
-                <div className="text-[11px] font-medium text-slate-500">Deck Folders</div>
-              </div>
+              <div className="text-[11px] font-medium text-slate-500">Saved Decks</div>
             </div>
 
-            {cloudQuotaPaused && (
-              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
-                <p className="font-semibold">
-                  Cloud sync paused — Firestore daily free-tier quota exceeded.
-                </p>
-                <p className="text-[11px] text-amber-900 leading-relaxed">
-                  Your decks and folders remain safely saved on this device. Free daily quota resets tomorrow (midnight Pacific Time).
-                </p>
-                <div className="flex flex-wrap gap-3 pt-0.5 text-[11px] font-semibold">
-                  <a
-                    href="https://firebase.google.com/pricing#cloud-firestore"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-amber-900 underline hover:text-amber-700"
-                  >
-                    Spark / Enterprise Quota Info
-                  </a>
-                  <a
-                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-amber-900 underline hover:text-amber-700"
-                  >
-                    Open Firebase Console
-                  </a>
-                </div>
-              </div>
-            )}
+            {cloudQuotaPaused && canRenderAdminTools && <CloudQuotaWarningBanner />}
 
             {currentUser ? (
               <button

@@ -70,7 +70,6 @@ test('Simplified Profile Card renders only avatar, display name, email, and Log 
       signingIn: false,
       cloudSyncing: false,
       deckCount: 4,
-      folderCount: 2,
       onSignInGoogle: () => {},
       onSignOutGoogle: () => {},
       onSyncNow: () => {},
@@ -111,7 +110,6 @@ test('Simplified Profile Card renders only avatar, display name, email, and Log 
       signingIn: false,
       cloudSyncing: false,
       deckCount: 1,
-      folderCount: 0,
       onSignInGoogle: () => {},
       onSignOutGoogle: () => {},
       onSyncNow: () => {},
@@ -124,8 +122,10 @@ test('Simplified Profile Card renders only avatar, display name, email, and Log 
   assert.equal(htmlB.includes('imaginebrave1@gmail.com'), false, 'Previous email must not linger');
   assert.ok(htmlB.includes('Log Out'), 'Log Out button remains visible');
 
-  // Rules/Turn Sequence & Cloud Sync remain intact while Reduction Cost Calculator is removed
+  // Rules/Turn Sequence & Cloud Sync remain intact while Reduction Cost Calculator & Deck Folders are removed
   assert.ok(htmlA.includes('Deck Library &amp; Cloud Sync'), 'Deck Cloud Sync card preserved');
+  assert.ok(htmlA.includes('Saved Decks'), 'Saved Decks count preserved');
+  assert.equal(htmlA.includes('Deck Folders'), false, 'Deck Folders count must be removed');
   assert.ok(htmlA.includes('Backup 4 Decks to Google Cloud'), 'Google Cloud Deck backup CTA preserved');
   assert.ok(htmlA.includes('Turn Sequence'), 'Official Turn Sequence guide preserved');
   assert.equal(htmlA.includes('Reduction Cost Calculator'), false, 'Reduction Cost Calculator must be removed');
@@ -143,7 +143,6 @@ test('Signed-out Settings view retains Google Sign-In flow without profile custo
       signingIn: false,
       cloudSyncing: false,
       deckCount: 3,
-      folderCount: 1,
       onSignInGoogle: () => {},
       onSignOutGoogle: () => {},
       onSyncNow: () => {},

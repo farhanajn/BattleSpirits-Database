@@ -606,9 +606,9 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             }
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
           >
+            <option value="newest">Newest Set First</option>
             <option value="relevance">Best Match (Relevance)</option>
             <option value="number">Set &amp; Card Number</option>
-            <option value="newest">Newest Release</option>
             <option value="rarity-desc">Highest Rarity</option>
             <option value="color">Color</option>
             <option value="cost-asc">Cost: Low to High</option>
