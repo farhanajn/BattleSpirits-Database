@@ -190,13 +190,29 @@ function getDedupKey(card: BattleSpiritsCard): string {
   return `${numKey}|${card.isRevival ? 'rv' : 'orig'}`;
 }
 
+type CanonicalGroupLookup = {
+  groupByMemberId?: Record<string, { canonicalId: string }>;
+  canonicalIdByMemberId?: Record<string, string>;
+};
+
+function getCanonicalGroupKey(
+  card: BattleSpiritsCard,
+  lookup?: CanonicalGroupLookup
+): string | null {
+  const canonicalId =
+    lookup?.canonicalIdByMemberId?.[card.id] ??
+    lookup?.groupByMemberId?.[card.id]?.canonicalId;
+  return canonicalId ? `canonical:${canonicalId}` : null;
+}
+
 /**
  * Collects eligible, format-matching cards, deduplicates variants, and sorts canonically
  * by ID so client array ordering never causes divergent shared selections across users.
  */
 function collectEligibleFormatPool(
   cards: BattleSpiritsCard[],
-  format: FormatFilter
+  format: FormatFilter,
+  groupLookup?: CanonicalGroupLookup
 ): BattleSpiritsCard[] {
   const seen = new Set<string>();
   const eligible: BattleSpiritsCard[] = [];
@@ -211,7 +227,10 @@ function collectEligibleFormatPool(
     if (!matchesFormatFilter(card.formats, format)) continue;
     const key = getDedupKey(card);
     if (seen.has(key)) continue;
+    const groupKey = getCanonicalGroupKey(card, groupLookup);
+    if (groupKey && seen.has(groupKey)) continue;
     seen.add(key);
+    if (groupKey) seen.add(groupKey);
     eligible.push(card);
   }
 
@@ -278,6 +297,8 @@ export function selectRandomFeaturedCards(
     window?: WibRotationWindow;
     rng?: () => number;
     excludeIds?: Set<string>;
+    groupByMemberId?: Record<string, { canonicalId: string }>;
+    canonicalIdByMemberId?: Record<string, string>;
   } = {}
 ): BattleSpiritsCard[] {
   const format = options.format ?? 'All';
@@ -291,7 +312,10 @@ export function selectRandomFeaturedCards(
       `spiritsdex:featured:random:v2|${rotationWindow.windowKey}|${format}`
     );
 
-  let pool = collectEligibleFormatPool(cards, format);
+  let pool = collectEligibleFormatPool(cards, format, {
+    groupByMemberId: options.groupByMemberId,
+    canonicalIdByMemberId: options.canonicalIdByMemberId,
+  });
   if (options.excludeIds && options.excludeIds.size > 0) {
     const nonExcluded = pool.filter((c) => !options.excludeIds!.has(c.id));
     if (nonExcluded.length > 0) {
@@ -323,6 +347,8 @@ export function selectLatestFeaturedCards(
     respectRotationWindow?: boolean;
     productSets?: ProductSet[];
     releaseRankBySetCode?: Map<string, number>;
+    groupByMemberId?: Record<string, { canonicalId: string }>;
+    canonicalIdByMemberId?: Record<string, string>;
   } = {}
 ): BattleSpiritsCard[] {
   const format = options.format ?? 'All';
@@ -366,7 +392,22 @@ export function selectLatestFeaturedCards(
     return a.id.localeCompare(b.id);
   });
 
-  return sorted.slice(0, count);
+  const groupLookup: CanonicalGroupLookup = {
+    groupByMemberId: options.groupByMemberId,
+    canonicalIdByMemberId: options.canonicalIdByMemberId,
+  };
+  const seenGroups = new Set<string>();
+  const picked: BattleSpiritsCard[] = [];
+  for (const card of sorted) {
+    const groupKey = getCanonicalGroupKey(card, groupLookup);
+    if (groupKey) {
+      if (seenGroups.has(groupKey)) continue;
+      seenGroups.add(groupKey);
+    }
+    picked.push(card);
+    if (picked.length >= count) break;
+  }
+  return picked;
 }
 
 export function selectFeaturedCards(
@@ -381,6 +422,8 @@ export function selectFeaturedCards(
     rng?: () => number;
     productSets?: ProductSet[];
     releaseRankBySetCode?: Map<string, number>;
+    groupByMemberId?: Record<string, { canonicalId: string }>;
+    canonicalIdByMemberId?: Record<string, string>;
   }
 ): BattleSpiritsCard[] {
   const rotationWindow = options.window ?? getWibRotationWindow(options.nowMs);

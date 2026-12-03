@@ -207,8 +207,47 @@ async function startServer() {
       isRevival: isRevival || undefined,
       stage,
     });
-    res.setHeader('Cache-Control', 'public, max-age=43200');
+    res.setHeader(
+      'Cache-Control',
+      meta.ok ? 'public, max-age=43200' : 'public, max-age=300'
+    );
     res.json(meta);
+  });
+
+  app.post('/api/wiki/image-urls', async (req, res) => {
+    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 32) : [];
+    if (items.length === 0) {
+      res.json({ results: [] });
+      return;
+    }
+    const results = await Promise.all(
+      items.map(async (raw: Record<string, unknown>) => {
+        const id = typeof raw?.id === 'string' ? raw.id.trim() : undefined;
+        const fileName = typeof raw?.file === 'string' ? raw.file.trim() : undefined;
+        const cardNumber = typeof raw?.fallback === 'string' ? raw.fallback.trim() : undefined;
+        const wikiTitle = typeof raw?.title === 'string' ? raw.title.trim() : undefined;
+        const name = typeof raw?.name === 'string' ? raw.name.trim() : undefined;
+        const jpName = typeof raw?.jp === 'string' ? raw.jp.trim() : undefined;
+        const setCode = typeof raw?.set === 'string' ? raw.set.trim() : undefined;
+        const isRevival = Boolean(raw?.rv);
+        if (!fileName && !cardNumber && !wikiTitle && !name && !jpName) {
+          return { id, ok: false, wikiUrl: null, proxyUrl: null };
+        }
+        const meta = await resolveWikiCardImageMetadata({
+          id,
+          fileName: fileName || undefined,
+          cardNumber,
+          wikiTitle,
+          name,
+          jpName,
+          setCode,
+          isRevival: isRevival || undefined,
+          stage: 'all',
+        });
+        return { id, ...meta };
+      })
+    );
+    res.json({ results });
   });
 
   app.get('/api/wiki/image', async (req, res) => {
@@ -229,6 +268,7 @@ async function startServer() {
       req.query.rv === '1' || req.query.rv === 'true' || req.query.isRevival === 'true';
 
     if (!file && !fallback && !title && !name && !jpName) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(400).end();
       return;
     }
@@ -244,6 +284,7 @@ async function startServer() {
       isRevival: isRevival || undefined,
     });
     if (!result) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(404).end();
       return;
     }

@@ -71,9 +71,13 @@ interface CatalogMenuViewProps {
   onOpenSearch: () => void;
   onSelectCard: (card: BattleSpiritsCard) => void;
   onAddToDeck: (card: BattleSpiritsCard) => void;
+  isActive?: boolean;
 }
 
-export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
+const INITIAL_DIRECTORY_LIMIT = 48;
+const DIRECTORY_LOAD_STEP = 48;
+
+const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
   productSets,
   cards,
   cardsById,
@@ -93,6 +97,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
   onOpenSearch,
   onSelectCard,
   onAddToDeck,
+  isActive = true,
 }) => {
   const { isAdmin: verifiedHookAdmin, loading: hookAdminLoading } = useAdmin(
     currentUser,
@@ -110,7 +115,8 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
   const [setCategory, setSetCategory] = useState<SetCategoryTab>('all');
   const [setQuery, setSetQuery] = useState('');
   const [setViewMode, setSetViewMode] = useState<SetViewMode>('list');
-  const [visibleGridLimit, setVisibleGridLimit] = useState(36);
+  const [visibleGridLimit, setVisibleGridLimit] = useState(INITIAL_DIRECTORY_LIMIT);
+  const directoryLoadMoreRef = React.useRef<HTMLDivElement | null>(null);
   const [internalFeaturedMode, setInternalFeaturedMode] = useState<FeaturedCardsMode>(
     () => readCachedSharedFeaturedConfig().mode ?? DEFAULT_FEATURED_MODE
   );
@@ -156,7 +162,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
 
   useEffect(() => {
     setSetCategory('all');
-    setVisibleGridLimit(36);
+    setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
   }, [activeFormat]);
 
   const wibWindow = useMemo(() => getWibRotationWindow(effectiveNowMs), [effectiveNowMs]);
@@ -224,8 +230,9 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
       count: 8,
       window: wibWindow,
       productSets,
+      groupByMemberId,
     });
-  }, [cards, featuredMode, activeFormat, wibWindow, productSets]);
+  }, [cards, featuredMode, activeFormat, wibWindow, productSets, groupByMemberId]);
 
   const catalogPrefetchList = useMemo(
     () =>
@@ -240,7 +247,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
     currentIndex: 0,
     lookahead: 8,
     lookbehind: 0,
-    enabled: catalogPrefetchList.length > 0,
+    enabled: isActive && catalogPrefetchList.length > 0,
   });
 
   const setTokensByCode = useMemo(() => {
@@ -329,14 +336,27 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
     return counts;
   }, [cards, activeFormat]);
 
-  const displayedSets =
-    setViewMode === 'list'
-      ? filteredDirectorySets
-      : filteredDirectorySets.slice(0, visibleGridLimit);
-  const remainingGridSets =
-    setViewMode === 'grid'
-      ? Math.max(0, filteredDirectorySets.length - displayedSets.length)
-      : 0;
+  const displayedSets = filteredDirectorySets.slice(0, visibleGridLimit);
+  const remainingGridSets = Math.max(0, filteredDirectorySets.length - displayedSets.length);
+
+  useEffect(() => {
+    if (!isActive || remainingGridSets <= 0) return;
+    const el = directoryLoadMoreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.intersectionRatio > 0) {
+            setVisibleGridLimit((n) => Math.min(filteredDirectorySets.length, n + DIRECTORY_LOAD_STEP));
+            break;
+          }
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isActive, remainingGridSets, filteredDirectorySets.length]);
 
   const formatSummary =
     activeFormat === 'Standard'
@@ -502,7 +522,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
               onClick={() => onSelectCard(latestFeaturedCard)}
               className="lg:col-span-6 relative min-h-[220px] sm:min-h-[280px] lg:h-full text-left group overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
             >
-              <CardArtwork card={latestFeaturedCard} className="w-full h-full" />
+              <CardArtwork card={latestFeaturedCard} eager className="w-full h-full" />
               <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white">
                 <div className="text-[11px] font-mono text-amber-300 font-semibold">
                   {latestFeaturedCard.cardNumber} · {latestFeaturedCard.rarity} ·{' '}
@@ -600,26 +620,35 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {featuredCards.map((card) => {
-            const grp = groupByMemberId?.[card.id];
-            const isSideBFeatured = Boolean(
-              grp?.tenseiPair?.sideBPrintings.some((p) => p.cardId === card.id)
-            );
-            return (
-              <CardThumbnail
-                key={grp?.canonicalId || card.id}
-                card={card}
-                deckQty={activeDeckQtyMap[card.id] || 0}
-                printings={grp?.printings}
-                tenseiPair={grp?.tenseiPair}
-                preferredPrintingId={grp?.tenseiPair ? card.id : undefined}
-                preferredSide={isSideBFeatured ? 'B' : undefined}
-                activeDeckQtyMap={activeDeckQtyMap}
-                onSelect={onSelectCard}
-                onAddToDeck={onAddToDeck}
-              />
-            );
-          })}
+          {(() => {
+            const seenKeys = new Set<string>();
+            return featuredCards.map((card, idx) => {
+              const grp = groupByMemberId?.[card.id];
+              const baseKey = grp?.canonicalId || card.id;
+              const renderKey = seenKeys.has(baseKey)
+                ? `${baseKey}__${card.id}__${idx}`
+                : baseKey;
+              seenKeys.add(renderKey);
+              const isSideBFeatured = Boolean(
+                grp?.tenseiPair?.sideBPrintings.some((p) => p.cardId === card.id)
+              );
+              return (
+                <CardThumbnail
+                  key={renderKey}
+                  card={card}
+                  deckQty={activeDeckQtyMap[card.id] || 0}
+                  printings={grp?.printings}
+                  tenseiPair={grp?.tenseiPair}
+                  preferredPrintingId={grp?.tenseiPair ? card.id : undefined}
+                  preferredSide={isSideBFeatured ? 'B' : undefined}
+                  activeDeckQtyMap={activeDeckQtyMap}
+                  onSelect={onSelectCard}
+                  onAddToDeck={onAddToDeck}
+                  eager={idx < 4}
+                />
+              );
+            });
+          })()}
         </div>
       </section>
 
@@ -643,7 +672,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
                 value={setQuery}
                 onChange={(e) => {
                   setSetQuery(e.target.value);
-                  setVisibleGridLimit(36);
+                  setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
                 }}
                 placeholder="Filter sets by code, name, date, tagline..."
                 className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -694,7 +723,7 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
                 type="button"
                 onClick={() => {
                   setSetCategory(tab.id);
-                  setVisibleGridLimit(36);
+                  setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
                 }}
                 className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   active
@@ -858,10 +887,13 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
         )}
 
         {remainingGridSets > 0 && (
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+          <div
+            ref={directoryLoadMoreRef}
+            className="pt-2 flex flex-wrap items-center justify-center gap-2.5"
+          >
             <button
               type="button"
-              onClick={() => setVisibleGridLimit((n) => n + 36)}
+              onClick={() => setVisibleGridLimit((n) => n + DIRECTORY_LOAD_STEP)}
               className="min-h-[44px] px-6 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
             >
               Show More Sets ({remainingGridSets} remaining)
@@ -879,3 +911,6 @@ export const CatalogMenuView: React.FC<CatalogMenuViewProps> = ({
     </div>
   );
 };
+
+export const CatalogMenuView = React.memo(CatalogMenuViewInner);
+CatalogMenuView.displayName = 'CatalogMenuView';

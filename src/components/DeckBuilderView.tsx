@@ -51,6 +51,8 @@ interface DeckBuilderViewProps {
   decks: Deck[];
   activeDeckId: string;
   cardsById: Record<string, BattleSpiritsCard>;
+  allCards?: BattleSpiritsCard[];
+  isActive?: boolean;
   onSelectDeck: (deckId: string) => void;
   onCreateDeck: (
     name: string,
@@ -77,10 +79,12 @@ interface DeckBuilderViewProps {
   onNotify?: (message: string) => void;
 }
 
-export const DeckBuilderView: React.FC<DeckBuilderViewProps> = ({
+const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   decks,
   activeDeckId,
   cardsById,
+  allCards,
+  isActive = true,
   onSelectDeck,
   onCreateDeck,
   onChangeDeckFormat,
@@ -124,7 +128,11 @@ export const DeckBuilderView: React.FC<DeckBuilderViewProps> = ({
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) || decks[0];
   const activeFormat: GameFormat = activeDeck?.format || 'Eternal';
-  const allCardsList = useMemo(() => Object.values(cardsById), [cardsById]);
+  const fallbackCardsList = useMemo(
+    () => (allCards ? allCards : Object.values(cardsById)),
+    [allCards, cardsById]
+  );
+  const allCardsList = allCards ?? fallbackCardsList;
 
   const filteredDecks = useMemo(() => {
     const q = deckSearchQuery.trim().toLowerCase();
@@ -149,18 +157,23 @@ export const DeckBuilderView: React.FC<DeckBuilderViewProps> = ({
     importDeckFormat || importPreview?.detectedFormat || 'Eternal';
 
   const safeDeckEntries = Array.isArray(activeDeck?.entries) ? activeDeck.entries : [];
-  const resolvedEntries = activeDeck
-    ? safeDeckEntries
-        .filter((entry): entry is DeckEntry => Boolean(entry && typeof entry.cardId === 'string'))
-        .map((entry) => ({
-          ...entry,
-          quantity: Math.max(0, Math.round(Number(entry.quantity) || 0)),
-          card: cardsById[entry.cardId],
-        }))
-        .filter((item): item is { cardId: string; quantity: number; card: BattleSpiritsCard } =>
-          Boolean(item.card && item.quantity > 0)
-        )
-    : [];
+  const resolvedEntries = useMemo(() => {
+    if (!activeDeck) return [];
+    const aggregated = new Map<string, { cardId: string; quantity: number; card: BattleSpiritsCard }>();
+    for (const entry of safeDeckEntries) {
+      if (!entry || typeof entry.cardId !== 'string') continue;
+      const quantity = Math.max(0, Math.round(Number(entry.quantity) || 0));
+      const card = cardsById[entry.cardId];
+      if (!card || quantity <= 0) continue;
+      const existing = aggregated.get(card.id);
+      if (existing) {
+        existing.quantity += quantity;
+      } else {
+        aggregated.set(card.id, { cardId: card.id, quantity, card });
+      }
+    }
+    return Array.from(aggregated.values());
+  }, [activeDeck, safeDeckEntries, cardsById]);
 
   const getMaxCopies = (card: BattleSpiritsCard) => getMaxCardCopies(card);
 
@@ -192,6 +205,7 @@ export const DeckBuilderView: React.FC<DeckBuilderViewProps> = ({
     lookahead: fullDeckGalleryOpen ? 16 : 8,
     lookbehind: 0,
     enabled:
+      isActive &&
       deckCardsForPrefetch.length > 0 &&
       (rosterViewMode === 'images' || fullDeckGalleryOpen),
   });
@@ -1679,3 +1693,6 @@ export const DeckBuilderView: React.FC<DeckBuilderViewProps> = ({
     </div>
   );
 };
+
+export const DeckBuilderView = React.memo(DeckBuilderViewInner);
+DeckBuilderView.displayName = 'DeckBuilderView';

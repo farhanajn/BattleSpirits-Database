@@ -367,4 +367,103 @@ describe('Featured Cards Shared 6-Hour WIB Rotation', () => {
     assert.ok(rules.includes('allow create: if isAdmin()'));
     assert.ok(rules.includes('allow update: if isAdmin()'));
   });
+
+  test('never selects or renders duplicate React keys when promo-reg-p-011 shares a consolidated canonical group with a reprint', async () => {
+    const { consolidateCatalogCards } = await import('../src/utils/reprintConsolidation');
+    const promoOriginal = makeCard({
+      id: 'promo-reg-p-011',
+      cardNumber: 'P-011',
+      setCode: 'PROMO-REG',
+      setName: 'Regular Promos',
+      name: 'Promo Dragon',
+      jpName: 'プロモドラゴン',
+      cost: 5,
+      effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+      importedAt: '2026-11-24T01:00:00+07:00',
+    });
+    const laterReprint = makeCard({
+      id: 'bsc40-011',
+      cardNumber: 'BSC40-011',
+      setCode: 'BSC40',
+      setName: 'BSC40 Revival Set',
+      name: 'Promo Dragon',
+      jpName: 'プロモドラゴン',
+      cost: 5,
+      effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+      importedAt: '2026-11-24T02:00:00+07:00',
+    });
+
+    const pool = [promoOriginal, laterReprint];
+    const consolidated = consolidateCatalogCards(pool, PRODUCT_SETS);
+    assert.equal(consolidated.pairedCatalogCards.length, 1);
+    const canonicalId = consolidated.pairedCatalogGroups[0].canonicalId;
+    assert.equal(
+      consolidated.pairedGroupByMemberId['promo-reg-p-011']?.canonicalId,
+      canonicalId
+    );
+    assert.equal(
+      consolidated.pairedGroupByMemberId['bsc40-011']?.canonicalId,
+      canonicalId
+    );
+
+    const nowMs = Date.parse('2026-11-24T12:10:00+07:00');
+    const randomSelected = selectFeaturedCards(pool, {
+      mode: 'random',
+      format: 'All',
+      count: 8,
+      nowMs,
+      groupByMemberId: consolidated.pairedGroupByMemberId,
+    });
+    assert.equal(randomSelected.length, 1);
+
+    const latestSelected = selectFeaturedCards(pool, {
+      mode: 'latest',
+      format: 'All',
+      count: 8,
+      nowMs,
+      productSets: PRODUCT_SETS,
+      groupByMemberId: consolidated.pairedGroupByMemberId,
+    });
+    assert.equal(latestSelected.length, 1);
+    assert.equal(latestSelected[0].id, 'bsc40-011');
+
+    const consoleErrors: unknown[][] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args);
+    };
+    try {
+      const cardsById = {
+        [promoOriginal.id]: promoOriginal,
+        [laterReprint.id]: laterReprint,
+      };
+      renderToStaticMarkup(
+        React.createElement(CatalogMenuView, {
+          productSets: PRODUCT_SETS,
+          cards: pool,
+          cardsById,
+          groupByMemberId: consolidated.pairedGroupByMemberId,
+          activeDeckQtyMap: {},
+          activeFormat: 'All',
+          currentUser: null,
+          authReady: true,
+          isAdmin: false,
+          sharedFeaturedMode: 'random',
+          rotationNowMs: nowMs,
+          onChangeFormat: () => {},
+          onOpenSetInSearch: () => {},
+          onOpenSearch: () => {},
+          onSelectCard: () => {},
+          onAddToDeck: () => {},
+        })
+      );
+    } finally {
+      console.error = origError;
+    }
+
+    const dupKeyErrors = consoleErrors.filter((args) =>
+      args.some((a) => String(a).includes('Encountered two children with the same key'))
+    );
+    assert.equal(dupKeyErrors.length, 0, 'CatalogMenuView must never emit duplicate React key errors');
+  });
 });

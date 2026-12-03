@@ -71,7 +71,7 @@ interface FilterControlsProps {
   onReset: () => void;
 }
 
-export const FilterControls: React.FC<FilterControlsProps> = ({
+const FilterControlsInner: React.FC<FilterControlsProps> = ({
   filters,
   availableSets,
   availableFamilies,
@@ -631,13 +631,16 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
   );
 };
 
+export const FilterControls = React.memo(FilterControlsInner);
+FilterControls.displayName = 'FilterControls';
+
 interface FilterSheetProps extends FilterControlsProps {
   open: boolean;
   resultCount: number;
   onClose: () => void;
 }
 
-export const FilterSheet: React.FC<FilterSheetProps> = ({
+const FilterSheetInner: React.FC<FilterSheetProps> = ({
   open,
   resultCount,
   onClose,
@@ -692,3 +695,6 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
     </div>
   );
 };
+
+export const FilterSheet = React.memo(FilterSheetInner);
+FilterSheet.displayName = 'FilterSheet';

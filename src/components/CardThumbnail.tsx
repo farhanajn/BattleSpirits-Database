@@ -25,7 +25,12 @@ interface CardThumbnailProps {
   activeDeckQtyMap?: Record<string, number>;
   onSelect: (card: BattleSpiritsCard) => void;
   onAddToDeck: (card: BattleSpiritsCard) => void;
+  index?: number;
   onHoverOrFocus?: () => void;
+  onVisible?: () => void;
+  onHoverIndex?: (index: number) => void;
+  onVisibleIndex?: (index: number) => void;
+  eager?: boolean;
 }
 
 function resolveDefaultTenseiSide(
@@ -45,7 +50,7 @@ function resolveDefaultTenseiSide(
   return 'A';
 }
 
-export const CardThumbnail: React.FC<CardThumbnailProps> = ({
+const CardThumbnailInner: React.FC<CardThumbnailProps> = ({
   card,
   deckQty,
   printings,
@@ -55,34 +60,77 @@ export const CardThumbnail: React.FC<CardThumbnailProps> = ({
   activeDeckQtyMap,
   onSelect,
   onAddToDeck,
+  index,
   onHoverOrFocus,
+  onVisible,
+  onHoverIndex,
+  onVisibleIndex,
+  eager = false,
 }) => {
+  const articleRef = useRef<HTMLElement | null>(null);
+  const onVisibleRef = useRef(onVisible);
+  onVisibleRef.current = onVisible;
+  const onVisibleIndexRef = useRef(onVisibleIndex);
+  onVisibleIndexRef.current = onVisibleIndex;
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const hasVisibleHandler = Boolean(onVisible || onVisibleIndex);
+
+  useEffect(() => {
+    if (!hasVisibleHandler || typeof IntersectionObserver === 'undefined') return;
+    const el = articleRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.intersectionRatio > 0) {
+            onVisibleRef.current?.();
+            if (typeof indexRef.current === 'number') {
+              onVisibleIndexRef.current?.(indexRef.current);
+            }
+            break;
+          }
+        }
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasVisibleHandler]);
   const [selectedSide, setSelectedSide] = useState<TenseiSide>(() =>
     resolveDefaultTenseiSide(tenseiPair, preferredSide, preferredPrintingId, card.id)
   );
 
   const effectivePrintings = useMemo<CardPrintingOption[]>(() => {
-    if (tenseiPair) {
-      return selectedSide === 'B'
+    const rawList: CardPrintingOption[] = tenseiPair
+      ? selectedSide === 'B'
         ? tenseiPair.sideBPrintings
-        : tenseiPair.sideAPrintings;
+        : tenseiPair.sideAPrintings
+      : printings && printings.length > 0
+      ? printings
+      : [
+          {
+            card,
+            cardId: card.id,
+            setCode: card.setCode,
+            setName: card.setName,
+            cardNumber: card.cardNumber,
+            rarity: card.rarity,
+            formats: card.formats,
+            isRevival: Boolean(card.isRevival),
+            releaseDateLabel: '',
+            releaseSortKey: 0,
+            isCanonicalOriginal: true,
+          },
+        ];
+    const seenIds = new Set<string>();
+    const deduped: CardPrintingOption[] = [];
+    for (const p of rawList) {
+      if (!p?.cardId || seenIds.has(p.cardId)) continue;
+      seenIds.add(p.cardId);
+      deduped.push(p);
     }
-    if (printings && printings.length > 0) return printings;
-    return [
-      {
-        card,
-        cardId: card.id,
-        setCode: card.setCode,
-        setName: card.setName,
-        cardNumber: card.cardNumber,
-        rarity: card.rarity,
-        formats: card.formats,
-        isRevival: Boolean(card.isRevival),
-        releaseDateLabel: '',
-        releaseSortKey: 0,
-        isCanonicalOriginal: true,
-      },
-    ];
+    return deduped;
   }, [tenseiPair, selectedSide, printings, card]);
 
   const [selectedPrintingId, setSelectedPrintingId] = useState<string>(() => {
@@ -280,10 +328,21 @@ export const CardThumbnail: React.FC<CardThumbnailProps> = ({
     setOverflowOpen(false);
   };
 
+  const handleHover =
+    onHoverOrFocus || onHoverIndex
+      ? () => {
+          onHoverOrFocus?.();
+          if (typeof index === 'number') {
+            onHoverIndex?.(index);
+          }
+        }
+      : undefined;
+
   return (
     <article
-      onMouseEnter={onHoverOrFocus}
-      onFocus={onHoverOrFocus}
+      ref={articleRef}
+      onMouseEnter={handleHover}
+      onFocus={handleHover}
       className={`group relative bg-white border border-slate-200 rounded-2xl flex flex-col transition-colors hover:border-slate-300 ${
         overflowOpen ? 'z-30' : 'z-0'
       }`}
@@ -295,7 +354,7 @@ export const CardThumbnail: React.FC<CardThumbnailProps> = ({
         aria-label={`View ${activeCard.name} (${activeCard.cardNumber}) details`}
       >
         <div className="relative aspect-[4/3] w-full bg-slate-900 overflow-hidden">
-          <CardArtwork card={activeCard} className="w-full h-full" />
+          <CardArtwork card={activeCard} eager={eager} className="w-full h-full" />
 
           <span
             data-testid="card-set-badge"
@@ -626,3 +685,6 @@ export const CardThumbnail: React.FC<CardThumbnailProps> = ({
     </article>
   );
 };
+
+export const CardThumbnail = React.memo(CardThumbnailInner);
+CardThumbnail.displayName = 'CardThumbnail';

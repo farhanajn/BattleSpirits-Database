@@ -30,7 +30,7 @@ export interface ManualMappingLookupQuery {
 }
 
 const DISALLOWED_ICON_RE =
-  /(?:^|[_/\s:-])(?:(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all)[_\s]+)?(?:core|symbol|gem|ex[_\s]+symbol)(?:[_.\s]|$)|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|button|banner\.jpe?g|flash\d+\.png|bursticon)/i;
+  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)|^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif)|flash\d+\.png|bursticon)/i;
 
 const INVALID_TITLE_NAMESPACE_RE =
   /^(?:Category|File|Image|Template|User|Talk|Help|Module|MediaWiki|Special):/i;

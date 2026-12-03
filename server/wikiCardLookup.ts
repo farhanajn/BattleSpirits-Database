@@ -57,7 +57,7 @@ const LEGACY_PLACEHOLDER_RE =
   /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
 
 const NON_CARD_ART_FILE_RE =
-  /(?:^|[_/\s:-])(?:(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all)[_\s]+)?(?:core|symbol|gem|ex[_\s]+symbol)(?:[_.\s]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|symbol|banner|logo|mini|mark|counter|button|template)\.(?:png|jpe?g|webp|gif|svg)|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$/i;
+  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$/i;
 
 export function isNonCardWikiIcon(fileTitleOrUrl: string): boolean {
   const clean = fileTitleOrUrl
@@ -80,7 +80,7 @@ export function isNonCardWikiIcon(fileTitleOrUrl: string): boolean {
   if (LEGACY_PLACEHOLDER_RE.test(decoded)) return true;
   if (NON_CARD_ART_FILE_RE.test(decoded)) return true;
   if (
-    /(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|button|banner\.jpe?g)/i.test(
+    /(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i.test(
       decoded
     )
   ) {
@@ -206,6 +206,20 @@ export function expandWikiFileCandidates(
         pushUnique(`${strippedParen}.jpg`);
       }
 
+      // Zero-padding normalization for card numbers (e.g. SD57-06 <-> SD57-006, P-11 <-> P-011)
+      const twoDigitMatch = (strippedParen || cleanNum).match(/^([A-Z0-9]+)-(\d{2})([A-Z]*)$/i);
+      if (twoDigitMatch) {
+        const padded = `${twoDigitMatch[1]}-0${twoDigitMatch[2]}${twoDigitMatch[3]}`;
+        pushUnique(`${padded}.png`);
+        pushUnique(`${padded}.jpg`);
+      }
+      const threeDigitZeroMatch = (strippedParen || cleanNum).match(/^([A-Z0-9]+)-0(\d{2})([A-Z]*)$/i);
+      if (threeDigitZeroMatch) {
+        const unpadded = `${threeDigitZeroMatch[1]}-${threeDigitZeroMatch[2]}${threeDigitZeroMatch[3]}`;
+        pushUnique(`${unpadded}.png`);
+        pushUnique(`${unpadded}.jpg`);
+      }
+
       const spaceRv = cleanNum.replace(/-RV(?=[A-Z0-9])/i, '-RV ');
       if (spaceRv !== cleanNum) {
         pushUnique(`${spaceRv}.png`);
@@ -214,7 +228,7 @@ export function expandWikiFileCandidates(
     }
   }
 
-  return candidates.slice(0, 18);
+  return candidates.slice(0, 24);
 }
 
 const ROMAN_PAIRS: Array<[string, string]> = [

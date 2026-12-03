@@ -464,3 +464,50 @@ test('consolidateWikiPreviewCards skips already-imported local printings and con
     ['CB03', 'CB11']
   );
 });
+
+test('consolidateCatalogCards and mergeCardsIntoMap enforce strict card.id uniqueness when duplicate promo-reg-p-011 records appear', () => {
+  const incompleteLegacy = makeCard({
+    id: 'promo-reg-p-011',
+    cardNumber: 'P-011',
+    setCode: 'PROMO-CARDS-REGULAR-PROMOS',
+    setName: 'Promo Cards',
+    name: 'Promo Dragon',
+    cost: 0,
+    isWikiLoaded: false,
+    completionStatus: 'incomplete',
+    effects: [],
+  });
+  const completeCanonical = makeCard({
+    id: 'promo-reg-p-011',
+    cardNumber: 'P-011',
+    setCode: 'PROMO-REG',
+    setName: 'Regular Promos',
+    name: 'Promo Dragon',
+    cost: 5,
+    isWikiLoaded: true,
+    completionStatus: 'complete',
+    effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+  });
+
+  const consolidated = consolidateCatalogCards(
+    [incompleteLegacy, completeCanonical],
+    PRODUCT_SETS
+  );
+  assert.equal(consolidated.groups.length, 1);
+  assert.equal(consolidated.groups[0].canonicalId, 'promo-reg-p-011');
+  assert.equal(consolidated.groups[0].printings.length, 1);
+  assert.equal(consolidated.groups[0].canonicalCard.cost, 5);
+  assert.equal(
+    new Set(consolidated.pairedCatalogGroups.map((g) => g.canonicalId)).size,
+    consolidated.pairedCatalogGroups.length
+  );
+
+  const mismatchedPrev = {
+    'legacy-alias-key': incompleteLegacy,
+    'promo-reg-p-011': completeCanonical,
+  };
+  const merged = mergeCardsIntoMap(mismatchedPrev, [completeCanonical]);
+  const ids = Object.values(merged.next).map((c) => c.id);
+  assert.equal(new Set(ids).size, ids.length, 'mergeCardsIntoMap must never retain duplicate .id entries');
+  assert.equal(ids.filter((id) => id === 'promo-reg-p-011').length, 1);
+});

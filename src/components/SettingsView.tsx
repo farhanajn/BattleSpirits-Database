@@ -88,7 +88,7 @@ export const CloudQuotaWarningBanner: React.FC = () => (
   </div>
 );
 
-export const SettingsView: React.FC<SettingsViewProps> = ({
+const SettingsViewInner: React.FC<SettingsViewProps> = ({
   currentUser,
   authReady,
   isAdmin: parentIsAdmin,
@@ -320,3 +320,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
+
+export const SettingsView = React.memo(SettingsViewInner);
+SettingsView.displayName = 'SettingsView';

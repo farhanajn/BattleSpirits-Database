@@ -3,6 +3,7 @@ import type { BattleSpiritsCard } from '../types/card';
 import {
   buildFallbackWikiImageUrl,
   buildWikiImageUrl,
+  getCachedResolvedCardUrl,
   getCachedWikiImageStatus,
   isCardSessionLookupFailed,
   preloadWikiImage,
@@ -40,12 +41,12 @@ interface PrefetchTarget {
 export function useWikiImagePrefetch({
   cards,
   currentIndex = 0,
-  lookahead = 6,
+  lookahead = 8,
   lookbehind = 1,
   extraUrls = [],
   enabled = true,
-  maxConcurrent = 3,
-  delayMs = 90,
+  maxConcurrent = 4,
+  delayMs = 80,
 }: UseWikiImagePrefetchOptions): {
   queuedCount: number;
   prefetchedCount: number;
@@ -85,6 +86,14 @@ export function useWikiImagePrefetch({
       collected.push({ primaryUrl, fallbackUrl });
     };
 
+    const enqueueCard = (card: BattleSpiritsCard) => {
+      if (!getManualWikiMapping(card) && isCardSessionLookupFailed(card)) return;
+      const cachedUrl = getCachedResolvedCardUrl(card);
+      const builtPrimary = buildWikiImageUrl(card);
+      const builtFallback = buildFallbackWikiImageUrl(card);
+      pushTarget(cachedUrl || builtPrimary, cachedUrl ? builtPrimary : builtFallback);
+    };
+
     // 1. Extra gallery URLs for currently inspected card take top priority
     for (const url of extraUrls) {
       if (url) pushTarget(url);
@@ -95,18 +104,14 @@ export function useWikiImagePrefetch({
       const maxEnd = Math.min(cards.length - 1, safeAnchor + Math.max(0, lookahead));
       for (let i = safeAnchor; i <= maxEnd; i++) {
         const card = cards[i];
-        if (!card) continue;
-        if (!getManualWikiMapping(card) && isCardSessionLookupFailed(card)) continue;
-        pushTarget(buildWikiImageUrl(card), buildFallbackWikiImageUrl(card));
+        if (card) enqueueCard(card);
       }
 
       // 3. Immediate previous cards for fast reverse swipe/scroll
       const minStart = Math.max(0, safeAnchor - Math.max(0, lookbehind));
       for (let i = safeAnchor - 1; i >= minStart; i--) {
         const card = cards[i];
-        if (!card) continue;
-        if (!getManualWikiMapping(card) && isCardSessionLookupFailed(card)) continue;
-        pushTarget(buildWikiImageUrl(card), buildFallbackWikiImageUrl(card));
+        if (card) enqueueCard(card);
       }
     }
 
@@ -134,7 +139,7 @@ export function useWikiImagePrefetch({
           return;
         }
 
-        const concurrency = Math.max(1, Math.min(4, maxConcurrent));
+        const concurrency = Math.max(1, Math.min(6, maxConcurrent));
         while (!cancelled && activeWorkers < concurrency && queue.length > 0) {
           const item = queue.shift();
           if (!item) break;

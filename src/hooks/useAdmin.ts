@@ -97,6 +97,55 @@ export async function resolveAdminStatusFromUser(
   }
 }
 
+interface CachedAdminVerification {
+  isAdmin: boolean;
+  verifiedAt: number;
+}
+
+const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000;
+const resolvedAdminCache = new Map<string, CachedAdminVerification>();
+const inflightAdminChecks = new Map<string, Promise<boolean>>();
+
+function buildAdminCacheKey(user: User | null): string | null {
+  if (!user || user.isAnonymous || !user.uid) return null;
+  const email = (user.email || '').trim().toLowerCase();
+  const emailVerified = user.emailVerified === true ? '1' : '0';
+  return `${user.uid}|${emailVerified}|${email}`;
+}
+
+function readCachedAdminStatus(cacheKey: string | null): boolean | null {
+  if (!cacheKey) return null;
+  const cached = resolvedAdminCache.get(cacheKey);
+  if (!cached) return null;
+  if (Date.now() - cached.verifiedAt > ADMIN_CACHE_TTL_MS) {
+    resolvedAdminCache.delete(cacheKey);
+    return null;
+  }
+  return cached.isAdmin;
+}
+
+function resolveAdminStatusShared(user: User, cacheKey: string): Promise<boolean> {
+  const cached = readCachedAdminStatus(cacheKey);
+  if (cached !== null) {
+    return Promise.resolve(cached);
+  }
+  const existing = inflightAdminChecks.get(cacheKey);
+  if (existing) return existing;
+
+  const pending = resolveAdminStatusFromUser(user)
+    .then((ok) => {
+      const normalized = ok === true;
+      resolvedAdminCache.set(cacheKey, { isAdmin: normalized, verifiedAt: Date.now() });
+      return normalized;
+    })
+    .finally(() => {
+      inflightAdminChecks.delete(cacheKey);
+    });
+
+  inflightAdminChecks.set(cacheKey, pending);
+  return pending;
+}
+
 /**
  * React hook that verifies whether the current authenticated Firebase user
  * holds verified administrator privileges.
@@ -154,10 +203,16 @@ export function useAdmin(
   const activeUser = isControlled ? (controlledUser ?? null) : internalUser;
   const activeAuthReady = isControlled ? (controlledAuthReady ?? true) : internalAuthReady;
   const activeUid = activeUser?.uid ?? null;
+  const activeCacheKey = activeAuthReady ? buildAdminCacheKey(activeUser) : null;
+  const initialCached = readCachedAdminStatus(activeCacheKey);
 
-  const [verifiedUid, setVerifiedUid] = useState<string | null>(null);
-  const [verifiedResult, setVerifiedResult] = useState<boolean>(false);
-  const [resolving, setResolving] = useState<boolean>(true);
+  const [verifiedUid, setVerifiedUid] = useState<string | null>(() =>
+    initialCached !== null && activeUid ? activeUid : null
+  );
+  const [verifiedResult, setVerifiedResult] = useState<boolean>(() => initialCached === true);
+  const [resolving, setResolving] = useState<boolean>(() =>
+    activeAuthReady && activeUser ? initialCached === null : true
+  );
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
@@ -172,9 +227,18 @@ export function useAdmin(
       return;
     }
 
-    if (!activeUser || !activeUid) {
+    if (!activeUser || !activeUid || !activeCacheKey) {
       setVerifiedUid(null);
       setVerifiedResult(false);
+      setResolving(false);
+      setError(null);
+      return;
+    }
+
+    const cached = readCachedAdminStatus(activeCacheKey);
+    if (cached !== null) {
+      setVerifiedUid(activeUid);
+      setVerifiedResult(cached);
       setResolving(false);
       setError(null);
       return;
@@ -187,7 +251,7 @@ export function useAdmin(
 
     let cancelled = false;
 
-    void resolveAdminStatusFromUser(activeUser)
+    void resolveAdminStatusShared(activeUser, activeCacheKey)
       .then((ok) => {
         if (cancelled || requestSeqRef.current !== seq) return;
         setVerifiedUid(activeUid);
@@ -205,12 +269,21 @@ export function useAdmin(
     return () => {
       cancelled = true;
     };
-  }, [activeAuthReady, activeUser, activeUid]);
+  }, [activeAuthReady, activeUser, activeUid, activeCacheKey]);
 
   // Synchronous fail-closed gate: never leak previous user's admin state across re-renders
-  const isSameUserVerified = Boolean(activeAuthReady && activeUser && activeUid && verifiedUid === activeUid);
-  const effectiveLoading = !activeAuthReady || (Boolean(activeUser) && (resolving || !isSameUserVerified));
-  const effectiveIsAdmin = Boolean(!effectiveLoading && isSameUserVerified && verifiedResult === true);
+  const cachedResult = readCachedAdminStatus(activeCacheKey);
+  const isSameUserVerified = Boolean(
+    activeAuthReady &&
+      activeUser &&
+      activeUid &&
+      (verifiedUid === activeUid || cachedResult !== null)
+  );
+  const effectiveLoading =
+    !activeAuthReady ||
+    (Boolean(activeUser) && cachedResult === null && (resolving || verifiedUid !== activeUid));
+  const resolvedOutcome = verifiedUid === activeUid ? verifiedResult : cachedResult === true;
+  const effectiveIsAdmin = Boolean(!effectiveLoading && isSameUserVerified && resolvedOutcome === true);
 
   return {
     isAdmin: effectiveIsAdmin,

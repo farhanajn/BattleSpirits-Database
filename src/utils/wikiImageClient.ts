@@ -54,17 +54,20 @@ interface CachedSequentialEntry {
 }
 
 const STORAGE_KEY = 'spiritsdex_wiki_img_cache_v1';
+const RESOLVED_URL_STORAGE_KEY = 'spiritsdex_wiki_resolved_url_v1';
 const LOADED_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const ERROR_TTL_MS = 1000 * 60 * 5; // 5 minutes
 const SESSION_FAIL_TTL_MS = 1000 * 60 * 15; // 15 minutes within active session
 const MAX_PERSISTED_ENTRIES = 2500;
 const MAX_RESOLUTION_CACHE = 4000;
+const MAX_PERSISTED_RESOLVED_URLS = 1500;
+const MAX_CLIENT_METADATA_CONCURRENCY = 4;
 
 const LEGACY_PLACEHOLDER_RE =
   /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
 
 const DISALLOWED_CARD_ICON_RE =
-  /(?:^|[_/\s:-])(?:(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all)[_\s]+)?(?:core|symbol|gem|ex[_\s]+symbol)(?:[_.\s]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|symbol|banner|logo|mini|mark|counter|button|template)\.(?:png|jpe?g|webp|gif|svg)|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|button|banner\.jpe?g)/i;
+  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
 
 const memoryStatusCache = new Map<string, PersistedImageEntry>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
@@ -72,8 +75,27 @@ const sequentialResolutionCache = new Map<string, CachedSequentialEntry>();
 const inflightCardResolutions = new Map<string, Promise<SequentialLookupResult>>();
 const sessionFailedCards = new Map<string, { reason: string; failedAt: number }>();
 
+let activeClientMetadataRequests = 0;
+const clientMetadataWaitQueue: Array<() => void> = [];
+
+async function withClientMetadataSemaphore<T>(task: () => Promise<T>): Promise<T> {
+  if (activeClientMetadataRequests >= MAX_CLIENT_METADATA_CONCURRENCY) {
+    await new Promise<void>((resolve) => clientMetadataWaitQueue.push(resolve));
+  }
+  activeClientMetadataRequests++;
+  try {
+    return await task();
+  } finally {
+    activeClientMetadataRequests--;
+    const next = clientMetadataWaitQueue.shift();
+    if (next) next();
+  }
+}
+
 let storageHydrated = false;
+let resolvedStorageHydrated = false;
 let persistTimer: number | null = null;
+let persistResolvedTimer: number | null = null;
 
 function hydrateStatusCache() {
   if (storageHydrated || typeof window === 'undefined') return;
@@ -120,6 +142,106 @@ function schedulePersistStatusCache() {
       // ignore localStorage quota errors
     }
   }, 1200);
+}
+
+function hydrateResolvedUrlCache() {
+  if (resolvedStorageHydrated || typeof window === 'undefined') return;
+  resolvedStorageHydrated = true;
+  try {
+    const raw = localStorage.getItem(RESOLVED_URL_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      { url?: string | null; proxyUrl?: string | null; resolvedFile?: string | null; resolvedTitle?: string | null; ok?: boolean; e?: number }
+    >;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!v || typeof v.e !== 'number' || v.e <= now) continue;
+      if (v.ok && (v.proxyUrl || v.url)) {
+        sequentialResolutionCache.set(k, {
+          expiresAt: v.e,
+          result: {
+            ok: true,
+            url: v.url || null,
+            proxyUrl: v.proxyUrl || v.url || null,
+            resolvedFile: v.resolvedFile || null,
+            resolvedTitle: v.resolvedTitle || null,
+            stage: 'exact-name',
+            stagesAttempted: [],
+            wikiSearchResults: [],
+            failureReason: null,
+            needsManualMapping: false,
+          },
+        });
+      }
+    }
+  } catch {
+    // ignore corrupted resolved-url cache
+  }
+}
+
+function schedulePersistResolvedUrlCache() {
+  if (typeof window === 'undefined') return;
+  if (persistResolvedTimer !== null) return;
+  persistResolvedTimer = window.setTimeout(() => {
+    persistResolvedTimer = null;
+    try {
+      const now = Date.now();
+      const obj: Record<
+        string,
+        { url: string | null; proxyUrl: string | null; resolvedFile: string | null; resolvedTitle: string | null; ok: boolean; e: number }
+      > = {};
+      const entries = Array.from(sequentialResolutionCache.entries())
+        .filter(([, entry]) => entry.result.ok && entry.expiresAt > now && (entry.result.proxyUrl || entry.result.url))
+        .slice(-MAX_PERSISTED_RESOLVED_URLS);
+      for (const [k, entry] of entries) {
+        obj[k] = {
+          url: entry.result.url,
+          proxyUrl: entry.result.proxyUrl,
+          resolvedFile: entry.result.resolvedFile,
+          resolvedTitle: entry.result.resolvedTitle,
+          ok: true,
+          e: entry.expiresAt,
+        };
+      }
+      localStorage.setItem(RESOLVED_URL_STORAGE_KEY, JSON.stringify(obj));
+    } catch {
+      // ignore localStorage quota errors
+    }
+  }, 1500);
+}
+
+export function getCachedResolvedCardUrl(
+  card: Pick<BattleSpiritsCard, 'id' | 'cardNumber' | 'name' | 'jpName' | 'isRevival'>
+): string | null {
+  hydrateResolvedUrlCache();
+  const cardKey = getCardLookupKey(card);
+  const cached = sequentialResolutionCache.get(cardKey);
+  if (!cached || cached.expiresAt <= Date.now()) {
+    if (cached) sequentialResolutionCache.delete(cardKey);
+    return null;
+  }
+  if (!cached.result.ok) return null;
+  const candidate = cached.result.proxyUrl || cached.result.url || null;
+  if (!candidate) return null;
+  if (getCachedWikiImageStatus(candidate) === 'error') {
+    if (cached.result.url && cached.result.url !== candidate && getCachedWikiImageStatus(cached.result.url) !== 'error') {
+      return cached.result.url;
+    }
+    return null;
+  }
+  return candidate;
+}
+
+export function resetWikiImageClientCachesForTests() {
+  memoryStatusCache.clear();
+  inflightPreloads.clear();
+  sequentialResolutionCache.clear();
+  inflightCardResolutions.clear();
+  sessionFailedCards.clear();
+  storageHydrated = false;
+  resolvedStorageHydrated = false;
 }
 
 export function getCachedWikiImageStatus(url: string): WikiImageCacheStatus | null {
@@ -610,7 +732,9 @@ async function queryWikiImageStageEndpoint(
   signal?: AbortSignal
 ): Promise<{ ok: boolean; status: number; data?: WikiImageApiMetadataResponse; error?: string }> {
   try {
-    const res = await fetchWithRetry(url, { signal, headers: { Accept: 'application/json' } });
+    const res = await withClientMetadataSemaphore(() =>
+      fetchWithRetry(url, { signal, headers: { Accept: 'application/json' } })
+    );
     if (!res.ok) {
       return { ok: false, status: res.status, error: `HTTP ${res.status}` };
     }
@@ -632,6 +756,181 @@ function cacheSequentialResult(key: string, result: SequentialLookupResult) {
     result,
     expiresAt: Date.now() + ttl,
   });
+  if (result.ok) {
+    schedulePersistResolvedUrlCache();
+  }
+}
+
+/**
+ * Single-call combined Card Artwork Metadata Lookup (`stage=all`) used by CardArtwork
+ * on image load failure so the client avoids firing 4-5 sequential HTTP stage calls
+ * when `/api/wiki/image` has already executed Stages 0-7 on the server.
+ */
+export async function resolveCardArtworkFast(
+  card: BattleSpiritsCard,
+  options?: { signal?: AbortSignal; forceRefresh?: boolean; skipApiForDirectManual?: boolean }
+): Promise<SequentialLookupResult> {
+  hydrateResolvedUrlCache();
+  const cardKey = getCardLookupKey(card);
+
+  const manual = getManualWikiMapping(card);
+  if (manual) {
+    if (manual.artworkUrl && isValidManualArtworkUrl(manual.artworkUrl)) {
+      const resolvedUrl = manual.artworkUrl.trim();
+      markWikiImageLoaded(resolvedUrl);
+      const manualResult: SequentialLookupResult = {
+        ok: true,
+        url: resolvedUrl,
+        proxyUrl: resolvedUrl,
+        resolvedFile: null,
+        resolvedTitle: manual.wikiTitle || card.wikiTitle || card.name || null,
+        stage: 'manual-mapping',
+        stagesAttempted: ['manual-mapping'],
+        wikiSearchResults: [],
+        failureReason: null,
+        needsManualMapping: false,
+        manualMapping: manual,
+      };
+      cacheSequentialResult(cardKey, manualResult);
+      return manualResult;
+    }
+
+    const manualProxyUrl = resolveManualMappingArtworkUrl(card, manual);
+    if (options?.skipApiForDirectManual && manualProxyUrl) {
+      const manualResult: SequentialLookupResult = {
+        ok: true,
+        url: manualProxyUrl,
+        proxyUrl: manualProxyUrl,
+        resolvedFile: manual.fileName || null,
+        resolvedTitle: manual.wikiTitle || card.wikiTitle || card.name || null,
+        stage: 'manual-mapping',
+        stagesAttempted: ['manual-mapping'],
+        wikiSearchResults: [],
+        failureReason: null,
+        needsManualMapping: false,
+        manualMapping: manual,
+      };
+      cacheSequentialResult(cardKey, manualResult);
+      return manualResult;
+    }
+  }
+
+  if (!options?.forceRefresh) {
+    const cached = sequentialResolutionCache.get(cardKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ...cached.result, fromCache: true };
+    }
+    if (cached) sequentialResolutionCache.delete(cardKey);
+
+    if (isCardSessionLookupFailed(card)) {
+      const failInfo = sessionFailedCards.get(cardKey);
+      return {
+        ok: false,
+        url: null,
+        proxyUrl: null,
+        resolvedFile: null,
+        resolvedTitle: null,
+        stage: null,
+        stagesAttempted: [],
+        wikiSearchResults: [],
+        failureReason: failInfo?.reason || 'Previously failed in current session',
+        needsManualMapping: true,
+        fromCache: true,
+      };
+    }
+  } else {
+    clearCardSessionLookupFailure(card);
+  }
+
+  const inflight = inflightCardResolutions.get(cardKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<SequentialLookupResult> => {
+    const meta = getCardMetaParams(card);
+    const endpoint = buildWikiEndpointUrl({
+      ...meta,
+      stage: 'all',
+      endpoint: '/api/wiki/image-url',
+    });
+    if (!endpoint) {
+      const failResult: SequentialLookupResult = {
+        ok: false,
+        url: null,
+        proxyUrl: null,
+        resolvedFile: null,
+        resolvedTitle: null,
+        stage: null,
+        stagesAttempted: [],
+        wikiSearchResults: [],
+        failureReason: 'Missing lookup metadata',
+        needsManualMapping: true,
+      };
+      cacheSequentialResult(cardKey, failResult);
+      return failResult;
+    }
+
+    const resp = await queryWikiImageStageEndpoint(endpoint, options?.signal);
+    if (resp.data) {
+      const inferredStage: ClientLookupStage =
+        resp.data.stage === 'stage0:manual-mapping'
+          ? 'manual-mapping'
+          : resp.data.stage?.includes('japanese')
+          ? 'japanese-name'
+          : resp.data.stage?.includes('card-number') || resp.data.stage?.includes('set-')
+          ? 'set-plus-number'
+          : resp.data.stage?.includes('normalized') || resp.data.stage?.includes('alternate') || resp.data.stage?.includes('opensearch')
+          ? 'normalized-name'
+          : 'exact-name';
+      const check = validateClientCandidateMatch(card, resp.data, inferredStage);
+      if (check.valid) {
+        clearCardSessionLookupFailure(card);
+        const url = resp.data.wikiUrl || resp.data.proxyUrl || null;
+        const proxyUrl = resp.data.proxyUrl || (url ? buildWikiImageUrl(card) : null);
+        const res: SequentialLookupResult = {
+          ok: true,
+          url,
+          proxyUrl,
+          resolvedFile: resp.data.resolvedFile || null,
+          resolvedTitle: resp.data.resolvedTitle || card.wikiTitle || card.name || null,
+          stage: inferredStage,
+          stagesAttempted: (resp.data.stagesAttempted as ClientLookupStage[]) || [inferredStage],
+          wikiSearchResults: resp.data.wikiSearchResults || [],
+          failureReason: null,
+          needsManualMapping: false,
+          manualMapping: manual,
+        };
+        cacheSequentialResult(cardKey, res);
+        return res;
+      }
+    }
+
+    const reason =
+      resp.error ||
+      resp.data?.failureReason ||
+      'No verified card artwork found on Battle Spirits Wiki';
+    if (!manual) {
+      markCardSessionLookupFailed(card, reason);
+    }
+    const failResult: SequentialLookupResult = {
+      ok: false,
+      url: null,
+      proxyUrl: null,
+      resolvedFile: null,
+      resolvedTitle: null,
+      stage: null,
+      stagesAttempted: (resp.data?.stagesAttempted as ClientLookupStage[]) || ['exact-name'],
+      wikiSearchResults: resp.data?.wikiSearchResults || [],
+      failureReason: reason,
+      needsManualMapping: !manual,
+    };
+    cacheSequentialResult(cardKey, failResult);
+    return failResult;
+  })().finally(() => {
+    inflightCardResolutions.delete(cardKey);
+  });
+
+  inflightCardResolutions.set(cardKey, task);
+  return task;
 }
 
 /**
@@ -649,6 +948,7 @@ export async function resolveCardArtworkSequential(
   card: BattleSpiritsCard,
   options?: { signal?: AbortSignal; forceRefresh?: boolean; skipApiForDirectManual?: boolean }
 ): Promise<SequentialLookupResult> {
+  hydrateResolvedUrlCache();
   const cardKey = getCardLookupKey(card);
 
   // Stage 0 always takes immediate precedence — even over negative cache entries
@@ -946,7 +1246,9 @@ export function preloadWikiImage(src: string): Promise<boolean> {
       resolve(true);
     };
     img.onerror = () => {
-      markWikiImageError(src);
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        markWikiImageError(src);
+      }
       resolve(false);
     };
     img.src = src;

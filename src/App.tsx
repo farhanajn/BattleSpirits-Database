@@ -36,23 +36,29 @@ import {
 import { SymbolIcon } from './components/SymbolIcon';
 import { CardThumbnail } from './components/CardThumbnail';
 import { CatalogMenuView } from './components/CatalogMenuView';
+import { SearchCardGrid } from './components/SearchCardGrid';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
 
+const loadFilterSheetModule = () => import('./components/FilterSheet');
+const loadCardDetailSheetModule = () => import('./components/CardDetailSheet');
+const loadDeckBuilderViewModule = () => import('./components/DeckBuilderView');
+const loadSettingsViewModule = () => import('./components/SettingsView');
+
 const FilterControls = lazy(() =>
-  import('./components/FilterSheet').then((m) => ({ default: m.FilterControls }))
+  loadFilterSheetModule().then((m) => ({ default: m.FilterControls }))
 );
 const FilterSheet = lazy(() =>
-  import('./components/FilterSheet').then((m) => ({ default: m.FilterSheet }))
+  loadFilterSheetModule().then((m) => ({ default: m.FilterSheet }))
 );
 const CardDetailSheet = lazy(() =>
-  import('./components/CardDetailSheet').then((m) => ({ default: m.CardDetailSheet }))
+  loadCardDetailSheetModule().then((m) => ({ default: m.CardDetailSheet }))
 );
 const DeckBuilderView = lazy(() =>
-  import('./components/DeckBuilderView').then((m) => ({ default: m.DeckBuilderView }))
+  loadDeckBuilderViewModule().then((m) => ({ default: m.DeckBuilderView }))
 );
 const SettingsView = lazy(() =>
-  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+  loadSettingsViewModule().then((m) => ({ default: m.SettingsView }))
 );
 import {
   isBrowserOffline,
@@ -80,7 +86,6 @@ import {
   saveOfflineCards,
   saveOfflineMeta,
 } from './utils/offlineCardStore';
-import { buildWikiImageUrl } from './utils/wikiImageClient';
 import {
   evaluateCardCompleteness,
   isPlaceholderArtworkUrl,
@@ -90,7 +95,7 @@ import {
   getManualWikiMapping,
   resolveManualMappingArtworkUrl,
 } from './utils/ManualWikiMapping';
-import { useWikiImagePrefetch } from './hooks/useWikiImagePrefetch';
+import { buildWikiImageUrl } from './utils/wikiImageClient';
 import { useAdmin } from './hooks/useAdmin';
 import {
   DEFAULT_FEATURED_MODE,
@@ -290,6 +295,7 @@ function buildUrlSearch(tab: AppTab, filters: FilterState): string {
 const STORAGE_DECKS_KEY = 'spiritsdex_decks_v1';
 const STORAGE_ACTIVE_DECK_KEY = 'spiritsdex_active_deck_v1';
 const STORAGE_WIKI_CARDS_KEY = 'spiritsdex_wiki_cards_v4';
+const BUNDLED_CARD_ID_SET = new Set(BATTLE_SPIRITS_CARDS.map((c) => c.id));
 
 function normalizeBanName(raw: string): string {
   return raw
@@ -365,7 +371,15 @@ export function mergeCardsIntoMap(
     preserveSetCode?: boolean;
   }
 ): { next: Record<string, BattleSpiritsCard>; addedCount: number } {
-  const next = { ...prev };
+  const next: Record<string, BattleSpiritsCard> = {};
+  for (const [mapKey, existing] of Object.entries(prev)) {
+    if (!existing) continue;
+    const canonicalKey = existing.id || mapKey;
+    if (!next[canonicalKey]) {
+      next[canonicalKey] =
+        existing.id === canonicalKey ? existing : { ...existing, id: canonicalKey };
+    }
+  }
   const keyToId = new Map<string, string>();
   const productSetByCode = new Map(
     PRODUCT_SETS.map((s) => [normalizeSetCodeForClient(s.setCode), s])
@@ -747,6 +761,21 @@ export function mergeCardsIntoMap(
 export default function App() {
   const initialFromUrl = useMemo(() => parseStateFromUrl(), []);
   const [activeTab, setActiveTab] = useState<AppTab>(initialFromUrl.tab);
+  const [visitedTabs, setVisitedTabs] = useState<Record<AppTab, boolean>>(() => ({
+    catalog: initialFromUrl.tab === 'catalog',
+    search: initialFromUrl.tab === 'search',
+    decks: initialFromUrl.tab === 'decks',
+    settings: initialFromUrl.tab === 'settings',
+  }));
+  const scrollYByTabRef = useRef<Partial<Record<AppTab, number>>>({});
+  const prevActiveTabRef = useRef<AppTab>(initialFromUrl.tab);
+  const skipScrollRestoreRef = useRef<boolean>(false);
+
+  const navigateToTab = useCallback((nextTab: AppTab) => {
+    setVisitedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+    setActiveTab(nextTab);
+  }, []);
+
   const [filters, setFilters] = useState<FilterState>(initialFromUrl.filters);
   const [pendingSharedDeck, setPendingSharedDeck] = useState<SharedDeckPayload | null>(
     initialFromUrl.sharedDeck
@@ -764,7 +793,6 @@ export default function App() {
       : PRODUCT_SETS;
   });
   const [loadingCardsJson, setLoadingCardsJson] = useState(true);
-  const [searchAnchorIndex, setSearchAnchorIndex] = useState(0);
   const [wikiSearchResults, setWikiSearchResults] = useState<BattleSpiritsCard[]>([]);
   const [wikiSearchLoading, setWikiSearchLoading] = useState(false);
   const [wikiSearchError, setWikiSearchError] = useState<string | null>(null);
@@ -885,12 +913,49 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const parsed = parseStateFromUrl();
-      setActiveTab(parsed.tab);
+      navigateToTab(parsed.tab);
       setFilters(parsed.filters);
       setPendingSharedDeck(parsed.sharedDeck);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, [navigateToTab]);
+
+  // Preserve per-tab scroll offsets across switches and idle-preload lazy chunks for instant first switch
+  useEffect(() => {
+    const prevTab = prevActiveTabRef.current;
+    if (prevTab !== activeTab && typeof window !== 'undefined') {
+      scrollYByTabRef.current[prevTab] = window.scrollY;
+      prevActiveTabRef.current = activeTab;
+      if (skipScrollRestoreRef.current) {
+        skipScrollRestoreRef.current = false;
+      } else {
+        const targetY = scrollYByTabRef.current[activeTab] ?? 0;
+        window.requestAnimationFrame(() => {
+          window.scrollTo(0, targetY);
+        });
+      }
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const warm = () => {
+      void loadFilterSheetModule();
+      void loadDeckBuilderViewModule();
+      void loadSettingsViewModule();
+      void loadCardDetailSheetModule();
+    };
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      const id = idleApi.requestIdleCallback(warm, { timeout: 1500 });
+      return () => idleApi.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warm, 900);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -1317,10 +1382,9 @@ export default function App() {
 
   // Persist all hydrated or fetched card metadata into IndexedDB (debounced) so offline browsing & card details stay complete
   useEffect(() => {
-    const bundledIds = new Set(BATTLE_SPIRITS_CARDS.map((c) => c.id));
     const timeout = window.setTimeout(() => {
       const toCache = Object.values(cardsMap).filter(
-        (c) => Boolean(c.isWikiLoaded) || !bundledIds.has(c.id)
+        (c) => Boolean(c.isWikiLoaded) || !BUNDLED_CARD_ID_SET.has(c.id)
       );
       if (toCache.length > 0) {
         void saveOfflineCards(toCache);
@@ -1332,12 +1396,11 @@ export default function App() {
   // Persist any non-bundled wiki cards used in saved decks into localStorage as a fast synchronous backup
   useEffect(() => {
     try {
-      const bundledIds = new Set(BATTLE_SPIRITS_CARDS.map((c) => c.id));
       const deckCardIds = new Set<string>();
       decks.forEach((d) => d.entries.forEach((e) => deckCardIds.add(e.cardId)));
       const toPersist: Record<string, BattleSpiritsCard> = {};
       deckCardIds.forEach((id) => {
-        if (!bundledIds.has(id) && cardsMap[id]) {
+        if (!BUNDLED_CARD_ID_SET.has(id) && cardsMap[id]) {
           toPersist[id] = cardsMap[id];
         }
       });
@@ -1347,9 +1410,13 @@ export default function App() {
     }
   }, [decks, cardsMap]);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-  };
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setFilters(INITIAL_FILTERS);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1543,10 +1610,6 @@ export default function App() {
   const matchedPrintingByCanonicalId = consolidatedFilterResult.matchedPrintingIdByCanonicalId;
   const matchedSideByCanonicalId = consolidatedFilterResult.matchedSideByCanonicalId;
 
-  useEffect(() => {
-    setSearchAnchorIndex(0);
-  }, [filteredCards]);
-
   const effectiveWikiQuery = useMemo(() => {
     const q = filters.search.trim();
     const sq = filters.setQuery.trim();
@@ -1673,14 +1736,9 @@ export default function App() {
 
   const uniqueWikiPreviewCards = consolidatedWikiPreview.cards;
 
-  // Pre-fetch upcoming card images in Search gallery using wikiImageClient cache
-  useWikiImagePrefetch({
-    cards: filteredCards,
-    currentIndex: searchAnchorIndex,
-    lookahead: 8,
-    lookbehind: 2,
-    enabled: activeTab === 'search' && filteredCards.length > 0,
-  });
+  const handleRunActiveWikiSearch = useCallback(() => {
+    void runLiveWikiSearch(effectiveWikiQuery, filters.format);
+  }, [runLiveWikiSearch, effectiveWikiQuery, filters.format]);
 
   const navigableCards = useMemo(() => {
     if (activeTab === 'search') {
@@ -1692,9 +1750,14 @@ export default function App() {
         .filter((c): c is BattleSpiritsCard => Boolean(c));
     }
     if (activeTab === 'catalog') {
-      return allCardsList
-        .filter((c) => matchesFormatFilter(c.formats, filters.format))
-        .slice(0, 8);
+      const preview: BattleSpiritsCard[] = [];
+      for (const c of allCardsList) {
+        if (matchesFormatFilter(c.formats, filters.format)) {
+          preview.push(c);
+          if (preview.length >= 8) break;
+        }
+      }
+      return preview;
     }
     return filteredCards;
   }, [activeTab, filteredCards, activeDeck, cardsMap, allCardsList, filters.format]);
@@ -1716,219 +1779,236 @@ export default function App() {
 
   const getMaxCopies = (card?: BattleSpiritsCard) => getMaxCardCopies(card);
 
-  const handleUpdateDeckQty = (cardId: string, delta: number) => {
-    if (!activeDeck) {
-      showToast('Create a deck in Decks first to add cards');
-      return;
-    }
-    const card = cardsMap[cardId];
-    if (delta > 0 && isTokenCard(card)) {
-      showToast(`${card?.name || 'Token'} is a Token card and is used outside the main deck`);
-      return;
-    }
+  const handleUpdateDeckQty = useCallback(
+    (cardId: string, delta: number) => {
+      if (!activeDeck) {
+        showToast('Create a deck in Decks first to add cards');
+        return;
+      }
+      const card = cardsMap[cardId];
+      if (delta > 0 && isTokenCard(card)) {
+        showToast(`${card?.name || 'Token'} is a Token card and is used outside the main deck`);
+        return;
+      }
 
-    const maxCopies = getMaxCopies(card);
+      const maxCopies = getMaxCardCopies(card);
 
-    if (delta > 0 && maxCopies === 0) {
-      showToast(`${card?.name || 'Card'} is Banned (0 copies allowed)`);
-      return;
-    }
+      if (delta > 0 && maxCopies === 0) {
+        showToast(`${card?.name || 'Card'} is Banned (0 copies allowed)`);
+        return;
+      }
 
-    setDecks((prev) =>
-      prev.map((deck) => {
-        if (deck.id !== activeDeck.id) return deck;
-        const existing = deck.entries.find((e) => e.cardId === cardId);
-        const currentQty = existing ? existing.quantity : 0;
-        const nextQty = Math.max(0, Math.min(maxCopies, currentQty + delta));
+      setDecks((prev) =>
+        prev.map((deck) => {
+          if (deck.id !== activeDeck.id) return deck;
+          const existing = deck.entries.find((e) => e.cardId === cardId);
+          const currentQty = existing ? existing.quantity : 0;
+          const nextQty = Math.max(0, Math.min(maxCopies, currentQty + delta));
 
-        if (nextQty === currentQty) {
-          if (delta > 0 && currentQty >= maxCopies) {
+          if (nextQty === currentQty) {
+            if (delta > 0 && currentQty >= maxCopies) {
+              showToast(
+                maxCopies === 0
+                  ? `${card?.name || 'Card'} is Banned (0 copies allowed)`
+                  : `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
+                      card?.name || 'card'
+                    } allowed`
+              );
+            }
+            return deck;
+          }
+
+          const nextEntries =
+            nextQty === 0
+              ? deck.entries.filter((e) => e.cardId !== cardId)
+              : existing
+              ? deck.entries.map((e) => (e.cardId === cardId ? { ...e, quantity: nextQty } : e))
+              : [...deck.entries, { cardId, quantity: nextQty }];
+
+          if (delta > 0 && card) {
+            const isStdWarning =
+              deck.format === 'Standard' && !card.formats.includes('Standard');
             showToast(
-              maxCopies === 0
-                ? `${card?.name || 'Card'} is Banned (0 copies allowed)`
-                : `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
-                    card?.name || 'card'
-                  } allowed`
+              isStdWarning
+                ? `Added ${card.name} (Eternal Only — not legal in Standard)`
+                : `${card.name} (${nextQty}/${maxCopies}) in ${deck.name}`
             );
           }
-          return deck;
+
+          return {
+            ...deck,
+            updatedAt: new Date().toISOString().slice(0, 10),
+            entries: nextEntries,
+          };
+        })
+      );
+    },
+    [activeDeck, cardsMap, showToast]
+  );
+
+  const handleQuickAddToDeck = useCallback(
+    (card: BattleSpiritsCard) => {
+      const current = activeDeckQtyMap[card.id] || 0;
+      if (isTokenCard(card)) {
+        if (current > 0) {
+          handleUpdateDeckQty(card.id, -current);
+          showToast(`Removed Token ${card.name} from ${activeDeck?.name}`);
+        } else {
+          showToast(`${card.name} is a Token card and is used outside the main deck`);
         }
-
-        const nextEntries =
-          nextQty === 0
-            ? deck.entries.filter((e) => e.cardId !== cardId)
-            : existing
-            ? deck.entries.map((e) => (e.cardId === cardId ? { ...e, quantity: nextQty } : e))
-            : [...deck.entries, { cardId, quantity: nextQty }];
-
-        if (delta > 0 && card) {
-          const isStdWarning =
-            deck.format === 'Standard' && !card.formats.includes('Standard');
-          showToast(
-            isStdWarning
-              ? `Added ${card.name} (Eternal Only — not legal in Standard)`
-              : `${card.name} (${nextQty}/${maxCopies}) in ${deck.name}`
-          );
-        }
-
-        return {
-          ...deck,
-          updatedAt: new Date().toISOString().slice(0, 10),
-          entries: nextEntries,
-        };
-      })
-    );
-  };
-
-  const handleQuickAddToDeck = (card: BattleSpiritsCard) => {
-    const current = activeDeckQtyMap[card.id] || 0;
-    if (isTokenCard(card)) {
-      if (current > 0) {
-        handleUpdateDeckQty(card.id, -current);
-        showToast(`Removed Token ${card.name} from ${activeDeck?.name}`);
+        return;
+      }
+      const maxCopies = getMaxCardCopies(card);
+      if (current >= maxCopies) {
+        handleUpdateDeckQty(card.id, -maxCopies);
+        showToast(`Removed ${card.name} from ${activeDeck?.name}`);
       } else {
-        showToast(`${card.name} is a Token card and is used outside the main deck`);
+        handleUpdateDeckQty(card.id, 1);
       }
-      return;
-    }
-    const maxCopies = getMaxCopies(card);
-    if (current >= maxCopies) {
-      handleUpdateDeckQty(card.id, -maxCopies);
-      showToast(`Removed ${card.name} from ${activeDeck?.name}`);
-    } else {
-      handleUpdateDeckQty(card.id, 1);
-    }
-  };
+    },
+    [activeDeckQtyMap, activeDeck?.name, handleUpdateDeckQty, showToast]
+  );
 
-  const handleCreateDeck = (
-    name: string,
-    format: GameFormat,
-    archetype: string
-  ) => {
-    const id = `deck-${Date.now()}`;
-    const newDeck: Deck = {
-      id,
-      name,
-      format,
-      archetype,
-      updatedAt: new Date().toISOString().slice(0, 10),
-      entries: [],
-    };
-    setDecks((prev) => [newDeck, ...prev]);
-    setActiveDeckId(id);
-    showToast(`Created ${format} deck "${name}"`);
-  };
-
-  const handleChangeDeckFormat = (deckId: string, format: GameFormat) => {
-    setDecks((prev) =>
-      prev.map((d) =>
-        d.id === deckId
-          ? { ...d, format, updatedAt: new Date().toISOString().slice(0, 10) }
-          : d
-      )
-    );
-    showToast(`Switched deck format to ${format}`);
-  };
-
-  const handleRemoveIllegalCards = (deckId: string) => {
-    setDecks((prev) =>
-      prev.map((deck) => {
-        if (deck.id !== deckId) return deck;
-        const cleaned = deck.entries
-          .filter((entry) => {
-            const card = cardsMap[entry.cardId];
-            if (!card) return false;
-            if (isTokenCard(card)) return false;
-            if (deck.format === 'Standard' && !card.formats.includes('Standard')) {
-              return false;
-            }
-            return true;
-          })
-          .map((entry) => {
-            const card = cardsMap[entry.cardId];
-            const maxCopies = getMaxCopies(card);
-            return entry.quantity > maxCopies ? { ...entry, quantity: maxCopies } : entry;
-          })
-          .filter((entry) => entry.quantity > 0);
-        return {
-          ...deck,
-          updatedAt: new Date().toISOString().slice(0, 10),
-          entries: cleaned,
-        };
-      })
-    );
-    showToast('Removed banned/illegal cards and enforced restrictions');
-  };
-
-  const handleDeleteDeck = (deckId: string) => {
-    const target = decks.find((d) => d.id === deckId);
-    setDecks((prev) => {
-      const filtered = prev.filter((d) => d.id !== deckId);
-      if (activeDeckId === deckId) {
-        setActiveDeckId(filtered[0]?.id || '');
-      }
-      return filtered;
-    });
-    if (target) {
-      showToast(`Deleted "${target.name}"`);
-    }
-    if (currentUser) {
-      void import('./utils/cloudSync')
-        .then(({ deleteCloudDeck }) => deleteCloudDeck(currentUser.uid, deckId))
-        .catch(() => {});
-    }
-  };
-
-  const handleImportDeckEntries = ({
-    mode,
-    entries,
-    newDeckName,
-    newDeckFormat,
-    newDeckArchetype,
-  }: {
-    mode: 'replace' | 'merge' | 'new';
-    entries: DeckEntry[];
-    newDeckName?: string;
-    newDeckFormat?: GameFormat;
-    newDeckArchetype?: string;
-  }) => {
-    const today = new Date().toISOString().slice(0, 10);
-    if (mode === 'new' || !activeDeck) {
+  const handleCreateDeck = useCallback(
+    (name: string, format: GameFormat, archetype: string) => {
       const id = `deck-${Date.now()}`;
-      const fmt: GameFormat = newDeckFormat || 'Eternal';
-      const name = (newDeckName || '').trim() || `Imported ${fmt} Deck`;
       const newDeck: Deck = {
         id,
         name,
-        format: fmt,
-        archetype: (newDeckArchetype || '').trim() || 'Imported List',
-        updatedAt: today,
-        entries,
+        format,
+        archetype,
+        updatedAt: new Date().toISOString().slice(0, 10),
+        entries: [],
       };
       setDecks((prev) => [newDeck, ...prev]);
       setActiveDeckId(id);
-      const total = entries.reduce((s, e) => s + e.quantity, 0);
-      showToast(`Imported ${total} cards into "${name}"`);
-      return;
-    }
+      showToast(`Created ${format} deck "${name}"`);
+    },
+    [showToast]
+  );
 
-    setDecks((prev) =>
-      prev.map((deck) => {
-        if (deck.id !== activeDeck.id) return deck;
-        return {
-          ...deck,
+  const handleChangeDeckFormat = useCallback(
+    (deckId: string, format: GameFormat) => {
+      setDecks((prev) =>
+        prev.map((d) =>
+          d.id === deckId
+            ? { ...d, format, updatedAt: new Date().toISOString().slice(0, 10) }
+            : d
+        )
+      );
+      showToast(`Switched deck format to ${format}`);
+    },
+    [showToast]
+  );
+
+  const handleRemoveIllegalCards = useCallback(
+    (deckId: string) => {
+      setDecks((prev) =>
+        prev.map((deck) => {
+          if (deck.id !== deckId) return deck;
+          const cleaned = deck.entries
+            .filter((entry) => {
+              const card = cardsMap[entry.cardId];
+              if (!card) return false;
+              if (isTokenCard(card)) return false;
+              if (deck.format === 'Standard' && !card.formats.includes('Standard')) {
+                return false;
+              }
+              return true;
+            })
+            .map((entry) => {
+              const card = cardsMap[entry.cardId];
+              const maxCopies = getMaxCardCopies(card);
+              return entry.quantity > maxCopies ? { ...entry, quantity: maxCopies } : entry;
+            })
+            .filter((entry) => entry.quantity > 0);
+          return {
+            ...deck,
+            updatedAt: new Date().toISOString().slice(0, 10),
+            entries: cleaned,
+          };
+        })
+      );
+      showToast('Removed banned/illegal cards and enforced restrictions');
+    },
+    [cardsMap, showToast]
+  );
+
+  const handleDeleteDeck = useCallback(
+    (deckId: string) => {
+      const target = decksRef.current.find((d) => d.id === deckId);
+      setDecks((prev) => {
+        const filtered = prev.filter((d) => d.id !== deckId);
+        if (activeDeckId === deckId) {
+          setActiveDeckId(filtered[0]?.id || '');
+        }
+        return filtered;
+      });
+      if (target) {
+        showToast(`Deleted "${target.name}"`);
+      }
+      if (currentUser) {
+        void import('./utils/cloudSync')
+          .then(({ deleteCloudDeck }) => deleteCloudDeck(currentUser.uid, deckId))
+          .catch(() => {});
+      }
+    },
+    [activeDeckId, currentUser, showToast]
+  );
+
+  const handleImportDeckEntries = useCallback(
+    ({
+      mode,
+      entries,
+      newDeckName,
+      newDeckFormat,
+      newDeckArchetype,
+    }: {
+      mode: 'replace' | 'merge' | 'new';
+      entries: DeckEntry[];
+      newDeckName?: string;
+      newDeckFormat?: GameFormat;
+      newDeckArchetype?: string;
+    }) => {
+      const today = new Date().toISOString().slice(0, 10);
+      if (mode === 'new' || !activeDeck) {
+        const id = `deck-${Date.now()}`;
+        const fmt: GameFormat = newDeckFormat || 'Eternal';
+        const name = (newDeckName || '').trim() || `Imported ${fmt} Deck`;
+        const newDeck: Deck = {
+          id,
+          name,
+          format: fmt,
+          archetype: (newDeckArchetype || '').trim() || 'Imported List',
           updatedAt: today,
           entries,
         };
-      })
-    );
-    const total = entries.reduce((s, e) => s + e.quantity, 0);
-    showToast(
-      mode === 'replace'
-        ? `Replaced "${activeDeck.name}" with ${total} imported cards`
-        : `Merged list into "${activeDeck.name}" (${total} cards total)`
-    );
-  };
+        setDecks((prev) => [newDeck, ...prev]);
+        setActiveDeckId(id);
+        const total = entries.reduce((s, e) => s + e.quantity, 0);
+        showToast(`Imported ${total} cards into "${name}"`);
+        return;
+      }
+
+      setDecks((prev) =>
+        prev.map((deck) => {
+          if (deck.id !== activeDeck.id) return deck;
+          return {
+            ...deck,
+            updatedAt: today,
+            entries,
+          };
+        })
+      );
+      const total = entries.reduce((s, e) => s + e.quantity, 0);
+      showToast(
+        mode === 'replace'
+          ? `Replaced "${activeDeck.name}" with ${total} imported cards`
+          : `Merged list into "${activeDeck.name}" (${total} cards total)`
+      );
+    },
+    [activeDeck, showToast]
+  );
 
   const sharedDeckResolution = useMemo(() => {
     if (!pendingSharedDeck) return null;
@@ -2000,27 +2080,36 @@ export default function App() {
       );
     }
 
-    setActiveTab('decks');
+    navigateToTab('decks');
     setPendingSharedDeck(null);
   };
 
-  const openSearchTab = () => {
-    setActiveTab('search');
+  const openSearchTabCallback = useCallback(() => {
+    navigateToTab('search');
     setTimeout(() => searchInputRef.current?.focus(), 60);
+  }, [navigateToTab]);
+
+  const openSearchTab = () => {
+    openSearchTabCallback();
   };
 
-  const openSetInSearch = (setCode: string) => {
-    const targetSet = indexedSetDirectory.byCode.get(setCode.toUpperCase());
-    let nextFormat = filters.format;
-    if (targetSet && !matchesFormatFilter(targetSet.formats, nextFormat)) {
-      nextFormat = targetSet.formats.includes('Standard') ? 'Standard' : 'Eternal';
-    }
-    setFilters({ ...INITIAL_FILTERS, format: nextFormat, setCode });
-    setActiveTab('search');
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
+  const openSetInSearch = useCallback(
+    (setCode: string) => {
+      const targetSet = indexedSetDirectory.byCode.get(setCode.toUpperCase());
+      let nextFormat = filters.format;
+      if (targetSet && !matchesFormatFilter(targetSet.formats, nextFormat)) {
+        nextFormat = targetSet.formats.includes('Standard') ? 'Standard' : 'Eternal';
+      }
+      skipScrollRestoreRef.current = true;
+      scrollYByTabRef.current.search = 0;
+      setFilters({ ...INITIAL_FILTERS, format: nextFormat, setCode });
+      navigateToTab('search');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [indexedSetDirectory, filters.format, navigateToTab]
+  );
 
   const activeSetMeta = useMemo(() => {
     if (filters.setCode !== 'All') {
@@ -2039,7 +2128,7 @@ export default function App() {
     return undefined;
   }, [filters.setCode, filters.setQuery, indexedSetDirectory, knownSetCodes, setLookupByCode]);
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = useCallback(async () => {
     if (signingIn) return;
     setSigningIn(true);
     try {
@@ -2058,9 +2147,9 @@ export default function App() {
     } finally {
       setSigningIn(false);
     }
-  };
+  }, [signingIn, showToast]);
 
-  const handleGoogleSignOut = async () => {
+  const handleGoogleSignOut = useCallback(async () => {
     try {
       const { signOutGoogle } = await import('./firebase');
       await signOutGoogle();
@@ -2068,9 +2157,9 @@ export default function App() {
     } catch {
       showToast('Unable to sign out right now');
     }
-  };
+  }, [showToast]);
 
-  const handleManualCloudSync = async () => {
+  const handleManualCloudSync = useCallback(async () => {
     if (!currentUser || cloudSyncing) return;
     if (isCloudWriteCooldownActive()) {
       showToast('Firestore daily free-tier quota reached (resets tomorrow) — decks saved locally');
@@ -2083,9 +2172,9 @@ export default function App() {
     setCloudSyncing(true);
     try {
       const { syncAllDecksAndFoldersToCloud } = await import('./utils/cloudSync');
-      await syncAllDecksAndFoldersToCloud(currentUser.uid, [], decks, { force: true });
-      lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(decks);
-      showToast(`Saved ${decks.length} decks to Google Cloud`);
+      await syncAllDecksAndFoldersToCloud(currentUser.uid, [], decksRef.current, { force: true });
+      lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(decksRef.current);
+      showToast(`Saved ${decksRef.current.length} decks to Google Cloud`);
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markCloudQuotaExhausted();
@@ -2098,7 +2187,15 @@ export default function App() {
     } finally {
       setCloudSyncing(false);
     }
-  };
+  }, [currentUser, cloudSyncing, buildLibrarySyncSignature, showToast]);
+
+  const handleReturnCatalog = useCallback(() => navigateToTab('catalog'), [navigateToTab]);
+  const triggerGoogleSignIn = useCallback(() => void handleGoogleSignIn(), [handleGoogleSignIn]);
+  const triggerGoogleSignOut = useCallback(() => void handleGoogleSignOut(), [handleGoogleSignOut]);
+  const triggerManualCloudSync = useCallback(
+    () => void handleManualCloudSync(),
+    [handleManualCloudSync]
+  );
 
   const navItems: {
     id: AppTab;
@@ -2120,7 +2217,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-6">
           <button
             type="button"
-            onClick={() => setActiveTab('catalog')}
+            onClick={handleReturnCatalog}
             className="font-display text-lg lg:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
             BattleSpirits
@@ -2133,7 +2230,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => (item.id === 'search' ? openSearchTab() : setActiveTab(item.id))}
+                  onClick={() => (item.id === 'search' ? openSearchTab() : navigateToTab(item.id))}
                   className={`py-2 text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                     active
                       ? 'text-slate-900 border-red-600'
@@ -2156,7 +2253,7 @@ export default function App() {
           <div className="flex items-center justify-end shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => navigateToTab('settings')}
               aria-current={activeTab === 'settings' ? 'page' : undefined}
               aria-label="Settings, Profile, Account and Official Rules"
               className={`min-h-[36px] lg:min-h-[40px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
@@ -2184,31 +2281,46 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-24 lg:py-8">
-        {activeTab === 'catalog' && (
-          <CatalogMenuView
-            productSets={syncedProductSets}
-            cards={allCardsList}
-            cardsById={cardsMap}
-            groupByMemberId={consolidatedCatalog.pairedGroupByMemberId}
-            activeDeckQtyMap={activeDeckQtyMap}
-            activeFormat={filters.format}
-            currentUser={currentUser}
-            authReady={authReady}
-            isAdmin={isAdmin}
-            adminLoading={adminLoading}
-            sharedFeaturedMode={sharedFeaturedMode}
-            onChangeSharedFeaturedMode={isAdmin ? handleChangeSharedFeaturedMode : undefined}
-            onNotify={showToast}
-            onChangeFormat={handleFormatSwitch}
-            onOpenSetInSearch={openSetInSearch}
-            onOpenSearch={openSearchTab}
-            onSelectCard={setSelectedCard}
-            onAddToDeck={handleQuickAddToDeck}
-          />
+        {visitedTabs.catalog && (
+          <div
+            hidden={activeTab !== 'catalog'}
+            aria-hidden={activeTab !== 'catalog'}
+            className={activeTab === 'catalog' ? undefined : 'hidden'}
+          >
+            <CatalogMenuView
+              productSets={syncedProductSets}
+              cards={allCardsList}
+              cardsById={cardsMap}
+              groupByMemberId={consolidatedCatalog.pairedGroupByMemberId}
+              activeDeckQtyMap={activeDeckQtyMap}
+              activeFormat={filters.format}
+              currentUser={currentUser}
+              authReady={authReady}
+              isAdmin={isAdmin}
+              adminLoading={adminLoading}
+              sharedFeaturedMode={sharedFeaturedMode}
+              onChangeSharedFeaturedMode={isAdmin ? handleChangeSharedFeaturedMode : undefined}
+              onNotify={showToast}
+              onChangeFormat={handleFormatSwitch}
+              onOpenSetInSearch={openSetInSearch}
+              onOpenSearch={openSearchTabCallback}
+              onSelectCard={setSelectedCard}
+              onAddToDeck={handleQuickAddToDeck}
+              isActive={activeTab === 'catalog'}
+            />
+          </div>
         )}
 
-        {activeTab === 'search' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {visitedTabs.search && (
+          <div
+            hidden={activeTab !== 'search'}
+            aria-hidden={activeTab !== 'search'}
+            className={
+              activeTab === 'search'
+                ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'
+                : 'hidden'
+            }
+          >
             {/* Desktop Inline Filter Sidebar (Fixed to Viewport with Independent Scroll) */}
             <aside className="hidden lg:flex lg:flex-col lg:col-span-3 sticky top-20 max-h-[calc(100vh-6rem)] bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
@@ -2217,7 +2329,7 @@ export default function App() {
                   {activeFilterCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => setFilters(INITIAL_FILTERS)}
+                      onClick={handleResetFilters}
                       className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
                     >
                       Reset ({activeFilterCount})
@@ -2236,7 +2348,7 @@ export default function App() {
                     availableFamilies={availableFamilies}
                     availableKeywords={availableKeywords}
                     onChange={updateFilters}
-                    onReset={() => setFilters(INITIAL_FILTERS)}
+                    onReset={handleResetFilters}
                   />
                 </Suspense>
               </div>
@@ -2559,154 +2671,110 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                    {filteredGroups.map((group, idx) => (
-                      <CardThumbnail
-                        key={group.canonicalId}
-                        card={group.canonicalCard}
-                        deckQty={activeDeckQtyMap[group.canonicalCard.id] || 0}
-                        printings={group.printings}
-                        tenseiPair={group.tenseiPair}
-                        preferredPrintingId={matchedPrintingByCanonicalId[group.canonicalId]}
-                        preferredSide={matchedSideByCanonicalId[group.canonicalId]}
-                        activeDeckQtyMap={activeDeckQtyMap}
-                        onSelect={setSelectedCard}
-                        onAddToDeck={handleQuickAddToDeck}
-                        onHoverOrFocus={() => setSearchAnchorIndex(idx)}
-                      />
-                    ))}
-                  </div>
-
-                  {effectiveWikiQuery.length >= 2 && (
-                    <div className="pt-2 border-t border-slate-200/80 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-slate-500">
-                          Need missing cards or promos (e.g. PX25, PX26) from Battle Spirits Wiki?
-                        </span>
-                        <button
-                          type="button"
-                          disabled={wikiSearchLoading}
-                          onClick={() => void runLiveWikiSearch(effectiveWikiQuery, filters.format)}
-                          className="min-h-[34px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          {wikiSearchLoading ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Database className="w-3.5 h-3.5 text-indigo-700" />
-                          )}
-                          <span>Search Live Wiki for More</span>
-                        </button>
-                      </div>
-
-                      {uniqueWikiPreviewCards.length > 0 && (
-                        <div className="space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="inline-flex items-center gap-2 text-xs font-bold text-slate-900">
-                              <Database className="w-4 h-4 text-indigo-700" />
-                              <span>
-                                Battle Spirits Wiki Results (Live Preview · Not Yet Imported)
-                              </span>
-                            </div>
-                            <span className="font-mono text-xs text-slate-500 tabular-nums">
-                              {uniqueWikiPreviewCards.length} preview card(s)
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                            {consolidatedWikiPreview.groups.map((grp) => (
-                              <CardThumbnail
-                                key={`wiki-preview-${grp.canonicalId}`}
-                                card={grp.canonicalCard}
-                                printings={grp.printings}
-                                deckQty={0}
-                                onSelect={setSelectedCard}
-                                onAddToDeck={() =>
-                                  showToast(
-                                    isAdmin && !adminLoading
-                                      ? 'Live Wiki preview — import via Settings > Admin Tools to add to decks'
-                                      : 'Live Wiki preview — not yet imported into the Spiritsdex deck catalog'
-                                  )
-                                }
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <SearchCardGrid
+                  groups={filteredGroups}
+                  prefetchCards={filteredCards}
+                  matchedPrintingByCanonicalId={matchedPrintingByCanonicalId}
+                  matchedSideByCanonicalId={matchedSideByCanonicalId}
+                  activeDeckQtyMap={activeDeckQtyMap}
+                  isActive={activeTab === 'search'}
+                  effectiveWikiQuery={effectiveWikiQuery}
+                  wikiSearchLoading={wikiSearchLoading}
+                  uniqueWikiPreviewGroups={consolidatedWikiPreview.groups}
+                  uniqueWikiPreviewCount={uniqueWikiPreviewCards.length}
+                  isAdmin={isAdmin}
+                  adminLoading={adminLoading}
+                  onSelectCard={setSelectedCard}
+                  onAddToDeck={handleQuickAddToDeck}
+                  onRunWikiSearch={handleRunActiveWikiSearch}
+                  onNotify={showToast}
+                />
               )}
             </section>
           </div>
         )}
 
-        {activeTab === 'decks' && (
-          <ErrorBoundary
-            fallbackTitle="Unable to render Deck Builder"
-            resetLabel="Reset Deck View"
-            onReset={() => setActiveTab('catalog')}
+        {visitedTabs.decks && (
+          <div
+            hidden={activeTab !== 'decks'}
+            aria-hidden={activeTab !== 'decks'}
+            className={activeTab === 'decks' ? undefined : 'hidden'}
           >
-            <Suspense
-              fallback={
-                <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
-                  <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                  <span>Loading Deck Builder...</span>
-                </div>
-              }
+            <ErrorBoundary
+              fallbackTitle="Unable to render Deck Builder"
+              resetLabel="Reset Deck View"
+              onReset={handleReturnCatalog}
             >
-              <DeckBuilderView
-                decks={decks}
-                activeDeckId={activeDeck?.id || ''}
-                cardsById={cardsMap}
-                onSelectDeck={setActiveDeckId}
-                onCreateDeck={handleCreateDeck}
-                onChangeDeckFormat={handleChangeDeckFormat}
-                onRemoveIllegalCards={handleRemoveIllegalCards}
-                onDeleteDeck={handleDeleteDeck}
-                onUpdateCardQty={handleUpdateDeckQty}
-                onImportDeckEntries={handleImportDeckEntries}
-                onInspectCard={setSelectedCard}
-                onBrowseCatalog={openSearchTab}
-                cloudUserEmail={currentUser?.email || null}
-                cloudSyncing={cloudSyncing}
-                onSignInGoogle={() => void handleGoogleSignIn()}
-                onSyncNow={() => void handleManualCloudSync()}
-                onNotify={showToast}
-              />
-            </Suspense>
-          </ErrorBoundary>
+              <Suspense
+                fallback={
+                  <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                    <span>Loading Deck Builder...</span>
+                  </div>
+                }
+              >
+                <DeckBuilderView
+                  decks={decks}
+                  activeDeckId={activeDeck?.id || ''}
+                  cardsById={cardsMap}
+                  allCards={allCardsList}
+                  isActive={activeTab === 'decks'}
+                  onSelectDeck={setActiveDeckId}
+                  onCreateDeck={handleCreateDeck}
+                  onChangeDeckFormat={handleChangeDeckFormat}
+                  onRemoveIllegalCards={handleRemoveIllegalCards}
+                  onDeleteDeck={handleDeleteDeck}
+                  onUpdateCardQty={handleUpdateDeckQty}
+                  onImportDeckEntries={handleImportDeckEntries}
+                  onInspectCard={setSelectedCard}
+                  onBrowseCatalog={openSearchTabCallback}
+                  cloudUserEmail={currentUser?.email || null}
+                  cloudSyncing={cloudSyncing}
+                  onSignInGoogle={triggerGoogleSignIn}
+                  onSyncNow={triggerManualCloudSync}
+                  onNotify={showToast}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         )}
 
-        {activeTab === 'settings' && (
-          <ErrorBoundary
-            fallbackTitle="Unable to render Settings"
-            resetLabel="Return to Catalog"
-            onReset={() => setActiveTab('catalog')}
+        {visitedTabs.settings && (
+          <div
+            hidden={activeTab !== 'settings'}
+            aria-hidden={activeTab !== 'settings'}
+            className={activeTab === 'settings' ? undefined : 'hidden'}
           >
-            <Suspense
-              fallback={
-                <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
-                  <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                  <span>Loading Settings...</span>
-                </div>
-              }
+            <ErrorBoundary
+              fallbackTitle="Unable to render Settings"
+              resetLabel="Return to Catalog"
+              onReset={handleReturnCatalog}
             >
-              <SettingsView
-                currentUser={currentUser}
-                authReady={authReady}
-                isAdmin={isAdmin}
-                adminLoading={adminLoading}
-                signingIn={signingIn}
-                cloudSyncing={cloudSyncing}
-                deckCount={decks.length}
-                onSignInGoogle={() => void handleGoogleSignIn()}
-                onSignOutGoogle={() => void handleGoogleSignOut()}
-                onSyncNow={() => void handleManualCloudSync()}
-                onCatalogImported={isAdmin && !adminLoading ? applyImportedCatalogAdditions : undefined}
-                onNotify={showToast}
-              />
-            </Suspense>
-          </ErrorBoundary>
+              <Suspense
+                fallback={
+                  <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                    <span>Loading Settings...</span>
+                  </div>
+                }
+              >
+                <SettingsView
+                  currentUser={currentUser}
+                  authReady={authReady}
+                  isAdmin={isAdmin}
+                  adminLoading={adminLoading}
+                  signingIn={signingIn}
+                  cloudSyncing={cloudSyncing}
+                  deckCount={decks.length}
+                  onSignInGoogle={triggerGoogleSignIn}
+                  onSignOutGoogle={triggerGoogleSignOut}
+                  onSyncNow={triggerManualCloudSync}
+                  onCatalogImported={isAdmin && !adminLoading ? applyImportedCatalogAdditions : undefined}
+                  onNotify={showToast}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         )}
       </main>
 
@@ -2737,7 +2805,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => (item.id === 'search' ? openSearchTab() : setActiveTab(item.id))}
+                onClick={() => (item.id === 'search' ? openSearchTab() : navigateToTab(item.id))}
                 className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                   active ? 'text-red-600' : 'text-slate-500 hover:text-slate-900'
                 }`}

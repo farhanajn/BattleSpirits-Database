@@ -1766,6 +1766,10 @@ const MAX_WIKI_CONCURRENCY = 6;
 const WIKI_REQUEST_JITTER_MS = 35;
 const wikiWaitQueue: Array<() => void> = [];
 
+let activeCdnImageRequests = 0;
+const MAX_CDN_IMAGE_CONCURRENCY = 12;
+const cdnImageWaitQueue: Array<() => void> = [];
+
 export interface WikiRequestStats {
   totalRequests: number;
   failedRequests: number;
@@ -1810,6 +1814,20 @@ async function withWikiSemaphore<T>(task: () => Promise<T>): Promise<T> {
   } finally {
     activeWikiRequests--;
     const next = wikiWaitQueue.shift();
+    if (next) next();
+  }
+}
+
+async function withCdnImageSemaphore<T>(task: () => Promise<T>): Promise<T> {
+  if (activeCdnImageRequests >= MAX_CDN_IMAGE_CONCURRENCY) {
+    await new Promise<void>((resolve) => cdnImageWaitQueue.push(resolve));
+  }
+  activeCdnImageRequests++;
+  try {
+    return await task();
+  } finally {
+    activeCdnImageRequests--;
+    const next = cdnImageWaitQueue.shift();
     if (next) next();
   }
 }
@@ -4361,8 +4379,8 @@ const imageBytesCache = new Map<
   string,
   CacheEntry<{ buffer: Buffer; contentType: string }>
 >();
-const IMAGE_BYTES_CACHE_TTL_MS = 1000 * 60 * 30;
-const IMAGE_BYTES_MAX_ENTRIES = 160;
+const IMAGE_BYTES_CACHE_TTL_MS = 1000 * 60 * 60 * 2; // 2 hours
+const IMAGE_BYTES_MAX_ENTRIES = 400;
 const NEGATIVE_IMAGE_TTL_MS = 1000 * 60 * 5;
 
 function pruneImageUrlCache() {
@@ -4533,10 +4551,19 @@ async function extractPreferredArtworkFromPage(
   const fields = chosenBlock ? parseTemplateFields(chosenBlock.block) : {};
 
   const sideBField = isSideB
-    ? fields.bimage || fields.image_b || fields.imageb || ''
+    ? fields.bimage || fields.image_b || fields.imageb || fields.image2 || ''
     : '';
+  const primaryField =
+    fields.image ||
+    fields.image1 ||
+    fields.imagea ||
+    fields.image_a ||
+    fields.aimage ||
+    fields.cardimage ||
+    fields.pic ||
+    '';
   const blockRawImage = cleanImageFieldValue(
-    extractTabberSegment(sideBField || fields.image || '', isRevival)
+    extractTabberSegment(sideBField || primaryField || '', isRevival)
   );
 
   const pageImages = (page.pageImages || [])
@@ -4660,6 +4687,15 @@ async function extractPreferredArtworkFromPage(
       if (val && !isGenericPhotoName) pushCand(val);
     }
 
+    // Parse <gallery>...</gallery> blocks when CardTable |image= is empty
+    const galleryBlocks = [...scopedSection.matchAll(/<gallery[^>]*>([\s\S]*?)<\/gallery>/gi)];
+    for (const gm of galleryBlocks) {
+      for (const line of (gm[1] || '').split('\n')) {
+        const entryFile = cleanImageFieldValue(line.split('|')[0] || '');
+        if (entryFile && !isGenericPhotoName) pushCand(entryFile);
+      }
+    }
+
     // Remaining non-icon pageImages scoped properly
     for (const img of pageImages) {
       const lower = img.toLowerCase();
@@ -4676,7 +4712,7 @@ async function extractPreferredArtworkFromPage(
   }
 
   if (orderedCandidates.length > 0) {
-    const resolved = await resolveWikiImageUrlWithFile(orderedCandidates.slice(0, 16));
+    const resolved = await resolveWikiImageUrlWithFile(orderedCandidates.slice(0, 24));
     if (resolved) return resolved;
   }
 
@@ -4829,42 +4865,99 @@ async function tryResolveFromCandidateTitles(
   return { hit: null, diagnosticNote };
 }
 
-export async function resolveWikiImageUrl(fileNames: string[]): Promise<string | null> {
+function normalizeWikiFileTitleKey(raw: string): string {
+  return (raw || '')
+    .replace(/^File:/i, '')
+    .replace(/^Image:/i, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function populateImageInfoFoundMap(
+  json: {
+    query?: {
+      normalized?: { from: string; to: string }[];
+      redirects?: { from: string; to: string }[];
+      pages?: Record<string, { title?: string; missing?: string; imageinfo?: { url?: string }[] }>;
+    };
+  },
+  foundByTitle: Map<string, string>
+) {
+  const registerTitle = (title: string, url: string) => {
+    const rawKey = title.replace(/^File:/i, '').toLowerCase();
+    const normKey = normalizeWikiFileTitleKey(title);
+    if (rawKey) foundByTitle.set(rawKey, url);
+    if (normKey) foundByTitle.set(normKey, url);
+  };
+
+  for (const page of Object.values(json.query?.pages || {})) {
+    const url = page.imageinfo?.[0]?.url;
+    if (page.title && url && !isNonCardWikiIcon(url)) {
+      registerTitle(page.title, url);
+    }
+  }
+
+  // Resolve redirects and normalizations (including multi-hop chains)
+  const links = [...(json.query?.redirects || []), ...(json.query?.normalized || [])];
+  for (let pass = 0; pass < 3 && links.length > 0; pass++) {
+    for (const link of links) {
+      const toRaw = link.to.replace(/^File:/i, '').toLowerCase();
+      const toNorm = normalizeWikiFileTitleKey(link.to);
+      const url = foundByTitle.get(toNorm) || foundByTitle.get(toRaw);
+      if (url) {
+        registerTitle(link.from, url);
+      }
+    }
+  }
+}
+
+export async function resolveWikiImageUrl(
+  fileNames: string[],
+  fetchFn: (params: Record<string, string>) => Promise<Record<string, unknown>> = fetchWikiJson
+): Promise<string | null> {
   const cleanNames = fileNames
     .map((f) => f.replace(/^File:/i, '').trim())
     .filter((f) => Boolean(f) && !isNonCardWikiIcon(f));
   if (cleanNames.length === 0) return null;
 
+  const getUrlCacheKey = (name: string) => normalizeWikiFileTitleKey(name) || name.toLowerCase();
+
   const now = Date.now();
   for (const name of cleanNames) {
-    const cached = imageUrlCache.get(name.toLowerCase());
+    const cached = imageUrlCache.get(getUrlCacheKey(name));
     if (cached && cached.expiresAt > now && cached.value && !isNonCardWikiIcon(cached.value)) {
       return cached.value;
     }
   }
 
   const uncached = cleanNames.filter((name) => {
-    const cached = imageUrlCache.get(name.toLowerCase());
+    const cached = imageUrlCache.get(getUrlCacheKey(name));
     return !cached || cached.expiresAt <= now;
   });
 
   if (uncached.length === 0) return null;
 
-  const batchKey = `files:${uncached.map((f) => f.toLowerCase()).join('|')}`;
-  const existingInflight = inflightImageUrl.get(batchKey);
+  const isDefaultFetch = fetchFn === fetchWikiJson;
+  const batchKey = `files:${uncached.map((f) => getUrlCacheKey(f)).join('|')}`;
+  const existingInflight = isDefaultFetch ? inflightImageUrl.get(batchKey) : undefined;
   if (existingInflight) return existingInflight;
 
   const task = (async () => {
     try {
       const fileTitles = uncached.slice(0, 45).map((f) => `File:${f}`).join('|');
-      const json = (await fetchWikiJson({
+      const json = (await fetchFn({
         action: 'query',
         titles: fileTitles,
         prop: 'imageinfo',
         iiprop: 'url',
+        redirects: '1',
       })) as {
         query?: {
           normalized?: { from: string; to: string }[];
+          redirects?: { from: string; to: string }[];
           pages?: Record<
             string,
             { title?: string; imageinfo?: { url?: string }[] }
@@ -4873,41 +4966,32 @@ export async function resolveWikiImageUrl(fileNames: string[]): Promise<string |
       };
 
       const foundByTitle = new Map<string, string>();
-      for (const page of Object.values(json.query?.pages || {})) {
-        const url = page.imageinfo?.[0]?.url;
-        if (page.title && url && !isNonCardWikiIcon(url)) {
-          foundByTitle.set(page.title.replace(/^File:/i, '').toLowerCase(), url);
-        }
-      }
-      for (const norm of json.query?.normalized || []) {
-        const fromKey = norm.from.replace(/^File:/i, '').toLowerCase();
-        const toKey = norm.to.replace(/^File:/i, '').toLowerCase();
-        const url = foundByTitle.get(toKey);
-        if (url) foundByTitle.set(fromKey, url);
-      }
+      populateImageInfoFoundMap(json, foundByTitle);
 
       for (const name of uncached) {
-        const resolved = foundByTitle.get(name.toLowerCase()) || null;
+        const key = getUrlCacheKey(name);
+        const resolved =
+          foundByTitle.get(key) || foundByTitle.get(name.toLowerCase()) || null;
         pruneImageUrlCache();
-        imageUrlCache.set(name.toLowerCase(), {
+        imageUrlCache.set(key, {
           value: resolved,
           expiresAt: Date.now() + (resolved ? CACHE_TTL_MS * 12 : NEGATIVE_IMAGE_TTL_MS),
         });
       }
 
       for (const name of cleanNames) {
-        const resolved = imageUrlCache.get(name.toLowerCase())?.value;
+        const resolved = imageUrlCache.get(getUrlCacheKey(name))?.value;
         if (resolved && !isNonCardWikiIcon(resolved)) return resolved;
       }
       return null;
     } catch {
       return null;
     } finally {
-      inflightImageUrl.delete(batchKey);
+      if (isDefaultFetch) inflightImageUrl.delete(batchKey);
     }
   })();
 
-  inflightImageUrl.set(batchKey, task);
+  if (isDefaultFetch) inflightImageUrl.set(batchKey, task);
   return task;
 }
 
@@ -4933,10 +5017,11 @@ export async function batchVerifyWikiFilesExist(
   const now = Date.now();
   const uncached: string[] = [];
   for (const name of cleanSet) {
-    const key = name.toLowerCase();
-    const cached = imageUrlCache.get(key);
+    const rawKey = name.toLowerCase();
+    const normKey = normalizeWikiFileTitleKey(name);
+    const cached = imageUrlCache.get(normKey) || imageUrlCache.get(rawKey);
     if (cached && cached.expiresAt > now) {
-      results.set(key, cached.value);
+      results.set(rawKey, cached.value);
     } else {
       uncached.push(name);
     }
@@ -4950,9 +5035,11 @@ export async function batchVerifyWikiFilesExist(
         titles: chunk.map((f) => `File:${f}`).join('|'),
         prop: 'imageinfo',
         iiprop: 'url',
+        redirects: '1',
       })) as {
         query?: {
           normalized?: { from: string; to: string }[];
+          redirects?: { from: string; to: string }[];
           pages?: Record<
             string,
             { title?: string; missing?: string; imageinfo?: { url?: string }[] }
@@ -4961,25 +5048,16 @@ export async function batchVerifyWikiFilesExist(
       };
 
       const foundByTitle = new Map<string, string>();
-      for (const page of Object.values(json.query?.pages || {})) {
-        const url = page.imageinfo?.[0]?.url;
-        if (page.title && url && !isNonCardWikiIcon(url)) {
-          foundByTitle.set(page.title.replace(/^File:/i, '').toLowerCase(), url);
-        }
-      }
-      for (const norm of json.query?.normalized || []) {
-        const fromKey = norm.from.replace(/^File:/i, '').toLowerCase();
-        const toKey = norm.to.replace(/^File:/i, '').toLowerCase();
-        const url = foundByTitle.get(toKey);
-        if (url) foundByTitle.set(fromKey, url);
-      }
+      populateImageInfoFoundMap(json, foundByTitle);
 
       for (const name of chunk) {
-        const key = name.toLowerCase();
-        const resolved = foundByTitle.get(key) || null;
-        results.set(key, resolved);
+        const rawKey = name.toLowerCase();
+        const normKey = normalizeWikiFileTitleKey(name);
+        const resolved =
+          foundByTitle.get(normKey) || foundByTitle.get(rawKey) || null;
+        results.set(rawKey, resolved);
         pruneImageUrlCache();
-        imageUrlCache.set(key, {
+        imageUrlCache.set(normKey, {
           value: resolved,
           expiresAt: Date.now() + (resolved ? CACHE_TTL_MS * 12 : NEGATIVE_IMAGE_TTL_MS),
         });
@@ -5182,7 +5260,7 @@ export async function resolveCardArtworkWithTrace(
       const hasValidNumber =
         cleanCardNumber &&
         cleanCardNumber.toUpperCase() !== 'WIKI' &&
-        /[A-Z0-9]{2,}-[A-Z0-9]+/i.test(cleanCardNumber);
+        /[A-Z0-9]+-[A-Z0-9]+/i.test(cleanCardNumber);
       if (runSetNumber && hasValidNumber) {
         stagesAttempted.push('stage2:card-number');
         const numCands = expandWikiFileCandidates(undefined, cleanCardNumber, {
@@ -5624,11 +5702,41 @@ export async function resolveWikiCardImageMetadata(
   };
 }
 
+function invalidateBrokenResolvedUrl(reqKey: string, trace: LookupResolutionTrace, criteria: CardLookupCriteria) {
+  lookupTraceCache.delete(reqKey);
+  if (trace.resolvedFile) {
+    imageUrlCache.delete(normalizeWikiFileTitleKey(trace.resolvedFile));
+    imageUrlCache.delete(trace.resolvedFile.toLowerCase());
+  }
+  if (criteria.fileName) {
+    imageUrlCache.delete(normalizeWikiFileTitleKey(criteria.fileName));
+    imageUrlCache.delete(criteria.fileName.toLowerCase());
+  }
+  if (trace.wikiUrl) {
+    for (const [k, v] of imageUrlCache.entries()) {
+      if (v.value === trace.wikiUrl) {
+        imageUrlCache.delete(k);
+      }
+    }
+  }
+}
+
+const DEFAULT_FETCH_BINARY = (url: string, init: RequestInit): Promise<Response> =>
+  fetchWithRetry(url, init, 2, 12000);
+
+export function clearWikiImageCachesForTests() {
+  imageUrlCache.clear();
+  imageBytesCache.clear();
+  lookupTraceCache.clear();
+}
+
 export async function fetchWikiImageBytes(
   fileNameOrCriteria: string | CardLookupCriteria,
   fallbackNumber?: string,
   wikiTitle?: string,
-  extra?: Partial<CardLookupCriteria>
+  extra?: Partial<CardLookupCriteria>,
+  fetchBinaryFn: (url: string, init: RequestInit) => Promise<Response> = DEFAULT_FETCH_BINARY,
+  resolveTraceFn: (c: CardLookupCriteria) => Promise<LookupResolutionTrace> = resolveCardArtworkWithTrace
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
   const criteria = normalizeLookupCriteria(
     fileNameOrCriteria,
@@ -5638,46 +5746,71 @@ export async function fetchWikiImageBytes(
   );
   const reqKey = buildLookupCacheKey(criteria);
   const now = Date.now();
-  const cachedBytes = imageBytesCache.get(reqKey);
-  if (cachedBytes && cachedBytes.expiresAt > now) {
-    return cachedBytes.value;
+  const isDefaultDeps =
+    fetchBinaryFn === DEFAULT_FETCH_BINARY && resolveTraceFn === resolveCardArtworkWithTrace;
+
+  if (isDefaultDeps) {
+    const cachedBytes = imageBytesCache.get(reqKey);
+    if (cachedBytes && cachedBytes.expiresAt > now) {
+      return cachedBytes.value;
+    }
+    const inflight = inflightImageBytes.get(reqKey);
+    if (inflight) return inflight;
   }
 
-  const inflight = inflightImageBytes.get(reqKey);
-  if (inflight) return inflight;
+  const downloadValidatedImage = async (targetUrl: string): Promise<{ buffer: Buffer; contentType: string } | null> => {
+    const res = await withCdnImageSemaphore(() =>
+      fetchBinaryFn(targetUrl, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          Referer: 'https://battle-spirits.fandom.com/',
+        },
+      })
+    );
+    if (!res.ok) return null;
+    const rawContentType = (res.headers.get('content-type') || '').trim();
+    const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'image/jpeg';
+    if (rawContentType && !contentType.startsWith('image/')) {
+      return null;
+    }
+    const arrayBuf = await res.arrayBuffer();
+    if (!arrayBuf || arrayBuf.byteLength === 0) return null;
+    return { buffer: Buffer.from(arrayBuf), contentType };
+  };
 
   const task = (async () => {
     try {
-      const trace = await resolveCardArtworkWithTrace(criteria);
+      const trace = await resolveTraceFn(criteria);
       if (!trace.ok || !trace.wikiUrl) return null;
 
-      const res = await withWikiSemaphore(() =>
-        fetchWithRetry(
-          trace.wikiUrl!,
-          {
-            headers: {
-              'User-Agent': USER_AGENT,
-              Referer: 'https://battle-spirits.fandom.com/',
-            },
-          },
-          2,
-          12000
-        )
-      );
-      if (!res.ok) return null;
-      const arrayBuf = await res.arrayBuffer();
-      const contentType = res.headers.get('content-type') || 'image/jpeg';
-      const entry = { buffer: Buffer.from(arrayBuf), contentType };
-      setBoundedImageBytesCache(reqKey, entry);
+      let entry = await downloadValidatedImage(trace.wikiUrl);
+      if (!entry) {
+        invalidateBrokenResolvedUrl(reqKey, trace, criteria);
+        // If stored criteria.fileName failed CDN fetch (e.g., deleted/renamed file on Wiki), recover via card metadata stages!
+        if (criteria.fileName) {
+          const fallbackCriteria: CardLookupCriteria = { ...criteria, fileName: undefined };
+          const fallbackTrace = await resolveTraceFn(fallbackCriteria);
+          if (fallbackTrace.ok && fallbackTrace.wikiUrl && fallbackTrace.wikiUrl !== trace.wikiUrl) {
+            entry = await downloadValidatedImage(fallbackTrace.wikiUrl);
+          }
+        }
+      }
+
+      if (!entry) return null;
+      if (isDefaultDeps) {
+        setBoundedImageBytesCache(reqKey, entry);
+      }
       return entry;
     } catch {
       return null;
     } finally {
-      inflightImageBytes.delete(reqKey);
+      if (isDefaultDeps) inflightImageBytes.delete(reqKey);
     }
   })();
 
-  inflightImageBytes.set(reqKey, task);
+  if (isDefaultDeps) {
+    inflightImageBytes.set(reqKey, task);
+  }
   return task;
 }
 

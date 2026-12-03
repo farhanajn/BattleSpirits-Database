@@ -411,7 +411,15 @@ export function consolidateCatalogCards(
       }
     }
   }
-  const uniqueRecords = Array.from(dedupedByComposite.values());
+  // Step 1B: Enforce strict card.id uniqueness so no group or printings list can ever emit duplicate IDs
+  const dedupedById = new Map<string, BattleSpiritsCard>();
+  for (const card of dedupedByComposite.values()) {
+    const existing = dedupedById.get(card.id);
+    if (!existing || isMoreComplete(card, existing)) {
+      dedupedById.set(card.id, card);
+    }
+  }
+  const uniqueRecords = Array.from(dedupedById.values());
 
   // Step 2: Partition by coarse bucket (normalized base name + version variant + type + cost + colors)
   // Cards in different coarse buckets can never be identical reprints.

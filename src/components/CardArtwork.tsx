@@ -6,12 +6,14 @@ import {
   buildFallbackWikiImageUrl,
   buildWikiImageUrl,
   clearCardSessionLookupFailure,
+  getCachedResolvedCardUrl,
   getCachedWikiImageStatus,
+  getCardLookupKey,
   isCardSessionLookupFailed,
   markCardSessionLookupFailed,
   markWikiImageError,
   markWikiImageLoaded,
-  resolveCardArtworkSequential,
+  resolveCardArtworkFast,
 } from '../utils/wikiImageClient';
 import { getManualWikiMapping } from '../utils/ManualWikiMapping';
 
@@ -23,32 +25,51 @@ interface CardArtworkProps {
   eager?: boolean;
 }
 
-export const CardArtwork: React.FC<CardArtworkProps> = ({
+const CardArtworkInner: React.FC<CardArtworkProps> = ({
   card,
   imageUrl,
   className = '',
   fit = 'cover',
   eager = false,
 }) => {
+  const targetKey = useMemo(
+    () => `${getCardLookupKey(card)}|${(imageUrl || '').trim()}`,
+    [card, imageUrl]
+  );
+
   const primarySrc = useMemo(
     () => buildWikiImageUrl(card, imageUrl),
     [card, imageUrl]
   );
   const fallbackSrc = useMemo(() => buildFallbackWikiImageUrl(card), [card]);
 
+  const initialResolvedSrc = useMemo(() => {
+    if (imageUrl) return null;
+    const cached = getCachedResolvedCardUrl(card);
+    return cached && cached !== primarySrc ? cached : null;
+  }, [card, imageUrl, primarySrc]);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
+  const activeTargetKeyRef = useRef(targetKey);
+  activeTargetKeyRef.current = targetKey;
+
+  const retryTimerRef = useRef<number | null>(null);
+  const transientRetriedRef = useRef<boolean>(false);
+  const sequentialAttemptedRef = useRef<boolean>(false);
+
   const [inView, setInView] = useState<boolean>(
     () =>
       eager ||
       typeof IntersectionObserver === 'undefined' ||
-      getCachedWikiImageStatus(primarySrc) === 'loaded'
+      getCachedWikiImageStatus(initialResolvedSrc || primarySrc) === 'loaded'
   );
   const [useFallback, setUseFallback] = useState<boolean>(false);
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<boolean>(false);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(initialResolvedSrc);
+  const [loaded, setLoaded] = useState<boolean>(
+    () => getCachedWikiImageStatus(initialResolvedSrc || primarySrc) === 'loaded'
+  );
   const [finalError, setFinalError] = useState<boolean>(false);
-  const sequentialAttemptedRef = useRef<boolean>(false);
 
   const meta = COLOR_META[card.color] || COLOR_META.Red;
 
@@ -56,19 +77,49 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (retryTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
     };
   }, []);
 
   useEffect(() => {
+    if (retryTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    activeTargetKeyRef.current = targetKey;
     sequentialAttemptedRef.current = false;
-    setResolvedSrc(null);
+    transientRetriedRef.current = false;
+
     const hasManual = Boolean(getManualWikiMapping(card));
     if (!imageUrl && !hasManual && (isCardSessionLookupFailed(card) || card.artworkStatus === 'unavailable')) {
+      setResolvedSrc(null);
       setUseFallback(false);
       setFinalError(true);
       setLoaded(false);
       return;
     }
+
+    const cachedResolved = !imageUrl ? getCachedResolvedCardUrl(card) : null;
+    if (
+      cachedResolved &&
+      cachedResolved !== primarySrc &&
+      getCachedWikiImageStatus(cachedResolved) !== 'error'
+    ) {
+      const cachedLoaded = getCachedWikiImageStatus(cachedResolved) === 'loaded';
+      setResolvedSrc(cachedResolved);
+      setUseFallback(false);
+      setFinalError(false);
+      setLoaded(cachedLoaded);
+      if (cachedLoaded) {
+        setInView(true);
+      }
+      return;
+    }
+
+    setResolvedSrc(null);
 
     const primaryStatus = primarySrc ? getCachedWikiImageStatus(primarySrc) : 'error';
     const hasDistinctFallback = Boolean(fallbackSrc && fallbackSrc !== primarySrc);
@@ -76,32 +127,26 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
       ? getCachedWikiImageStatus(fallbackSrc)
       : 'error';
 
-    if (primaryStatus === 'error') {
+    if (primaryStatus === 'error' || !primarySrc) {
       if (hasDistinctFallback && fallbackStatus !== 'error') {
         setUseFallback(true);
         setFinalError(false);
-        setLoaded(false);
-      } else {
-        setUseFallback(false);
-        setFinalError(true);
-        setLoaded(false);
-      }
-    } else if (!primarySrc) {
-      if (hasDistinctFallback && fallbackStatus !== 'error') {
-        setUseFallback(true);
-        setFinalError(false);
-        setLoaded(false);
+        setLoaded(fallbackStatus === 'loaded');
       } else {
         setUseFallback(false);
         setFinalError(true);
         setLoaded(false);
       }
     } else {
+      const isPrimaryLoaded = primaryStatus === 'loaded';
+      if (isPrimaryLoaded) {
+        setInView(true);
+      }
       setUseFallback(false);
       setFinalError(false);
-      setLoaded(false);
+      setLoaded(isPrimaryLoaded);
     }
-  }, [card, imageUrl, primarySrc, fallbackSrc]);
+  }, [card, imageUrl, primarySrc, fallbackSrc, targetKey]);
 
   useEffect(() => {
     if (eager || inView) return;
@@ -121,7 +166,7 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
           }
         }
       },
-      { rootMargin: '260px 0px' }
+      { rootMargin: '420px 0px' }
     );
 
     observer.observe(el);
@@ -132,13 +177,21 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
   const shouldRenderImg = Boolean(activeSrc && !finalError && (eager || inView));
 
   const handleLoad = () => {
+    if (activeTargetKeyRef.current !== targetKey) return;
     if (activeSrc) markWikiImageLoaded(activeSrc);
+    if (resolvedSrc && resolvedSrc.includes('rt=1') && primarySrc) {
+      markWikiImageLoaded(primarySrc);
+    }
     clearCardSessionLookupFailure(card);
     setLoaded(true);
   };
 
   const handleError = () => {
+    const capturedKey = targetKey;
+    if (activeTargetKeyRef.current !== capturedKey) return;
+
     if (activeSrc) markWikiImageError(activeSrc);
+
     if (!resolvedSrc && !useFallback && fallbackSrc && fallbackSrc !== primarySrc) {
       const fbStatus = getCachedWikiImageStatus(fallbackSrc);
       if (fbStatus !== 'error') {
@@ -147,24 +200,61 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
         return;
       }
     }
+
     if (!sequentialAttemptedRef.current && !imageUrl && !resolvedSrc) {
       sequentialAttemptedRef.current = true;
-      void resolveCardArtworkSequential(card).then((res) => {
-        if (!mountedRef.current) return;
-        const candidateUrl = res.proxyUrl || res.url;
+      void resolveCardArtworkFast(card).then((res) => {
+        if (!mountedRef.current || activeTargetKeyRef.current !== capturedKey) return;
+
+        const nextProxy = res.proxyUrl;
+        const nextDirect = res.url;
+
         if (
           res.ok &&
-          candidateUrl &&
-          candidateUrl !== primarySrc &&
-          candidateUrl !== fallbackSrc &&
-          getCachedWikiImageStatus(candidateUrl) !== 'error'
+          nextProxy &&
+          nextProxy !== primarySrc &&
+          nextProxy !== fallbackSrc &&
+          getCachedWikiImageStatus(nextProxy) !== 'error'
         ) {
           clearCardSessionLookupFailure(card);
-          setResolvedSrc(candidateUrl);
+          setResolvedSrc(nextProxy);
           setFinalError(false);
           setLoaded(false);
           return;
         }
+
+        if (
+          res.ok &&
+          nextDirect &&
+          nextDirect !== primarySrc &&
+          nextDirect !== fallbackSrc &&
+          getCachedWikiImageStatus(nextDirect) !== 'error'
+        ) {
+          clearCardSessionLookupFailure(card);
+          setResolvedSrc(nextDirect);
+          setFinalError(false);
+          setLoaded(false);
+          return;
+        }
+
+        // Metadata confirms Wiki art exists, so allow ONE bounded transient retry if proxy had a hiccup
+        if (res.ok && !transientRetriedRef.current && typeof window !== 'undefined') {
+          const retryBase = nextProxy || fallbackSrc || primarySrc;
+          if (retryBase && retryBase.startsWith('/api/wiki/image')) {
+            transientRetriedRef.current = true;
+            const sep = retryBase.includes('?') ? '&' : '?';
+            const retryUrl = `${retryBase}${sep}rt=1`;
+            retryTimerRef.current = window.setTimeout(() => {
+              retryTimerRef.current = null;
+              if (!mountedRef.current || activeTargetKeyRef.current !== capturedKey) return;
+              setResolvedSrc(retryUrl);
+              setFinalError(false);
+              setLoaded(false);
+            }, 450);
+            return;
+          }
+        }
+
         if (!getManualWikiMapping(card)) {
           markCardSessionLookupFailed(card, res.failureReason || 'Artwork unavailable on Wiki');
         }
@@ -172,6 +262,7 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
       });
       return;
     }
+
     if (!imageUrl && !getManualWikiMapping(card)) {
       markCardSessionLookupFailed(card);
     }
@@ -262,6 +353,7 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
           alt={card.name}
           referrerPolicy="no-referrer"
           loading={eager ? 'eager' : 'lazy'}
+          fetchPriority={eager ? 'high' : 'auto'}
           decoding="async"
           onLoad={handleLoad}
           onError={handleError}
@@ -281,3 +373,6 @@ export const CardArtwork: React.FC<CardArtworkProps> = ({
     </div>
   );
 };
+
+export const CardArtwork = React.memo(CardArtworkInner);
+CardArtwork.displayName = 'CardArtwork';
