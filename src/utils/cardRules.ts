@@ -1,4 +1,5 @@
 import type { BattleSpiritsCard, GameFormat } from '../types/card.ts';
+import type { CardIdentityInput } from './cardIdentity.ts';
 import { normalizeSetIdentifier } from './setMetadataSync.ts';
 
 export type CardRestrictionLevel =
@@ -16,16 +17,54 @@ export interface CardLegalityBadgeInfo {
   detail: string;
 }
 
+const PLACEHOLDER_SET_CODES = new Set(['UNSET', 'NONE', 'N/A', 'WIKI', 'UNKNOWN']);
+
+export function isPlaceholderSetCode(rawCode?: string | null): boolean {
+  const nfkc = (rawCode || '').normalize('NFKC').trim().toUpperCase();
+  if (!nfkc) return true;
+  if (PLACEHOLDER_SET_CODES.has(nfkc)) return true;
+  const normalized = normalizeSetIdentifier(nfkc).toUpperCase();
+  return !normalized || PLACEHOLDER_SET_CODES.has(normalized);
+}
+
 /**
  * Returns true if the card is a Battle Spirits Token card
  * (Tokens are placed outside the main deck and cannot be added to a deck).
  */
-export function isTokenCard(card?: BattleSpiritsCard | null): boolean {
+export function isTokenCard(card?: CardIdentityInput | null): boolean {
   if (!card) return false;
   if (card.isToken) return true;
-  if (/\btoken\b/i.test(card.subtypeLabel || '')) return true;
-  if (/^TK\d+/i.test(card.cardNumber || '')) return true;
-  if (card.setCode?.toUpperCase() === 'TOKENS') return true;
+  if (/\btoken\b/i.test((card.subtypeLabel || '').normalize('NFKC'))) return true;
+  const normNum = (card.cardNumber || '').normalize('NFKC').trim().toUpperCase();
+  if (/^TK\d+/i.test(normNum)) return true;
+  const normSet = (card.setCode || '').normalize('NFKC').trim().toUpperCase();
+  if (normSet === 'TOKENS') return true;
+  const normId = (card.id || '').normalize('NFKC').trim();
+  if (/^token/i.test(normId)) return true;
+  return false;
+}
+
+/**
+ * Returns true if the card record represents a Revival printing via explicit flag,
+ * Revival naming hints (`(Revival)` / `[Revival]` / `(RV)` / `[RV]`), or `-RV` card number hints.
+ */
+export function isRevivalCard(card?: CardIdentityInput | null): boolean {
+  if (!card) return false;
+  if (card.isRevival) return true;
+  const normName = (card.name || '').normalize('NFKC');
+  const normWikiTitle = (card.wikiTitle || '').normalize('NFKC');
+  const normJpName = (card.jpName || '').normalize('NFKC');
+  if (
+    /[\[(]\s*(?:revival|rv)\s*[\])]/i.test(normName) ||
+    /[\[(]\s*(?:revival|rv)\s*[\])]/i.test(normWikiTitle) ||
+    /[\[(]\s*(?:リバイバル|revival|rv)\s*[\])]/i.test(normJpName)
+  ) {
+    return true;
+  }
+  const normNum = (card.cardNumber || '').normalize('NFKC').trim().toUpperCase();
+  if (/-RV(?:$|[A-Z0-9])/i.test(normNum)) {
+    return true;
+  }
   return false;
 }
 
@@ -268,8 +307,8 @@ export function extractTenseiSideInfo(
     side = ((explicitNumSide[2] || explicitNumSide[3]) as TenseiSide) || null;
     detectionSource = 'card_number';
   } else {
-    const idLower = (card.id || '').trim().toLowerCase();
-    const subtypeLower = (card.subtypeLabel || '').trim().toLowerCase();
+    const idLower = (card.id || '').normalize('NFKC').trim().toLowerCase();
+    const subtypeLower = (card.subtypeLabel || '').normalize('NFKC').trim().toLowerCase();
     const idMatch = idLower.match(/(?:^|[-_])side[-_]?([ab])(?:$|[-_])/i);
     const subtypeMatch = subtypeLower.match(/\bside\s*([ab])\b/i);
 
@@ -288,15 +327,18 @@ export function extractTenseiSideInfo(
 
   const compactBaseNumber = baseCardNumber.replace(/-0+(\d)/g, '-$1');
   const prefixMatch = baseCardNumber.match(/^([A-Z0-9]+)-/);
-  const explicitSet = normalizeSetIdentifier(card.setCode || '');
+  const explicitSet = normalizeSetIdentifier((card.setCode || '').normalize('NFKC'));
   const prefixSet = prefixMatch ? normalizeSetIdentifier(prefixMatch[1]) : '';
+  const rawSetUpper = (card.setCode || '').normalize('NFKC').trim().toUpperCase();
   const setCode =
-    (explicitSet && explicitSet !== 'WIKI' && explicitSet !== 'UNKNOWN'
+    (!isPlaceholderSetCode(explicitSet)
       ? explicitSet
-      : prefixSet) ||
-    (card.setCode || '').trim().toUpperCase() ||
+      : !isPlaceholderSetCode(prefixSet)
+      ? prefixSet
+      : '') ||
+    (!isPlaceholderSetCode(rawSetUpper) ? rawSetUpper : '') ||
     'UNSET';
-  const isRevival = Boolean(card.isRevival);
+  const isRevival = isRevivalCard(card);
 
   return {
     side,
@@ -371,7 +413,7 @@ export function linkTenseiRebirthPairs(cards: BattleSpiritsCard[]): TenseiLinkin
 
       const incompatible =
         sideACard.id === sideBCard.id ||
-        Boolean(sideACard.isRevival) !== Boolean(sideBCard.isRevival) ||
+        isRevivalCard(sideACard) !== isRevivalCard(sideBCard) ||
         isTokenCard(sideACard) !== isTokenCard(sideBCard);
 
       if (incompatible) {

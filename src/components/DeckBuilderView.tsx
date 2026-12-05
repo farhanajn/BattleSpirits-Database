@@ -46,12 +46,29 @@ import {
   buildImportedDeckEntries,
   parseDecklistText,
 } from '../utils/decklistImport';
+import {
+  aggregateDeckEntries,
+  type DeckCardResolutionCatalog,
+  type ResolvedDeckSummary,
+} from '../utils/deckCardResolution';
+
+const EMPTY_DECK_SUMMARY: ResolvedDeckSummary = {
+  rawTotalCards: 0,
+  resolvedTotalCards: 0,
+  unresolvedTotalCards: 0,
+  ambiguousTotalCards: 0,
+  rows: [],
+  resolutions: [],
+  unresolvedEntries: [],
+  ambiguousEntries: [],
+};
 
 interface DeckBuilderViewProps {
   decks: Deck[];
   activeDeckId: string;
   cardsById: Record<string, BattleSpiritsCard>;
   allCards?: BattleSpiritsCard[];
+  resolutionCatalog?: DeckCardResolutionCatalog;
   isActive?: boolean;
   onSelectDeck: (deckId: string) => void;
   onCreateDeck: (
@@ -84,6 +101,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   activeDeckId,
   cardsById,
   allCards,
+  resolutionCatalog,
   isActive = true,
   onSelectDeck,
   onCreateDeck,
@@ -156,24 +174,38 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const resolvedNewImportFormat: GameFormat =
     importDeckFormat || importPreview?.detectedFormat || 'Eternal';
 
+  const effectiveResolutionCatalog = useMemo<DeckCardResolutionCatalog>(
+    () =>
+      resolutionCatalog ?? {
+        cardsById,
+        allCards: allCardsList,
+      },
+    [resolutionCatalog, cardsById, allCardsList]
+  );
+
   const safeDeckEntries = Array.isArray(activeDeck?.entries) ? activeDeck.entries : [];
-  const resolvedEntries = useMemo(() => {
-    if (!activeDeck) return [];
-    const aggregated = new Map<string, { cardId: string; quantity: number; card: BattleSpiritsCard }>();
-    for (const entry of safeDeckEntries) {
-      if (!entry || typeof entry.cardId !== 'string') continue;
-      const quantity = Math.max(0, Math.round(Number(entry.quantity) || 0));
-      const card = cardsById[entry.cardId];
-      if (!card || quantity <= 0) continue;
-      const existing = aggregated.get(card.id);
-      if (existing) {
-        existing.quantity += quantity;
-      } else {
-        aggregated.set(card.id, { cardId: card.id, quantity, card });
-      }
-    }
-    return Array.from(aggregated.values());
-  }, [activeDeck, safeDeckEntries, cardsById]);
+  const activeDeckSummary = useMemo(
+    () => (activeDeck ? aggregateDeckEntries(safeDeckEntries, effectiveResolutionCatalog) : EMPTY_DECK_SUMMARY),
+    [activeDeck, safeDeckEntries, effectiveResolutionCatalog]
+  );
+
+  const resolvedEntries = useMemo(
+    () =>
+      activeDeckSummary.rows.map((row) => ({
+        cardId: row.canonicalCardId,
+        quantity: row.quantity,
+        card: row.card,
+      })),
+    [activeDeckSummary]
+  );
+  const unresolvedEntries = activeDeckSummary.unresolvedEntries;
+  const ambiguousEntries = activeDeckSummary.ambiguousEntries;
+  const preservedEntries = useMemo(
+    () => [...ambiguousEntries, ...unresolvedEntries],
+    [ambiguousEntries, unresolvedEntries]
+  );
+  const preservedTotalCards =
+    activeDeckSummary.ambiguousTotalCards + activeDeckSummary.unresolvedTotalCards;
 
   const getMaxCopies = (card: BattleSpiritsCard) => getMaxCardCopies(card);
 
@@ -188,7 +220,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
 
   const hasViolations = formatIllegalEntries.length > 0 || restrictionViolations.length > 0;
 
-  const totalCards = resolvedEntries.reduce((sum, item) => sum + item.quantity, 0);
+  const totalCards = activeDeckSummary.rawTotalCards;
+  const resolvedTotalCards = activeDeckSummary.resolvedTotalCards;
   const targetMin = 40;
   const progressPct = Math.min(100, Math.round((totalCards / targetMin) * 100));
 
@@ -366,7 +399,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     const { entries, cappedCards } = buildImportedDeckEntries(
       importPreview.aggregatedEntries,
       existingEntries,
-      effectiveImportMode
+      effectiveImportMode,
+      effectiveResolutionCatalog
     );
 
     const resolvedFormat: GameFormat =
@@ -867,7 +901,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 const isSelected = deck.id === activeDeck?.id;
                 const entriesList = Array.isArray(deck.entries) ? deck.entries : [];
                 const count = entriesList.reduce(
-                  (s, e) => s + (Number(e?.quantity) || 0),
+                  (s, e) => s + Math.max(0, Math.round(Number(e?.quantity) || 0)),
                   0
                 );
                 const fmtShort =
@@ -1061,24 +1095,24 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 />
               </div>
 
-              <DeckStatsPanel resolvedEntries={resolvedEntries} totalCards={totalCards} />
+              <DeckStatsPanel resolvedEntries={resolvedEntries} totalCards={resolvedTotalCards} />
 
               <DeckCostChart
                 resolvedEntries={resolvedEntries}
-                totalCards={totalCards}
+                totalCards={resolvedTotalCards}
                 selectedCostBucket={selectedCostBucket}
                 onSelectCostBucket={setSelectedCostBucket}
               />
 
               <DeckD3Charts
                 resolvedEntries={resolvedEntries}
-                totalCards={totalCards}
+                totalCards={resolvedTotalCards}
                 selectedCostBucket={selectedCostBucket}
                 onSelectCostBucket={setSelectedCostBucket}
                 showCostCurve={false}
               />
 
-              <DeckCompositionChart typeCounts={typeCounts} totalCards={totalCards} />
+              <DeckCompositionChart typeCounts={typeCounts} totalCards={resolvedTotalCards} />
 
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1335,7 +1369,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Deck Roster ({resolvedEntries.length} unique)
+                  Deck Roster ({resolvedEntries.length} unique
+                  {preservedEntries.length > 0 ? ` · ${preservedTotalCards} preserved` : ''})
                 </h3>
                 <div className="flex flex-wrap items-center gap-2">
                   {resolvedEntries.length > 0 && (
@@ -1391,7 +1426,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 </div>
               </div>
 
-              {resolvedEntries.length === 0 ? (
+              {totalCards === 0 ? (
                 <div className="p-8 text-center space-y-3">
                   <p className="text-sm text-slate-500">
                     This deck is currently empty. Add cards from the search view or import a text deck list.
@@ -1417,6 +1452,30 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                       <span>Import Deck List</span>
                     </button>
                   </div>
+                </div>
+              ) : resolvedEntries.length === 0 ? (
+                <div className="divide-y divide-slate-100">
+                  <div className="px-4 py-3 bg-amber-50/70 text-xs text-amber-900">
+                    {preservedTotalCards} saved card{preservedTotalCards === 1 ? '' : 's'} preserved while catalog entries remain unresolved or ambiguous.
+                  </div>
+                  {preservedEntries.map((entry, idx) => (
+                    <div
+                      key={`preserved-only-${entry.status}-${entry.rawCardId}-${idx}`}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold text-slate-800 truncate">
+                          {entry.rawCardId}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {entry.status === 'ambiguous' ? 'Ambiguous ID (preserved)' : 'Unresolved ID (preserved)'}
+                        </div>
+                      </div>
+                      <span className="font-mono text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                        ×{entry.quantity}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               ) : rosterViewMode === 'images' ? (
                 <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -1622,6 +1681,32 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     );
                   })}
                 </ul>
+              )}
+
+              {resolvedEntries.length > 0 && preservedEntries.length > 0 && (
+                <div className="border-t border-slate-100 divide-y divide-slate-100 bg-amber-50/40">
+                  <div className="px-4 py-2 text-[11px] font-semibold text-amber-900">
+                    Preserved Unresolved / Ambiguous Entries ({preservedTotalCards} cards)
+                  </div>
+                  {preservedEntries.map((entry, idx) => (
+                    <div
+                      key={`preserved-${entry.status}-${entry.rawCardId}-${idx}`}
+                      className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="font-mono font-semibold text-slate-800 truncate">
+                          {entry.rawCardId}
+                        </span>
+                        <span className="text-[11px] text-slate-500 shrink-0">
+                          ({entry.status === 'ambiguous' ? 'Ambiguous ID' : 'Unresolved ID'})
+                        </span>
+                      </div>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
+                        ×{entry.quantity}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>

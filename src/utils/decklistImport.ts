@@ -1,5 +1,11 @@
 import type { BattleSpiritsCard, DeckEntry, GameFormat } from '../types/card.ts';
-import { getMaxCardCopies, isTokenCard } from './cardRules.ts';
+import { getMaxCardCopies, isRevivalCard, isTokenCard } from './cardRules.ts';
+import {
+  resolveDeckEntries,
+  resolveDeckEntryCard,
+  type DeckCardResolutionCatalog,
+  type DeckEntryResolution,
+} from './deckCardResolution.ts';
 
 export type ImportMatchConfidence =
   | 'exact-number'
@@ -31,8 +37,11 @@ export interface DecklistImportResult {
 }
 
 const CARD_CODE_CORE_REGEX =
-  '(?:26R(?:BS|SD|EB|DB|CB)\\d+(?:-[A-Z0-9]+)+|[A-Z]{1,5}\\d{0,4}(?:-[A-Z0-9]+)+(?:\\([A-Z0-9]+\\))?|PX\\d{2}|EX\\d{3}|XX\\d{2}|TK\\d{1,3}|[A-Z]{1,3}\\d{2}-\\d{2,3})';
-const CARD_CODE_STANDALONE_REGEX = new RegExp(`\\b(${CARD_CODE_CORE_REGEX})\\b`, 'i');
+  '(?:26R(?:BS|SD|EB|DB|CB)\\d+(?:-[A-Z0-9]+)+(?:\\([A-Z0-9]+\\)|\\[[AB]\\])?|[A-Z]{1,5}\\d{0,4}(?:-[A-Z0-9]+)+(?:\\([A-Z0-9]+\\)|\\[[AB]\\])?|PX\\d{2}|EX\\d{3}|XX\\d{2}|TK\\d{1,3}|[A-Z]{1,3}\\d{2}-\\d{2,3})';
+const CARD_CODE_STANDALONE_REGEX = new RegExp(
+  `(?<![A-Z0-9])(${CARD_CODE_CORE_REGEX})(?![A-Z0-9])`,
+  'i'
+);
 const CARD_CODE_BRACKETED_REGEX = new RegExp(
   `[\\[(]\\s*(${CARD_CODE_CORE_REGEX})\\s*[\\])]`,
   'i'
@@ -43,6 +52,7 @@ const SECTION_HEADER_REGEX =
 
 export function normalizeCardNumber(num: string): string {
   return (num || '')
+    .normalize('NFKC')
     .trim()
     .replace(/[\u2010-\u2015\u2212]/g, '-')
     .toUpperCase()
@@ -51,13 +61,14 @@ export function normalizeCardNumber(num: string): string {
 }
 
 export function compactCardNumber(num: string): string {
-  // Normalizes BS01-001 and BS01-1 into BS01-1 for loose fallback comparison
-  const upper = normalizeCardNumber(num);
+  // Normalizes BS01-001 -> BS01-1 and BS52-007[A] -> BS52-7(A) while keeping Side A vs Side B distinct
+  const upper = normalizeCardNumber(num).replace(/\[([AB])\]$/i, '($1)');
   return upper.replace(/-0+(\d)/g, '-$1');
 }
 
 export function normalizeCardName(name: string): string {
-  return name
+  return (name || '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[\u2018\u2019`´]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
@@ -105,6 +116,78 @@ function tokenJaccardScore(a: string, b: string): number {
   return union > 0 ? intersection / union : 0;
 }
 
+function dedupeImportCandidatesById(candidates: BattleSpiritsCard[]): BattleSpiritsCard[] {
+  const seen = new Set<string>();
+  const out: BattleSpiritsCard[] = [];
+  for (const c of candidates) {
+    if (!c || !c.id || seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.push(c);
+  }
+  return out;
+}
+
+function cardMatchesParsedImportName(card: BattleSpiritsCard, parsedName: string): boolean {
+  const norm = normalizeCardName(parsedName);
+  const stripped = stripPunctuation(parsedName);
+  if (!norm && !stripped) return false;
+
+  if (normalizeCardName(card.name) === norm) return true;
+  if (stripped && stripPunctuation(card.name) === stripped) return true;
+  if (card.jpName && normalizeCardName(card.jpName) === norm) return true;
+  if (
+    Array.isArray(card.aliases) &&
+    card.aliases.some(
+      (alias) =>
+        normalizeCardName(alias) === norm ||
+        (Boolean(stripped) && stripPunctuation(alias) === stripped)
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function resolveNumberCandidates(
+  candidates: BattleSpiritsCard[],
+  parsedName: string | undefined,
+  parsedCardNumber: string,
+  isRevivalHint: boolean
+): { card?: BattleSpiritsCard; ambiguousReason?: string } {
+  const deduped = dedupeImportCandidatesById(candidates);
+  if (deduped.length === 0) return {};
+  if (deduped.length === 1) return { card: deduped[0] };
+
+  let pool = deduped;
+  if (parsedName && parsedName.trim()) {
+    const nameFiltered = pool.filter((c) => cardMatchesParsedImportName(c, parsedName));
+    if (nameFiltered.length === 0) {
+      return {
+        ambiguousReason: `Multiple cards share "${parsedCardNumber}" and none matched "${parsedName}"`,
+      };
+    }
+    pool = nameFiltered;
+  }
+
+  if (pool.length > 1 && isRevivalHint) {
+    const revivalFiltered = pool.filter((c) => isRevivalCard(c));
+    if (revivalFiltered.length === 0) {
+      return {
+        ambiguousReason: `Multiple cards share "${parsedCardNumber}" and none matched Revival`,
+      };
+    }
+    pool = revivalFiltered;
+  }
+
+  if (pool.length === 1) {
+    return { card: pool[0] };
+  }
+
+  return {
+    ambiguousReason: `Multiple cards match "${parsedCardNumber}" — cannot disambiguate duplicate card-number candidates`,
+  };
+}
+
 function chooseBestCandidate(
   candidates: BattleSpiritsCard[],
   parsedName: string | undefined,
@@ -130,10 +213,10 @@ function chooseBestCandidate(
       else score += Math.round(tokenJaccardScore(normParsedName, cName) * 15);
     }
     if (isRevivalHint) {
-      if (c.isRevival) score += 25;
+      if (isRevivalCard(c)) score += 25;
       else score -= 10;
     } else if (parsedCardNumber && !/-RV/i.test(parsedCardNumber)) {
-      if (!c.isRevival) score += 8;
+      if (!isRevivalCard(c)) score += 8;
     }
     if (preferredFormat === 'Standard' && c.formats.includes('Standard')) {
       score += 6;
@@ -232,7 +315,7 @@ export function parseDecklistText(
     }
 
     // Remove leading bullet markers like "- " or "* " or "• "
-    let working = trimmed.replace(/^[-*•]\s+/, '').trim();
+    let working = trimmed.normalize('NFKC').replace(/^[-*•]\s+/, '').trim();
     if (!working) continue;
 
     // Skip pure section headers (e.g., "Spirits (24)", "Magic:", "Main Deck")
@@ -308,34 +391,45 @@ export function parseDecklistText(
     let matchedCard: BattleSpiritsCard | undefined;
     let confidence: ImportMatchConfidence = 'unmatched';
     let reason: string | undefined;
+    let blockedByAmbiguousNumber = false;
 
     if (parsedCardNumber) {
       const exactNumMatches = byExactNumber.get(parsedCardNumber);
       if (exactNumMatches && exactNumMatches.length > 0) {
-        matchedCard = chooseBestCandidate(
+        const numberResolution = resolveNumberCandidates(
           exactNumMatches,
           parsedName,
           parsedCardNumber,
-          isRevivalHint,
-          preferredFormat
+          isRevivalHint
         );
-        confidence = 'exact-number';
+        if (numberResolution.card) {
+          matchedCard = numberResolution.card;
+          confidence = 'exact-number';
+        } else if (numberResolution.ambiguousReason) {
+          reason = numberResolution.ambiguousReason;
+          blockedByAmbiguousNumber = true;
+        }
       } else {
         const compactMatches = byCompactNumber.get(compactCardNumber(parsedCardNumber));
         if (compactMatches && compactMatches.length > 0) {
-          matchedCard = chooseBestCandidate(
+          const numberResolution = resolveNumberCandidates(
             compactMatches,
             parsedName,
             parsedCardNumber,
-            isRevivalHint,
-            preferredFormat
+            isRevivalHint
           );
-          confidence = 'exact-number';
+          if (numberResolution.card) {
+            matchedCard = numberResolution.card;
+            confidence = 'exact-number';
+          } else if (numberResolution.ambiguousReason) {
+            reason = numberResolution.ambiguousReason;
+            blockedByAmbiguousNumber = true;
+          }
         }
       }
     }
 
-    if (!matchedCard && parsedName) {
+    if (!matchedCard && !blockedByAmbiguousNumber && parsedName) {
       const norm = normalizeCardName(parsedName);
       const exactNameMatches = byNormName.get(norm);
       if (exactNameMatches && exactNameMatches.length > 0) {
@@ -363,7 +457,7 @@ export function parseDecklistText(
       }
     }
 
-    if (!matchedCard && parsedName && stripPunctuation(parsedName).length >= 3) {
+    if (!matchedCard && !blockedByAmbiguousNumber && parsedName && stripPunctuation(parsedName).length >= 3) {
       const targetStripped = stripPunctuation(parsedName);
       const targetNoThe = targetStripped.replace(/^the\s+/i, '');
       let bestScore = 0;
@@ -409,7 +503,7 @@ export function parseDecklistText(
       }
     }
 
-    if (!matchedCard) {
+    if (!matchedCard && !reason) {
       reason = parsedCardNumber
         ? `No card matching "${parsedCardNumber}"${parsedName ? ` (${parsedName})` : ''} in loaded database`
         : `No card named "${parsedName}" in loaded database`;
@@ -461,44 +555,157 @@ export function parseDecklistText(
   };
 }
 
+function buildFallbackImportCatalog(
+  aggregatedEntries: { card: BattleSpiritsCard; quantity: number }[]
+): DeckCardResolutionCatalog {
+  const cardsById: Record<string, BattleSpiritsCard> = {};
+  const allCards: BattleSpiritsCard[] = [];
+  for (const item of aggregatedEntries) {
+    if (!item?.card?.id || cardsById[item.card.id]) continue;
+    cardsById[item.card.id] = item.card;
+    allCards.push(item.card);
+  }
+  return { cardsById, allCards };
+}
+
 export function buildImportedDeckEntries(
   aggregatedEntries: { card: BattleSpiritsCard; quantity: number }[],
   existingEntries: DeckEntry[],
-  mode: 'replace' | 'merge' | 'new'
+  mode: 'replace' | 'merge' | 'new',
+  catalog?: DeckCardResolutionCatalog
 ): { entries: DeckEntry[]; cappedCards: string[] } {
   const cappedCards: string[] = [];
-  const nextMap = new Map<string, number>();
+  const effectiveCatalog = catalog ?? buildFallbackImportCatalog(aggregatedEntries);
 
-  if (mode === 'merge') {
-    for (const e of existingEntries) {
-      nextMap.set(e.cardId, e.quantity);
+  if (mode !== 'merge') {
+    const nextMap = new Map<string, number>();
+    for (const { card, quantity } of aggregatedEntries) {
+      const safeQty = Math.max(0, Math.round(Number(quantity) || 0));
+      if (safeQty <= 0) continue;
+
+      const cardResolution = resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
+      if (cardResolution.status === 'ambiguous') {
+        continue;
+      }
+
+      const targetCard = cardResolution.status === 'resolved' ? cardResolution.card : card;
+      const targetId = cardResolution.status === 'resolved' ? cardResolution.canonicalCardId : card.id;
+      const maxCopies = getMaxCardCopies(targetCard);
+      if (maxCopies === 0) {
+        const label = isTokenCard(targetCard)
+          ? `${targetCard.name} (Token — outside deck)`
+          : `${targetCard.name} (Banned)`;
+        if (!cappedCards.includes(label)) cappedCards.push(label);
+        continue;
+      }
+
+      const prevQty = nextMap.get(targetId) || 0;
+      const combined = prevQty + safeQty;
+      const clamped = Math.min(maxCopies, combined);
+      if (combined > maxCopies && !cappedCards.includes(targetCard.name)) {
+        cappedCards.push(targetCard.name);
+      }
+      if (clamped > 0) {
+        nextMap.set(targetId, clamped);
+      }
+    }
+
+    return {
+      entries: Array.from(nextMap.entries()).map(([cardId, quantity]) => ({
+        cardId,
+        quantity,
+      })),
+      cappedCards,
+    };
+  }
+
+  // Merge mode: resolve existing entries first, merge only verified identical canonical IDs,
+  // enforce copy limits across aliases, and preserve unresolved/ambiguous entries verbatim.
+  const existingResolutions: DeckEntryResolution[] = resolveDeckEntries(
+    existingEntries,
+    effectiveCatalog
+  );
+  const workingQtyByCanonicalId = new Map<string, number>();
+  for (const res of existingResolutions) {
+    if (res.status === 'resolved') {
+      workingQtyByCanonicalId.set(
+        res.canonicalCardId,
+        (workingQtyByCanonicalId.get(res.canonicalCardId) || 0) + res.quantity
+      );
     }
   }
 
+  const touchedCanonicalIds = new Set<string>();
+  const addedCanonicalOrder: string[] = [];
+
   for (const { card, quantity } of aggregatedEntries) {
-    const maxCopies = getMaxCardCopies(card);
+    const safeQty = Math.max(0, Math.round(Number(quantity) || 0));
+    if (safeQty <= 0) continue;
+
+    const incomingRes = resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
+    if (incomingRes.status === 'ambiguous') {
+      continue;
+    }
+
+    const targetCard = incomingRes.status === 'resolved' ? incomingRes.card : card;
+    const targetCanonicalId =
+      incomingRes.status === 'resolved' ? incomingRes.canonicalCardId : card.id;
+
+    const maxCopies = getMaxCardCopies(targetCard);
     if (maxCopies === 0) {
-      const label = isTokenCard(card)
-        ? `${card.name} (Token — outside deck)`
-        : `${card.name} (Banned)`;
+      const label = isTokenCard(targetCard)
+        ? `${targetCard.name} (Token — outside deck)`
+        : `${targetCard.name} (Banned)`;
       if (!cappedCards.includes(label)) cappedCards.push(label);
       continue;
     }
-    const prevQty = nextMap.get(card.id) || 0;
-    const combined = prevQty + quantity;
-    const clamped = Math.min(maxCopies, combined);
-    if (combined > maxCopies && !cappedCards.includes(card.name)) {
-      cappedCards.push(card.name);
+
+    const prevQty = workingQtyByCanonicalId.get(targetCanonicalId) || 0;
+    const combined = prevQty + safeQty;
+    const clamped = prevQty >= maxCopies ? prevQty : Math.min(maxCopies, combined);
+    if (combined > maxCopies && !cappedCards.includes(targetCard.name)) {
+      cappedCards.push(targetCard.name);
     }
     if (clamped > 0) {
-      nextMap.set(card.id, clamped);
+      workingQtyByCanonicalId.set(targetCanonicalId, clamped);
+      touchedCanonicalIds.add(targetCanonicalId);
+      if (!addedCanonicalOrder.includes(targetCanonicalId)) {
+        addedCanonicalOrder.push(targetCanonicalId);
+      }
     }
   }
 
-  const entries: DeckEntry[] = Array.from(nextMap.entries()).map(([cardId, quantity]) => ({
-    cardId,
-    quantity,
-  }));
+  const entries: DeckEntry[] = [];
+  const emittedCanonicalIds = new Set<string>();
+
+  for (const res of existingResolutions) {
+    if (res.status === 'unresolved' || res.status === 'ambiguous') {
+      entries.push({ cardId: res.rawCardId, quantity: res.quantity });
+      continue;
+    }
+
+    if (!touchedCanonicalIds.has(res.canonicalCardId)) {
+      entries.push({ cardId: res.rawCardId, quantity: res.quantity });
+      continue;
+    }
+
+    if (!emittedCanonicalIds.has(res.canonicalCardId)) {
+      const mergedQty = workingQtyByCanonicalId.get(res.canonicalCardId) || 0;
+      if (mergedQty > 0) {
+        entries.push({ cardId: res.canonicalCardId, quantity: mergedQty });
+      }
+      emittedCanonicalIds.add(res.canonicalCardId);
+    }
+  }
+
+  for (const canonicalId of addedCanonicalOrder) {
+    if (emittedCanonicalIds.has(canonicalId)) continue;
+    const qty = workingQtyByCanonicalId.get(canonicalId) || 0;
+    if (qty > 0) {
+      entries.push({ cardId: canonicalId, quantity: qty });
+      emittedCanonicalIds.add(canonicalId);
+    }
+  }
 
   return { entries, cappedCards };
 }

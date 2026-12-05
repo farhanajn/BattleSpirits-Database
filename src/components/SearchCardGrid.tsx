@@ -148,6 +148,7 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
             tenseiPair={group.tenseiPair}
             preferredPrintingId={matchedPrintingByCanonicalId[group.canonicalId]}
             preferredSide={matchedSideByCanonicalId[group.canonicalId]}
+            activeDeckQtyMap={activeDeckQtyMap}
             onSelect={onSelectCard}
             onAddToDeck={onAddToDeck}
             index={idx}

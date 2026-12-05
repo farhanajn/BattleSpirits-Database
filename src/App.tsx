@@ -69,6 +69,18 @@ import {
   markCloudQuotaExhausted,
 } from './utils/firestoreQuota';
 import { getMaxCardCopies, isTokenCard } from './utils/cardRules';
+import {
+  aggregateDeckEntries,
+  applyDeckQtyUpdate,
+  removeIllegalDeckCards,
+  resolveDeckEntryCard,
+  stripKnownTokenEntries,
+  type DeckCardResolutionCatalog,
+  type DeckQtyUpdateResult,
+  type DirectIdCollisionEntry,
+  type LegacyIdAliasEntry,
+  type ResolvedDeckSummary,
+} from './utils/deckCardResolution';
 import { decodeSharedDeck, SharedDeckPayload } from './utils/deckShare';
 import {
   buildImportedDeckEntries,
@@ -760,7 +772,340 @@ export function mergeCardsIntoMap(
   return { next, addedCount };
 }
 
-export default function App() {
+const EMPTY_LEGACY_ID_ALIASES: Record<string, LegacyIdAliasEntry> = {};
+const EMPTY_COLLIDING_DIRECT_IDS: Record<string, DirectIdCollisionEntry> = {};
+
+export interface AppProps {
+  legacyIdAliases?: Record<string, LegacyIdAliasEntry>;
+  collidingDirectIds?: Record<string, DirectIdCollisionEntry>;
+}
+
+export function buildDeckResolutionCatalog(params: {
+  cardsById: Record<string, BattleSpiritsCard>;
+  allCards?: BattleSpiritsCard[];
+  legacyIdAliases?: Record<string, LegacyIdAliasEntry>;
+  collidingDirectIds?: Record<string, DirectIdCollisionEntry>;
+}): DeckCardResolutionCatalog {
+  return {
+    cardsById: params.cardsById,
+    allCards: params.allCards ?? Object.values(params.cardsById),
+    legacyIdAliases: params.legacyIdAliases ?? EMPTY_LEGACY_ID_ALIASES,
+    collidingDirectIds: params.collidingDirectIds ?? EMPTY_COLLIDING_DIRECT_IDS,
+  };
+}
+
+export function hydrateSavedDecksFromStorage(
+  rawSaved: string | null,
+  fallbackDecks: Deck[] = PRESET_DECKS
+): Deck[] {
+  try {
+    if (rawSaved !== null) {
+      const parsed = JSON.parse(rawSaved);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((d): d is Record<string, any> => Boolean(d && typeof d === 'object' && d.id))
+          .map((d) => ({
+            id: String(d.id),
+            name: String(d.name || 'Untitled Deck'),
+            format: d.format === 'Standard' || d.format === 'Eternal' ? d.format : 'Eternal',
+            archetype: String(d.archetype || 'Custom Build'),
+            ...(typeof d.folderId === 'string' && d.folderId.trim()
+              ? { folderId: d.folderId.trim() }
+              : {}),
+            ...(typeof d.category === 'string' && d.category.trim()
+              ? { category: d.category.trim() }
+              : {}),
+            updatedAt: String(d.updatedAt || new Date().toISOString().slice(0, 10)),
+            entries: Array.isArray(d.entries)
+              ? d.entries
+                  .filter(
+                    (e: any): e is DeckEntry =>
+                      Boolean(e && typeof e === 'object' && typeof e.cardId === 'string')
+                  )
+                  .map((e: DeckEntry) => ({
+                    cardId: e.cardId,
+                    quantity: Math.max(0, Math.round(Number(e.quantity) || 0)),
+                  }))
+                  .filter((e: DeckEntry) => e.quantity > 0)
+              : [],
+          }));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallbackDecks;
+}
+
+export function buildDeckLibrarySyncSignature(decksList: Deck[]): string {
+  return JSON.stringify(
+    decksList.map((d) => [
+      d.id,
+      d.name,
+      d.format,
+      d.archetype || '',
+      d.folderId || '',
+      d.category || '',
+      d.updatedAt || '',
+      d.entries.map((e) => [e.cardId, e.quantity]),
+    ])
+  );
+}
+
+export function shouldTriggerCloudAutoSave(params: {
+  currentUserUid?: string | null;
+  cloudHydratedUid?: string | null;
+  writeCooldownActive?: boolean;
+  decks: Deck[];
+  lastSyncedSignature: string;
+}): { shouldSync: boolean; nextSignature: string } {
+  const nextSignature = buildDeckLibrarySyncSignature(params.decks);
+  if (!params.currentUserUid || params.cloudHydratedUid !== params.currentUserUid) {
+    return { shouldSync: false, nextSignature };
+  }
+  if (params.writeCooldownActive) {
+    return { shouldSync: false, nextSignature };
+  }
+  if (nextSignature === params.lastSyncedSignature) {
+    return { shouldSync: false, nextSignature };
+  }
+  return { shouldSync: true, nextSignature };
+}
+
+export function applyAutoStripTokensToDecks(
+  decks: Deck[],
+  catalog: DeckCardResolutionCatalog,
+  options?: { catalogReady?: boolean }
+): {
+  decks: Deck[];
+  changed: boolean;
+  strippedCount: number;
+  preservedUnresolvedCount: number;
+  preservedAmbiguousCount: number;
+} {
+  if (options?.catalogReady === false) {
+    return {
+      decks,
+      changed: false,
+      strippedCount: 0,
+      preservedUnresolvedCount: 0,
+      preservedAmbiguousCount: 0,
+    };
+  }
+
+  let changed = false;
+  let strippedCount = 0;
+  let preservedUnresolvedCount = 0;
+  let preservedAmbiguousCount = 0;
+
+  const nextDecks = decks.map((deck) => {
+    const result = stripKnownTokenEntries(deck.entries, catalog);
+    preservedUnresolvedCount += result.preservedUnresolvedCount;
+    preservedAmbiguousCount += result.preservedAmbiguousCount;
+    if (result.strippedCount > 0) {
+      changed = true;
+      strippedCount += result.strippedCount;
+      return {
+        ...deck,
+        entries: result.entries,
+      };
+    }
+    return deck;
+  });
+
+  return {
+    decks: changed ? nextDecks : decks,
+    changed,
+    strippedCount,
+    preservedUnresolvedCount,
+    preservedAmbiguousCount,
+  };
+}
+
+export function applyRemoveIllegalCardsToDecks(
+  decks: Deck[],
+  deckId: string,
+  catalog: DeckCardResolutionCatalog,
+  updatedAt: string = new Date().toISOString().slice(0, 10)
+): {
+  decks: Deck[];
+  changed: boolean;
+  removedCount: number;
+  clampedCount: number;
+  preservedUnresolvedCount: number;
+  preservedAmbiguousCount: number;
+} {
+  let changed = false;
+  let removedCount = 0;
+  let clampedCount = 0;
+  let preservedUnresolvedCount = 0;
+  let preservedAmbiguousCount = 0;
+
+  const nextDecks = decks.map((deck) => {
+    if (deck.id !== deckId) return deck;
+    const result = removeIllegalDeckCards(deck.entries, deck.format, catalog);
+    removedCount = result.removedCount;
+    clampedCount = result.clampedCount;
+    preservedUnresolvedCount = result.preservedUnresolvedCount;
+    preservedAmbiguousCount = result.preservedAmbiguousCount;
+
+    if (
+      result.removedCount === 0 &&
+      result.clampedCount === 0 &&
+      result.entries.length === deck.entries.length
+    ) {
+      return deck;
+    }
+
+    changed = true;
+    return {
+      ...deck,
+      updatedAt,
+      entries: result.entries,
+    };
+  });
+
+  return {
+    decks: changed ? nextDecks : decks,
+    changed,
+    removedCount,
+    clampedCount,
+    preservedUnresolvedCount,
+    preservedAmbiguousCount,
+  };
+}
+
+export const EMPTY_DECK_SUMMARY: ResolvedDeckSummary = {
+  rawTotalCards: 0,
+  resolvedTotalCards: 0,
+  unresolvedTotalCards: 0,
+  ambiguousTotalCards: 0,
+  rows: [],
+  resolutions: [],
+  unresolvedEntries: [],
+  ambiguousEntries: [],
+};
+
+export function buildActiveDeckSummary(
+  deck: Deck | undefined,
+  catalog: DeckCardResolutionCatalog
+): ResolvedDeckSummary {
+  if (!deck || !Array.isArray(deck.entries)) {
+    return EMPTY_DECK_SUMMARY;
+  }
+  return aggregateDeckEntries(deck.entries, catalog);
+}
+
+export function buildActiveDeckQtyMap(
+  summary: ResolvedDeckSummary
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const row of summary.rows) {
+    map[row.canonicalCardId] = row.quantity;
+  }
+  return map;
+}
+
+export function applyDeckQtyUpdateToDecks(
+  decks: Deck[],
+  deckId: string,
+  targetCardId: string,
+  delta: number,
+  catalog: DeckCardResolutionCatalog,
+  updatedAt: string = new Date().toISOString().slice(0, 10)
+): { decks: Deck[]; result: DeckQtyUpdateResult } {
+  let matchedResult: DeckQtyUpdateResult = {
+    entries: [],
+    changed: false,
+    previousQty: 0,
+    nextQty: 0,
+  };
+
+  const nextDecks = decks.map((deck) => {
+    if (deck.id !== deckId) return deck;
+    const res = applyDeckQtyUpdate(deck.entries, targetCardId, delta, catalog);
+    matchedResult = res;
+    if (!res.changed) return deck;
+    return {
+      ...deck,
+      updatedAt,
+      entries: res.entries,
+    };
+  });
+
+  return {
+    decks: matchedResult.changed ? nextDecks : decks,
+    result: matchedResult,
+  };
+}
+
+export function buildNavigableCards(params: {
+  activeTab: AppTab;
+  filteredCards: BattleSpiritsCard[];
+  activeDeckSummary: ResolvedDeckSummary;
+  allCardsList: BattleSpiritsCard[];
+  formatFilter: FormatFilter;
+}): BattleSpiritsCard[] {
+  if (params.activeTab === 'search') {
+    return params.filteredCards;
+  }
+  if (params.activeTab === 'decks') {
+    return params.activeDeckSummary.rows.map((row) => row.card);
+  }
+  if (params.activeTab === 'catalog') {
+    const preview: BattleSpiritsCard[] = [];
+    for (const c of params.allCardsList) {
+      if (matchesFormatFilter(c.formats, params.formatFilter)) {
+        preview.push(c);
+        if (preview.length >= 8) break;
+      }
+    }
+    return preview;
+  }
+  return params.filteredCards;
+}
+
+export function buildDeckWikiBackupCardsMap(params: {
+  decks: Deck[];
+  catalog: DeckCardResolutionCatalog;
+  bundledCardIds: Set<string>;
+  existingBackup?: Record<string, BattleSpiritsCard>;
+}): Record<string, BattleSpiritsCard> {
+  const toPersist: Record<string, BattleSpiritsCard> = {};
+  for (const deck of params.decks) {
+    if (!deck || !Array.isArray(deck.entries)) continue;
+    for (const entry of deck.entries) {
+      if (!entry || typeof entry.cardId !== 'string') continue;
+      const qty = Math.max(0, Math.round(Number(entry.quantity) || 0));
+      if (qty <= 0) continue;
+
+      const res = resolveDeckEntryCard({ cardId: entry.cardId, quantity: qty }, params.catalog);
+      if (res.status === 'resolved') {
+        if (!params.bundledCardIds.has(res.canonicalCardId) && res.card) {
+          toPersist[res.canonicalCardId] = res.card;
+        }
+      } else if (res.status === 'unresolved') {
+        const rawTrimmed = entry.cardId.trim();
+        const fallbackCard =
+          params.existingBackup?.[entry.cardId] ||
+          (rawTrimmed ? params.existingBackup?.[rawTrimmed] : undefined);
+        if (
+          fallbackCard &&
+          fallbackCard.id &&
+          !params.bundledCardIds.has(fallbackCard.id)
+        ) {
+          toPersist[fallbackCard.id] = fallbackCard;
+        }
+      }
+    }
+  }
+  return toPersist;
+}
+
+export default function App({
+  legacyIdAliases = EMPTY_LEGACY_ID_ALIASES,
+  collidingDirectIds = EMPTY_COLLIDING_DIRECT_IDS,
+}: AppProps = {}) {
   const initialFromUrl = useMemo(() => parseStateFromUrl(), []);
   const [activeTab, setActiveTab] = useState<AppTab>(initialFromUrl.tab);
   const [visitedTabs, setVisitedTabs] = useState<Record<AppTab, boolean>>(() => ({
@@ -795,6 +1140,7 @@ export default function App() {
       : PRODUCT_SETS;
   });
   const [loadingCardsJson, setLoadingCardsJson] = useState(true);
+  const [offlineSnapshotLoaded, setOfflineSnapshotLoaded] = useState(false);
   const [wikiSearchResults, setWikiSearchResults] = useState<BattleSpiritsCard[]>([]);
   const [wikiSearchLoading, setWikiSearchLoading] = useState(false);
   const [wikiSearchError, setWikiSearchError] = useState<string | null>(null);
@@ -814,20 +1160,10 @@ export default function App() {
   const lastSyncedLibrarySignatureRef = useRef<string>('');
   const decksRef = useRef<Deck[]>([]);
 
-  const buildLibrarySyncSignature = useCallback((decksList: Deck[]) => {
-    return JSON.stringify(
-      decksList.map((d) => [
-        d.id,
-        d.name,
-        d.format,
-        d.archetype || '',
-        d.folderId || '',
-        d.category || '',
-        d.updatedAt || '',
-        d.entries.map((e) => [e.cardId, e.quantity]),
-      ])
-    );
-  }, []);
+  const buildLibrarySyncSignature = useCallback(
+    (decksList: Deck[]) => buildDeckLibrarySyncSignature(decksList),
+    []
+  );
 
   const [cardsMap, setCardsMap] = useState<Record<string, BattleSpiritsCard>>(() => {
     const { next: initial } = mergeCardsIntoMap({}, BATTLE_SPIRITS_CARDS);
@@ -849,45 +1185,28 @@ export default function App() {
     return initial;
   });
 
+  const allCardsList = useMemo(() => Object.values(cardsMap), [cardsMap]);
+
+  const resolutionCatalog = useMemo<DeckCardResolutionCatalog>(
+    () =>
+      buildDeckResolutionCatalog({
+        cardsById: cardsMap,
+        allCards: allCardsList,
+        legacyIdAliases,
+        collidingDirectIds,
+      }),
+    [cardsMap, allCardsList, legacyIdAliases, collidingDirectIds]
+  );
+
   const [decks, setDecks] = useState<Deck[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_DECKS_KEY);
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed
-            .filter((d): d is Record<string, any> => Boolean(d && typeof d === 'object' && d.id))
-            .map((d) => ({
-              id: String(d.id),
-              name: String(d.name || 'Untitled Deck'),
-              format: d.format === 'Standard' || d.format === 'Eternal' ? d.format : 'Eternal',
-              archetype: String(d.archetype || 'Custom Build'),
-              ...(typeof d.folderId === 'string' && d.folderId.trim()
-                ? { folderId: d.folderId.trim() }
-                : {}),
-              ...(typeof d.category === 'string' && d.category.trim()
-                ? { category: d.category.trim() }
-                : {}),
-              updatedAt: String(d.updatedAt || new Date().toISOString().slice(0, 10)),
-              entries: Array.isArray(d.entries)
-                ? d.entries
-                    .filter(
-                      (e: any): e is DeckEntry =>
-                        Boolean(e && typeof e === 'object' && typeof e.cardId === 'string')
-                    )
-                    .map((e: DeckEntry) => ({
-                      cardId: e.cardId,
-                      quantity: Math.max(0, Math.round(Number(e.quantity) || 0)),
-                    }))
-                    .filter((e: DeckEntry) => e.quantity > 0 && !isTokenCard(cardsMap[e.cardId]))
-                : [],
-            }));
-        }
-      }
+      return hydrateSavedDecksFromStorage(
+        localStorage.getItem(STORAGE_DECKS_KEY),
+        PRESET_DECKS
+      );
     } catch {
-      // ignore storage errors
+      return PRESET_DECKS;
     }
-    return PRESET_DECKS;
   });
 
   const [activeDeckId, setActiveDeckId] = useState<string>(() => {
@@ -1150,11 +1469,16 @@ export default function App() {
 
   // Debounced auto-save decks to Firestore whenever signed-in user edits
   useEffect(() => {
-    if (!currentUser || cloudHydratedUidRef.current !== currentUser.uid) return;
-    if (isCloudWriteCooldownActive()) return;
-    const currentSignature = buildLibrarySyncSignature(decks);
-    if (currentSignature === lastSyncedLibrarySignatureRef.current) return;
+    const decision = shouldTriggerCloudAutoSave({
+      currentUserUid: currentUser?.uid,
+      cloudHydratedUid: cloudHydratedUidRef.current,
+      writeCooldownActive: isCloudWriteCooldownActive(),
+      decks,
+      lastSyncedSignature: lastSyncedLibrarySignatureRef.current,
+    });
+    if (!decision.shouldSync || !currentUser) return;
 
+    const currentSignature = decision.nextSignature;
     const uid = currentUser.uid;
     const timer = window.setTimeout(() => {
       if (isCloudWriteCooldownActive()) return;
@@ -1180,58 +1504,66 @@ export default function App() {
         .finally(() => setCloudSyncing(false));
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [currentUser, decks, buildLibrarySyncSignature]);
+  }, [currentUser, decks]);
 
-  // Automatically strip any Token cards from saved decks once card metadata is loaded
+  const isCatalogHydrated = !loadingCardsJson && offlineSnapshotLoaded;
+
+  // Automatically strip confirmed Token cards from saved decks only after catalog finishes loading
   useEffect(() => {
-    const hasAnyTokenEntry = decks.some((deck) =>
-      deck.entries.some((entry) => isTokenCard(cardsMap[entry.cardId]))
+    if (!isCatalogHydrated) return;
+    const preview = applyAutoStripTokensToDecks(decks, resolutionCatalog, {
+      catalogReady: isCatalogHydrated,
+    });
+    if (!preview.changed) return;
+    setDecks(
+      (prev) =>
+        applyAutoStripTokensToDecks(prev, resolutionCatalog, {
+          catalogReady: isCatalogHydrated,
+        }).decks
     );
-    if (!hasAnyTokenEntry) return;
-    setDecks((prev) =>
-      prev.map((deck) => ({
-        ...deck,
-        entries: deck.entries.filter((entry) => !isTokenCard(cardsMap[entry.cardId])),
-      }))
-    );
-  }, [cardsMap, decks]);
+  }, [isCatalogHydrated, resolutionCatalog, decks]);
 
   // Restore full cached Wiki cards, set directory, and banlist from IndexedDB on startup (offline resilience)
   useEffect(() => {
     let cancelled = false;
-    loadOfflineSnapshot().then((snapshot) => {
-      if (cancelled) return;
-      if (snapshot.banList) {
-        setBanList((curr) => curr || snapshot.banList!);
-      }
-      if (snapshot.productSets && snapshot.productSets.length > 0) {
-        setProductSets((curr) => {
-          const merged = synchronizeAndIndexSets([PRODUCT_SETS, curr, snapshot.productSets!]);
-          saveFastCachedSets(merged.sets, snapshot.setSyncedAt || Date.now());
-          return merged.sets;
-        });
-      }
-      if (snapshot.cards.length > 0) {
-        const safeOfflineCards = snapshot.cards.filter((card) => {
-          const bundled = BUNDLED_CARD_BY_ID.get(card.id);
-          if (!bundled) return true;
-          return (
-            normalizeCardNumber(bundled.cardNumber || '') ===
-              normalizeCardNumber(card.cardNumber || '') &&
-            normalizeCardName(bundled.name || '') === normalizeCardName(card.name || '')
-          );
-        });
-        if (safeOfflineCards.length > 0) {
-          setCardsMap(
-            (prev) =>
-              mergeCardsIntoMap(prev, safeOfflineCards, {
-                banList: snapshot.banList || null,
-                preferExisting: true,
-              }).next
-          );
+    loadOfflineSnapshot()
+      .then((snapshot) => {
+        if (cancelled) return;
+        if (snapshot.banList) {
+          setBanList((curr) => curr || snapshot.banList!);
         }
-      }
-    });
+        if (snapshot.productSets && snapshot.productSets.length > 0) {
+          setProductSets((curr) => {
+            const merged = synchronizeAndIndexSets([PRODUCT_SETS, curr, snapshot.productSets!]);
+            saveFastCachedSets(merged.sets, snapshot.setSyncedAt || Date.now());
+            return merged.sets;
+          });
+        }
+        if (snapshot.cards.length > 0) {
+          const safeOfflineCards = snapshot.cards.filter((card) => {
+            const bundled = BUNDLED_CARD_BY_ID.get(card.id);
+            if (!bundled) return true;
+            return (
+              normalizeCardNumber(bundled.cardNumber || '') ===
+                normalizeCardNumber(card.cardNumber || '') &&
+              normalizeCardName(bundled.name || '') === normalizeCardName(card.name || '')
+            );
+          });
+          if (safeOfflineCards.length > 0) {
+            setCardsMap(
+              (prev) =>
+                mergeCardsIntoMap(prev, safeOfflineCards, {
+                  banList: snapshot.banList || null,
+                  preferExisting: true,
+                }).next
+            );
+          }
+        }
+        setOfflineSnapshotLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setOfflineSnapshotLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -1409,19 +1741,29 @@ export default function App() {
   // Persist any non-bundled wiki cards used in saved decks into localStorage as a fast synchronous backup
   useEffect(() => {
     try {
-      const deckCardIds = new Set<string>();
-      decks.forEach((d) => d.entries.forEach((e) => deckCardIds.add(e.cardId)));
-      const toPersist: Record<string, BattleSpiritsCard> = {};
-      deckCardIds.forEach((id) => {
-        if (!BUNDLED_CARD_ID_SET.has(id) && cardsMap[id]) {
-          toPersist[id] = cardsMap[id];
+      let existingBackup: Record<string, BattleSpiritsCard> | undefined;
+      try {
+        const rawExisting = localStorage.getItem(STORAGE_WIKI_CARDS_KEY);
+        if (rawExisting) {
+          const parsed = JSON.parse(rawExisting);
+          if (parsed && typeof parsed === 'object') {
+            existingBackup = parsed as Record<string, BattleSpiritsCard>;
+          }
         }
+      } catch {
+        // ignore parse errors
+      }
+      const toPersist = buildDeckWikiBackupCardsMap({
+        decks,
+        catalog: resolutionCatalog,
+        bundledCardIds: BUNDLED_CARD_ID_SET,
+        existingBackup,
       });
       localStorage.setItem(STORAGE_WIKI_CARDS_KEY, JSON.stringify(toPersist));
     } catch {
       // ignore quota errors
     }
-  }, [decks, cardsMap]);
+  }, [decks, resolutionCatalog]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -1485,8 +1827,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toastMsg]);
 
-  const allCardsList = useMemo(() => Object.values(cardsMap), [cardsMap]);
-
   const indexedSetDirectory = useMemo(
     () => synchronizeAndIndexSets([productSets], allCardsList),
     [productSets, allCardsList]
@@ -1519,20 +1859,17 @@ export default function App() {
   const activeDeck = decks.find((d) => d.id === activeDeckId) || decks[0];
   const activeDeckFormat: GameFormat = activeDeck?.format || 'Eternal';
 
-  const activeDeckQtyMap = useMemo(() => {
-    const map: Record<string, number> = {};
-    if (activeDeck) {
-      activeDeck.entries.forEach((e) => {
-        map[e.cardId] = e.quantity;
-      });
-    }
-    return map;
-  }, [activeDeck]);
+  const activeDeckSummary = useMemo(
+    () => buildActiveDeckSummary(activeDeck, resolutionCatalog),
+    [activeDeck, resolutionCatalog]
+  );
 
-  const activeDeckTotal = useMemo(() => {
-    if (!activeDeck) return 0;
-    return activeDeck.entries.reduce((sum, e) => sum + e.quantity, 0);
-  }, [activeDeck]);
+  const activeDeckQtyMap = useMemo(
+    () => buildActiveDeckQtyMap(activeDeckSummary),
+    [activeDeckSummary]
+  );
+
+  const activeDeckTotal = activeDeckSummary.rawTotalCards;
 
   const updateFilters = useCallback(
     (next: FilterState) => {
@@ -1753,27 +2090,17 @@ export default function App() {
     void runLiveWikiSearch(effectiveWikiQuery, filters.format);
   }, [runLiveWikiSearch, effectiveWikiQuery, filters.format]);
 
-  const navigableCards = useMemo(() => {
-    if (activeTab === 'search') {
-      return filteredCards;
-    }
-    if (activeTab === 'decks' && activeDeck && Array.isArray(activeDeck.entries)) {
-      return activeDeck.entries
-        .map((e) => (e && e.cardId ? cardsMap[e.cardId] : undefined))
-        .filter((c): c is BattleSpiritsCard => Boolean(c));
-    }
-    if (activeTab === 'catalog') {
-      const preview: BattleSpiritsCard[] = [];
-      for (const c of allCardsList) {
-        if (matchesFormatFilter(c.formats, filters.format)) {
-          preview.push(c);
-          if (preview.length >= 8) break;
-        }
-      }
-      return preview;
-    }
-    return filteredCards;
-  }, [activeTab, filteredCards, activeDeck, cardsMap, allCardsList, filters.format]);
+  const navigableCards = useMemo(
+    () =>
+      buildNavigableCards({
+        activeTab,
+        filteredCards,
+        activeDeckSummary,
+        allCardsList,
+        formatFilter: filters.format,
+      }),
+    [activeTab, filteredCards, activeDeckSummary, allCardsList, filters.format]
+  );
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -1798,65 +2125,72 @@ export default function App() {
         showToast('Create a deck in Decks first to add cards');
         return;
       }
-      const card = cardsMap[cardId];
-      if (delta > 0 && isTokenCard(card)) {
-        showToast(`${card?.name || 'Token'} is a Token card and is used outside the main deck`);
+      if (!Number.isFinite(delta) || !Number.isInteger(delta) || delta === 0) {
         return;
       }
 
-      const maxCopies = getMaxCardCopies(card);
-
-      if (delta > 0 && maxCopies === 0) {
-        showToast(`${card?.name || 'Card'} is Banned (0 copies allowed)`);
-        return;
-      }
-
-      setDecks((prev) =>
-        prev.map((deck) => {
-          if (deck.id !== activeDeck.id) return deck;
-          const existing = deck.entries.find((e) => e.cardId === cardId);
-          const currentQty = existing ? existing.quantity : 0;
-          const nextQty = Math.max(0, Math.min(maxCopies, currentQty + delta));
-
-          if (nextQty === currentQty) {
-            if (delta > 0 && currentQty >= maxCopies) {
-              showToast(
-                maxCopies === 0
-                  ? `${card?.name || 'Card'} is Banned (0 copies allowed)`
-                  : `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
-                      card?.name || 'card'
-                    } allowed`
-              );
-            }
-            return deck;
-          }
-
-          const nextEntries =
-            nextQty === 0
-              ? deck.entries.filter((e) => e.cardId !== cardId)
-              : existing
-              ? deck.entries.map((e) => (e.cardId === cardId ? { ...e, quantity: nextQty } : e))
-              : [...deck.entries, { cardId, quantity: nextQty }];
-
-          if (delta > 0 && card) {
-            const isStdWarning =
-              deck.format === 'Standard' && !card.formats.includes('Standard');
-            showToast(
-              isStdWarning
-                ? `Added ${card.name} (Eternal Only — not legal in Standard)`
-                : `${card.name} (${nextQty}/${maxCopies}) in ${deck.name}`
-            );
-          }
-
-          return {
-            ...deck,
-            updatedAt: new Date().toISOString().slice(0, 10),
-            entries: nextEntries,
-          };
-        })
+      const targetDeck = decksRef.current.find((d) => d.id === activeDeck.id) || activeDeck;
+      const targetRes = resolveDeckEntryCard({ cardId, quantity: 1 }, resolutionCatalog);
+      const preview = applyDeckQtyUpdate(
+        targetDeck.entries,
+        cardId,
+        delta,
+        resolutionCatalog
       );
+
+      if (preview.blockedReason === 'invalid_card_id') {
+        return;
+      }
+      if (preview.blockedReason === 'ambiguous') {
+        showToast('Card ID is ambiguous between multiple cards — disambiguate before editing');
+        return;
+      }
+      if (preview.blockedReason === 'unresolved') {
+        showToast('Card record is unavailable — unresolved entry preserved');
+        return;
+      }
+
+      const targetCard = targetRes.status === 'resolved' ? targetRes.card : undefined;
+      if (preview.blockedReason === 'token') {
+        showToast(`${targetCard?.name || 'Token'} is a Token card and is used outside the main deck`);
+        return;
+      }
+      if (preview.blockedReason === 'banned') {
+        showToast(`${targetCard?.name || 'Card'} is Banned (0 copies allowed)`);
+        return;
+      }
+      if (preview.blockedReason === 'max_copies') {
+        const maxCopies = preview.maxCopies ?? getMaxCardCopies(targetCard);
+        showToast(
+          `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
+            targetCard?.name || 'card'
+          } allowed`
+        );
+        return;
+      }
+
+      if (!preview.changed) {
+        return;
+      }
+
+      setDecks(
+        (prev) =>
+          applyDeckQtyUpdateToDecks(prev, activeDeck.id, cardId, delta, resolutionCatalog).decks
+      );
+
+      if (delta > 0 && targetCard) {
+        const maxCopies = preview.maxCopies ?? getMaxCardCopies(targetCard);
+        const isStdWarning =
+          targetDeck.format === 'Standard' &&
+          !(targetCard.formats || ['Eternal']).includes('Standard');
+        showToast(
+          isStdWarning
+            ? `Added ${targetCard.name} (Eternal Only — not legal in Standard)`
+            : `${targetCard.name} (${preview.nextQty}/${maxCopies}) in ${targetDeck.name}`
+        );
+      }
     },
-    [activeDeck, cardsMap, showToast]
+    [activeDeck, resolutionCatalog, showToast]
   );
 
   const handleQuickAddToDeck = useCallback(
@@ -1916,35 +2250,24 @@ export default function App() {
 
   const handleRemoveIllegalCards = useCallback(
     (deckId: string) => {
-      setDecks((prev) =>
-        prev.map((deck) => {
-          if (deck.id !== deckId) return deck;
-          const cleaned = deck.entries
-            .filter((entry) => {
-              const card = cardsMap[entry.cardId];
-              if (!card) return false;
-              if (isTokenCard(card)) return false;
-              if (deck.format === 'Standard' && !card.formats.includes('Standard')) {
-                return false;
-              }
-              return true;
-            })
-            .map((entry) => {
-              const card = cardsMap[entry.cardId];
-              const maxCopies = getMaxCardCopies(card);
-              return entry.quantity > maxCopies ? { ...entry, quantity: maxCopies } : entry;
-            })
-            .filter((entry) => entry.quantity > 0);
-          return {
-            ...deck,
-            updatedAt: new Date().toISOString().slice(0, 10),
-            entries: cleaned,
-          };
-        })
-      );
-      showToast('Removed banned/illegal cards and enforced restrictions');
+      const targetDeck = decksRef.current.find((d) => d.id === deckId);
+      const preview = targetDeck
+        ? removeIllegalDeckCards(targetDeck.entries, targetDeck.format, resolutionCatalog)
+        : null;
+
+      setDecks((prev) => applyRemoveIllegalCardsToDecks(prev, deckId, resolutionCatalog).decks);
+
+      if (preview && (preview.preservedUnresolvedCount > 0 || preview.preservedAmbiguousCount > 0)) {
+        showToast(
+          preview.removedCount > 0 || preview.clampedCount > 0
+            ? 'Removed banned/illegal cards; preserved unresolved/ambiguous entries'
+            : 'Preserved unresolved/ambiguous entries (no confirmed illegal cards found)'
+        );
+      } else {
+        showToast('Removed banned/illegal cards and enforced restrictions');
+      }
     },
-    [cardsMap, showToast]
+    [resolutionCatalog, showToast]
   );
 
   const handleDeleteDeck = useCallback(
@@ -2738,6 +3061,7 @@ export default function App() {
                   activeDeckId={activeDeck?.id || ''}
                   cardsById={cardsMap}
                   allCards={allCardsList}
+                  resolutionCatalog={resolutionCatalog}
                   isActive={activeTab === 'decks'}
                   onSelectDeck={setActiveDeckId}
                   onCreateDeck={handleCreateDeck}

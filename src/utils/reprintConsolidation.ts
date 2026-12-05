@@ -7,6 +7,8 @@ import {
 } from './cardIdentity';
 import { normalizeCardColors, normalizeCardFamilies } from './cardFilterNormalization';
 import {
+  isPlaceholderSetCode,
+  isRevivalCard,
   isTokenCard,
   linkTenseiRebirthPairs,
   type TenseiLinkingResult,
@@ -100,8 +102,8 @@ export function normalizeReprintBaseName(rawName: string): string {
     .normalize('NFKC')
     .replace(/[\u2018\u2019`´＇]/g, "'")
     .replace(/[\u201C\u201D＂]/g, '"')
-    .replace(/\s*\(Revival\)\s*/gi, ' ')
-    .replace(/\s*\((?:[A-Z0-9]+-[A-Z0-9]+(?:\s*\([AB]\))?|[AB])\)\s*$/i, '')
+    .replace(/\s*[\[(]\s*(?:Revival|RV)\s*[\])]\s*/gi, ' ')
+    .replace(/\s*(?:\((?:[A-Z0-9]+-[A-Z0-9]+(?:\s*[\[(][AB][\])])?|[AB])\)|\[[AB]\])\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -225,10 +227,14 @@ export interface GameplayEquivalenceResult {
  */
 function getCardStrictVariantSignature(card: BattleSpiritsCard): string {
   let ver = getCardVersionVariantKey(card);
-  const numUpper = (card.cardNumber || '').trim().toUpperCase();
-  if (/\(A\)$/.test(numUpper) && !ver.includes('side-a')) {
+  const numUpper = (card.cardNumber || '')
+    .normalize('NFKC')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (/(?:\(A\)|\[A\])$/.test(numUpper) && !ver.includes('side-a')) {
     ver = `${ver}:side-a`;
-  } else if (/\(B\)$/.test(numUpper) && !ver.includes('side-b')) {
+  } else if (/(?:\(B\)|\[B\])$/.test(numUpper) && !ver.includes('side-b')) {
     ver = `${ver}:side-b`;
   }
   return ver;
@@ -251,7 +257,7 @@ export function compareGameplayEquivalence(
   b: BattleSpiritsCard
 ): GameplayEquivalenceResult {
   // Never consolidate distinct versions or distinct card variants
-  if (Boolean(a.isRevival) !== Boolean(b.isRevival)) {
+  if (isRevivalCard(a) !== isRevivalCard(b)) {
     return { classification: 'distinct_card', reasons: [] };
   }
   if (isTokenCard(a) !== isTokenCard(b)) {
@@ -369,23 +375,25 @@ function buildPrintingOption(
   isCanonicalOriginal: boolean,
   setLookupByCode: Map<string, ProductSet>
 ): CardPrintingOption {
+  const explicitNormSet = normalizeSetIdentifier(card.setCode || '');
   const normSet =
-    normalizeSetIdentifier(card.setCode || '') ||
     resolveCanonicalIdentitySetCode(card) ||
-    (card.setCode || '').trim().toUpperCase() ||
+    (!isPlaceholderSetCode(explicitNormSet) ? explicitNormSet : '') ||
     'WIKI';
   const matchedSet = setLookupByCode.get(normSet);
   const rel = resolveSetReleaseInfo(normSet, matchedSet);
+  const rawSetTrimmed = (card.setCode || '').trim();
+  const displaySetCode = !isPlaceholderSetCode(rawSetTrimmed) ? rawSetTrimmed : normSet;
 
   return {
     card,
     cardId: card.id,
-    setCode: card.setCode?.trim() || normSet,
+    setCode: displaySetCode,
     setName: card.setName?.trim() || matchedSet?.name || normSet,
     cardNumber: card.cardNumber?.trim() || 'WIKI',
     rarity: card.rarity || 'C',
     formats: Array.isArray(card.formats) && card.formats.length > 0 ? card.formats : ['Eternal'],
-    isRevival: Boolean(card.isRevival),
+    isRevival: isRevivalCard(card),
     releaseDateLabel: rel.releaseDate,
     releaseSortKey: rel.sortKey,
     isCanonicalOriginal,
