@@ -101,7 +101,7 @@ export function normalizeReprintBaseName(rawName: string): string {
     .replace(/[\u2018\u2019`´＇]/g, "'")
     .replace(/[\u201C\u201D＂]/g, '"')
     .replace(/\s*\(Revival\)\s*/gi, ' ')
-    .replace(/\s*\((?:A|B)\)\s*$/i, '')
+    .replace(/\s*\((?:[A-Z0-9]+-[A-Z0-9]+(?:\s*\([AB]\))?|[AB])\)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -234,6 +234,18 @@ function getCardStrictVariantSignature(card: BattleSpiritsCard): string {
   return ver;
 }
 
+function compactTenseiBaseNumber(raw?: string): string {
+  return (raw || '')
+    .normalize('NFKC')
+    .trim()
+    .toUpperCase()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s*-\s*/g, '-')
+    .replace(/\s+/g, '')
+    .replace(/\([AB]\)$|\[[AB]\]$/i, '')
+    .replace(/-0+(\d)/g, '-$1');
+}
+
 export function compareGameplayEquivalence(
   a: BattleSpiritsCard,
   b: BattleSpiritsCard
@@ -245,8 +257,23 @@ export function compareGameplayEquivalence(
   if (isTokenCard(a) !== isTokenCard(b)) {
     return { classification: 'distinct_card', reasons: [] };
   }
-  if (getCardStrictVariantSignature(a) !== getCardStrictVariantSignature(b)) {
-    return { classification: 'distinct_card', reasons: [] };
+  const sigA = getCardStrictVariantSignature(a);
+  const sigB = getCardStrictVariantSignature(b);
+  if (sigA !== sigB) {
+    // Allow a bare-number promo/box reprint (e.g. PB34 BS55-TCP06) to consolidate with its
+    // explicit Side-A canonical counterpart (e.g. BS55 BS55-TCP06(A)) when base cardNumber matches.
+    const baseTenseiNumA = !isSyntheticCardNumber(a.cardNumber) ? compactTenseiBaseNumber(a.cardNumber) : '';
+    const baseTenseiNumB = !isSyntheticCardNumber(b.cardNumber) ? compactTenseiBaseNumber(b.cardNumber) : '';
+    const sameNonSidePrefix = sigA.replace(/:side-a$/, '') === sigB.replace(/:side-a$/, '');
+    const compatibleBareSideA =
+      sameNonSidePrefix &&
+      Boolean(baseTenseiNumA) &&
+      baseTenseiNumA === baseTenseiNumB &&
+      ((sigA.endsWith(':side-a') && !sigB.includes('side-')) ||
+        (sigB.endsWith(':side-a') && !sigA.includes('side-')));
+    if (!compatibleBareSideA) {
+      return { classification: 'distinct_card', reasons: [] };
+    }
   }
 
   // Must share normalized base name
@@ -266,12 +293,14 @@ export function compareGameplayEquivalence(
 
   const reasons: UncertainReprintReason[] = [];
 
-  // Same canonical set + distinct card numbers (e.g. bundled Wiki vs set table mismatch) -> keep separate & flag
+  // Same canonical set + distinct real card numbers (e.g. bundled Wiki vs set table mismatch) -> keep separate & flag
   const setA = resolveCanonicalIdentitySetCode(a);
   const setB = resolveCanonicalIdentitySetCode(b);
   const numA = normalizeCardNumber(a.cardNumber || '');
   const numB = normalizeCardNumber(b.cardNumber || '');
-  if (setA && setB && setA === setB && numA !== numB) {
+  const bothRealNums =
+    !isSyntheticCardNumber(a.cardNumber) && !isSyntheticCardNumber(b.cardNumber);
+  if (bothRealNums && setA && setB && setA === setB && numA !== numB) {
     reasons.push('same_set_different_card_number');
   }
 
@@ -423,11 +452,32 @@ export function consolidateCatalogCards(
 
   // Step 2: Partition by coarse bucket (normalized base name + version variant + type + cost + colors)
   // Cards in different coarse buckets can never be identical reprints.
+  // Pre-index explicit Side-A Tensei cards so bare-number Side-A reprints (e.g. PB34 BS55-TCP06) join the same bucket.
+  const sideABareMatchKeys = new Set<string>();
+  for (const card of uniqueRecords) {
+    const sig = getCardStrictVariantSignature(card);
+    if (!sig.endsWith(':side-a') || isSyntheticCardNumber(card.cardNumber)) continue;
+    const compBase = compactTenseiBaseNumber(card.cardNumber);
+    if (!compBase) continue;
+    const baseName = normalizeReprintBaseName(card.name || card.id);
+    const colors = normalizeCardColors(card).join('/');
+    sideABareMatchKeys.add(
+      `${compBase}|${baseName}|${sig.replace(/:side-a$/, '')}|${card.type}|${card.cost}|${colors}`
+    );
+  }
+
   const coarseBuckets = new Map<string, BattleSpiritsCard[]>();
   for (const card of uniqueRecords) {
     const baseName = normalizeReprintBaseName(card.name || card.id);
-    const ver = getCardStrictVariantSignature(card);
+    let ver = getCardStrictVariantSignature(card);
     const colors = normalizeCardColors(card).join('/');
+    if (!ver.includes('side-') && !isSyntheticCardNumber(card.cardNumber)) {
+      const compBase = compactTenseiBaseNumber(card.cardNumber);
+      const bareLookupKey = `${compBase}|${baseName}|${ver}|${card.type}|${card.cost}|${colors}`;
+      if (compBase && sideABareMatchKeys.has(bareLookupKey)) {
+        ver = `${ver}:side-a`;
+      }
+    }
     const bucketKey = `${baseName}|${ver}|${card.type}|${card.cost}|${colors}`;
     const arr = coarseBuckets.get(bucketKey);
     if (arr) arr.push(card);
@@ -435,6 +485,7 @@ export function consolidateCatalogCards(
   }
 
   const groups: ConsolidatedCardGroup[] = [];
+  const collapsedMemberIdsByCanonicalId = new Map<string, string[]>();
   const uncertainGroups: UncertainReprintGroup[] = [];
 
   for (const [bucketKey, members] of coarseBuckets.entries()) {
@@ -500,9 +551,25 @@ export function consolidateCatalogCards(
       const sortedMembers = [...cluster].sort((a, b) =>
         compareCardPrintingChronology(a, b, setLookupByCode)
       );
-      const canonicalCard = sortedMembers[0];
-      const printings = sortedMembers.map((card, idx) =>
+      const realSetCodesInCluster = new Set(
+        sortedMembers
+          .filter((card) => !isSyntheticCardNumber(card.cardNumber))
+          .map((card) => resolveCanonicalIdentitySetCode(card) || normalizeSetIdentifier(card.setCode || ''))
+          .filter(Boolean)
+      );
+      const displayMembers = sortedMembers.filter((card) => {
+        if (!isSyntheticCardNumber(card.cardNumber)) return true;
+        const cardSet = resolveCanonicalIdentitySetCode(card) || normalizeSetIdentifier(card.setCode || '');
+        return !(cardSet && realSetCodesInCluster.has(cardSet));
+      });
+      const finalMembers = displayMembers.length > 0 ? displayMembers : sortedMembers;
+      const canonicalCard = finalMembers[0];
+      const printings = finalMembers.map((card, idx) =>
         buildPrintingOption(card, idx === 0, setLookupByCode)
+      );
+      collapsedMemberIdsByCanonicalId.set(
+        canonicalCard.id,
+        Array.from(new Set(sortedMembers.map((c) => c.id)))
       );
       groups.push({
         canonicalId: canonicalCard.id,
@@ -530,9 +597,11 @@ export function consolidateCatalogCards(
       confirmedGroupCount++;
       consolidatedReprintMembersCount += group.printings.length - 1;
     }
-    for (const printing of group.printings) {
-      groupByMemberId[printing.cardId] = group;
-      canonicalIdByMemberId[printing.cardId] = group.canonicalId;
+    const allMemberIds =
+      collapsedMemberIdsByCanonicalId.get(group.canonicalId) || group.printingIds;
+    for (const memberId of allMemberIds) {
+      groupByMemberId[memberId] = group;
+      canonicalIdByMemberId[memberId] = group.canonicalId;
     }
   }
 
@@ -541,6 +610,7 @@ export function consolidateCatalogCards(
   const suppressedSideBGroupIds = new Set<string>();
   const claimedSideBGroupIds = new Set<string>();
   const pairedGroupById = new Map<string, ConsolidatedCardGroup>();
+  const sideBGroupMemberIdsById = new Map<string, string[]>();
 
   for (const group of groups) {
     if (suppressedSideBGroupIds.has(group.canonicalId)) continue;
@@ -598,6 +668,10 @@ export function consolidateCatalogCards(
       ...group,
       tenseiPair,
     });
+    const collapsedSideBMemberIds = collapsedMemberIdsByCanonicalId.get(sideBGroup.canonicalId);
+    if (collapsedSideBMemberIds && collapsedSideBMemberIds.length > 0) {
+      sideBGroupMemberIdsById.set(group.canonicalId, collapsedSideBMemberIds);
+    }
     claimedSideBGroupIds.add(sideBGroup.canonicalId);
     suppressedSideBGroupIds.add(sideBGroup.canonicalId);
   }
@@ -615,14 +689,23 @@ export function consolidateCatalogCards(
     pairedCatalogCards.push(resolvedGroup.canonicalCard);
     pairedGroupByCanonicalId[resolvedGroup.canonicalId] = resolvedGroup;
 
-    for (const p of resolvedGroup.printings) {
-      pairedGroupByMemberId[p.cardId] = resolvedGroup;
-      pairedCanonicalIdByMemberId[p.cardId] = resolvedGroup.canonicalId;
+    const allMemberIds =
+      collapsedMemberIdsByCanonicalId.get(resolvedGroup.canonicalId) || resolvedGroup.printingIds;
+    for (const memberId of allMemberIds) {
+      pairedGroupByMemberId[memberId] = resolvedGroup;
+      pairedCanonicalIdByMemberId[memberId] = resolvedGroup.canonicalId;
     }
     if (resolvedGroup.tenseiPair) {
+      const sideBMemberIds = sideBGroupMemberIdsById.get(resolvedGroup.canonicalId);
       for (const p of resolvedGroup.tenseiPair.sideBPrintings) {
         pairedGroupByMemberId[p.cardId] = resolvedGroup;
         pairedCanonicalIdByMemberId[p.cardId] = resolvedGroup.canonicalId;
+      }
+      if (sideBMemberIds) {
+        for (const memberId of sideBMemberIds) {
+          pairedGroupByMemberId[memberId] = resolvedGroup;
+          pairedCanonicalIdByMemberId[memberId] = resolvedGroup.canonicalId;
+        }
       }
     }
   }

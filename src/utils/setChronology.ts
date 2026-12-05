@@ -628,6 +628,28 @@ export function compareCardPrintingChronology(
     return a.isRevival ? 1 : -1;
   }
 
+  // Prefer non-synthetic real cardNumber ahead of archive/synthetic IDs
+  const isSynthNum = (raw?: string): boolean => {
+    const u = (raw || '').trim().toUpperCase();
+    return (
+      !u ||
+      u === 'WIKI' ||
+      u === 'UNKNOWN' ||
+      u === 'NONE' ||
+      u === 'N/A' ||
+      u.startsWith('SYNTH-') ||
+      /-CAT-[A-Z0-9]+$/i.test(u) ||
+      /-ARCHIVE-/i.test(u) ||
+      /^(?:TOKENS|REVIVAL)-/i.test(u) ||
+      /-WIKI$/i.test(u)
+    );
+  };
+  const synthA = isSynthNum(a.cardNumber) ? 1 : 0;
+  const synthB = isSynthNum(b.cardNumber) ? 1 : 0;
+  if (synthA !== synthB) {
+    return synthA - synthB;
+  }
+
   // Prefer card whose own cardNumber prefix matches its setCode (native original printing over reprint carrying old cardNumber)
   const prefixA = ((a.cardNumber || '').match(/^([A-Z0-9]+)-/i)?.[1] || '').toUpperCase();
   const prefixB = ((b.cardNumber || '').match(/^([A-Z0-9]+)-/i)?.[1] || '').toUpperCase();

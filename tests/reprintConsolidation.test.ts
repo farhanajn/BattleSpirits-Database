@@ -283,15 +283,24 @@ test('real catalog preserves Siegwurm, Flame Tempest, Fruit of Life separately w
   assert.equal(siegSets.has('SD01'), true);
   assert.equal(siegSets.has('RP26-STD'), true);
 
-  // Flame Tempest & Deadly Balance collision on BS01-125 stays preserved without dropping either card
+  // Repaired bundled card numbers eliminate artificial BS01-125 / BS45-086 / BS01-139 collisions cleanly
   const deadlyBalances = result.consolidatedCards.filter((c) => c.name === 'Deadly Balance');
-  assert.equal(deadlyBalances.length, 2);
+  assert.equal(deadlyBalances.length, 1);
+  assert.equal(deadlyBalances[0].cardNumber, 'BS01-125');
   const flameTempests = result.consolidatedCards.filter((c) => c.name === 'Flame Tempest');
-  assert.ok(flameTempests.length >= 1);
+  assert.equal(flameTempests.length, 1);
+  assert.equal(flameTempests[0].cardNumber, 'BS01-122');
+  const makaiHolyGrails = result.consolidatedCards.filter((c) => /Makai Holy Grail/i.test(c.name));
+  assert.equal(makaiHolyGrails.length, 1);
+  assert.equal(makaiHolyGrails[0].cardNumber, 'BS45-086');
+  const featherBarriers = result.consolidatedCards.filter((c) => c.name === 'Feather Barrier');
+  assert.equal(featherBarriers.length, 1);
+  assert.equal(featherBarriers[0].cardNumber, 'BS01-139');
+  const absoluteIceShields = result.consolidatedCards.filter((c) => c.name === 'Absolute Ice Shield');
+  assert.equal(absoluteIceShields.length, 1);
+  assert.equal(absoluteIceShields[0].cardNumber, 'SD06-016');
 
-  // Uncertain groups surfaced cleanly without false merges
-  assert.ok(result.uncertainGroups.length >= 6);
-  assert.ok(result.uncertainGroups.some((g) => g.name === 'Deadly Balance'));
+  // Uncertain groups still surface genuine wording differences cleanly without false merges
   assert.ok(result.uncertainGroups.some((g) => g.name.includes('Burst Wall')));
 });
 
@@ -510,4 +519,264 @@ test('consolidateCatalogCards and mergeCardsIntoMap enforce strict card.id uniqu
   const ids = Object.values(merged.next).map((c) => c.id);
   assert.equal(new Set(ids).size, ids.length, 'mergeCardsIntoMap must never retain duplicate .id entries');
   assert.equal(ids.filter((id) => id === 'promo-reg-p-011').length, 1);
+});
+
+test('Wind Waltz bare-number PB34 reprint consolidates with BS55-TCP06(A) Side A/B pair while keeping Revival separate', () => {
+  const windEffects = [
+    {
+      timing: 'Flash',
+      text: 'Exhaust 2 opposing Spirits. When this card is revealed by Tensei, activate its effects.',
+    },
+  ];
+  const bs55SideA = makeCard({
+    id: 'bs55-tcp06-a',
+    cardNumber: 'BS55-TCP06(A)',
+    setCode: 'BS55',
+    setName: 'BS55',
+    name: 'Wind Waltz',
+    jpName: '風蟲円舞',
+    color: 'Green',
+    type: 'Magic',
+    rarity: 'P',
+    cost: 4,
+    reduction: { Green: 2 },
+    symbols: {},
+    families: ['Primal', 'Supreme Hero'],
+    levels: [],
+    effects: windEffects,
+  });
+  const pb34Bare = makeCard({
+    id: 'pb34-bs55-tcp06',
+    cardNumber: 'BS55-TCP06',
+    setCode: 'PB34',
+    setName: 'PB34',
+    name: 'Wind Waltz',
+    jpName: '風蟲円舞',
+    color: 'Green',
+    type: 'Magic',
+    rarity: 'P',
+    cost: 4,
+    reduction: { Green: 2 },
+    symbols: {},
+    families: ['Primal', 'Supreme Hero'],
+    levels: [],
+    effects: windEffects,
+  });
+  const bs55SideB = makeCard({
+    id: 'bs55-tcp06-b',
+    cardNumber: 'BS55-TCP06(B)',
+    setCode: 'BS55',
+    setName: 'BS55',
+    name: 'Dorcus-Ushiwaka-Origin',
+    jpName: 'ドルクス・ウシワカ・オリジン',
+    color: 'Green',
+    type: 'Spirit',
+    rarity: 'P',
+    cost: 6,
+    reduction: { Green: 2 },
+    symbols: { Green: 1 },
+    families: ['Pastwalker', 'Shellman'],
+    levels: [
+      { level: 1, cores: 1, bp: 5000 },
+      { level: 2, cores: 3, bp: 8000 },
+    ],
+    effects: [{ timing: 'When Reborn', text: 'Refresh this Spirit.' }],
+  });
+  const revivalSideA = makeCard({
+    id: 'bsc47-rvtx03-a',
+    cardNumber: 'BSC47-RVTX03(A)',
+    setCode: 'BSC47',
+    setName: 'BSC47',
+    name: 'Wind Waltz (Revival)',
+    jpName: '風蟲円舞',
+    isRevival: true,
+    color: 'Green',
+    type: 'Magic',
+    rarity: 'P',
+    cost: 4,
+    reduction: { Green: 2 },
+    symbols: {},
+    families: ['Primal', 'Supreme Hero'],
+    levels: [],
+    effects: windEffects,
+  });
+
+  const result = consolidateCatalogCards([pb34Bare, bs55SideA, bs55SideB, revivalSideA], PRODUCT_SETS);
+  assert.equal(result.pairedCatalogCards.length, 2, 'Should emit ONE paired Wind Waltz entry plus separate Revival entry');
+
+  const pairedEntry = result.pairedCatalogGroups.find((g) => g.canonicalId === 'bs55-tcp06-a');
+  assert.ok(pairedEntry, 'Canonical Wind Waltz must be oldest BS55 Side A printing');
+  assert.deepEqual(
+    pairedEntry.printings.map((p) => p.setCode),
+    ['BS55', 'PB34']
+  );
+  assert.ok(pairedEntry.tenseiPair, 'Paired Wind Waltz must preserve Side A/B tenseiPair');
+  assert.equal(pairedEntry.tenseiPair.sideBCanonical.id, 'bs55-tcp06-b');
+  assert.equal(result.pairedCanonicalIdByMemberId['pb34-bs55-tcp06'], 'bs55-tcp06-a');
+
+  // Search by PB34 selects PB34 printing cleanly under the consolidated Wind Waltz group
+  const byPb34 = filterConsolidatedCatalogCards(
+    result,
+    makeFilters({ search: 'PB34', sortBy: 'relevance' })
+  );
+  assert.equal(byPb34.cards.length, 1);
+  assert.equal(byPb34.matchedPrintingIdByCanonicalId['bs55-tcp06-a'], 'pb34-bs55-tcp06');
+
+  // CardThumbnail renders BS55 + PB34 badges AND retains Side A/B flip control
+  const thumbHtml = renderToStaticMarkup(
+    React.createElement(CardThumbnail, {
+      card: pairedEntry.canonicalCard,
+      printings: pairedEntry.printings,
+      tenseiPair: pairedEntry.tenseiPair,
+      deckQty: 0,
+      onSelect: () => {},
+      onAddToDeck: () => {},
+    })
+  );
+  assert.match(thumbHtml, /data-testid="printing-badge-BS55"/);
+  assert.match(thumbHtml, /data-testid="printing-badge-PB34"/);
+  assert.match(thumbHtml, /Dorcus-Ushiwaka-Origin/);
+});
+
+test('Grandwalker Artemis consolidates BS44-X09, Connected Battlers, and synthetic archive duplicates without exposing PROMO-CAT-ARCHIVE-CAT-*', () => {
+  const artemisEffects = [
+    {
+      timing: 'Grandwalker Nexus',
+      text: 'This Nexus can only be affected by opposing effects targeting Grandwalker Nexuses.',
+    },
+  ];
+  const bs44Canonical = makeCard({
+    id: 'bs44-x09',
+    cardNumber: 'BS44-X09',
+    setCode: 'BS44',
+    setName: 'BS44',
+    name: 'Grandwalker Artemis',
+    jpName: '創界神アルテミス',
+    color: 'White',
+    type: 'Nexus',
+    rarity: 'X',
+    cost: 2,
+    reduction: {},
+    symbols: { White: 1 },
+    families: ['Grandwalker', 'Olym'],
+    levels: [{ level: 1, cores: 0, bp: 0 }],
+    effects: artemisEffects,
+  });
+  const promoArchiveDup = makeCard({
+    id: 'promo-cat-archive-artemis',
+    cardNumber: 'PROMO-CAT-ARCHIVE-CAT-24A8E3CE',
+    setCode: 'BS44',
+    setName: 'BS44',
+    name: 'Grandwalker Artemis',
+    jpName: '創界神アルテミス',
+    color: 'White',
+    type: 'Nexus',
+    rarity: 'X',
+    cost: 2,
+    reduction: {},
+    symbols: { White: 1 },
+    families: ['Grandwalker', 'Olym'],
+    levels: [{ level: 1, cores: 0, bp: 0 }],
+    effects: artemisEffects,
+  });
+  const connectedBattlers = makeCard({
+    id: 'bs44-x09-cb',
+    cardNumber: 'BS44-X09',
+    setCode: 'BATTLE-SPIRITS-CONNECTED-BATTLERS',
+    setName: 'Connected Battlers',
+    name: 'Grandwalker Artemis',
+    jpName: '創界神アルテミス',
+    color: 'White',
+    type: 'Nexus',
+    rarity: 'X',
+    cost: 2,
+    reduction: {},
+    symbols: { White: 1 },
+    families: ['Grandwalker', 'Olym'],
+    levels: [{ level: 1, cores: 0, bp: 0 }],
+    effects: artemisEffects,
+  });
+
+  const result = consolidateCatalogCards(
+    [promoArchiveDup, connectedBattlers, bs44Canonical],
+    PRODUCT_SETS
+  );
+  assert.equal(result.consolidatedCards.length, 1);
+  assert.equal(result.consolidatedCards[0].id, 'bs44-x09');
+  const group = result.groupByCanonicalId['bs44-x09'];
+  assert.ok(group);
+  assert.equal(
+    group.printings.some((p) => p.cardNumber.includes('PROMO-CAT-ARCHIVE-CAT-')),
+    false,
+    'Same-set synthetic archive duplicate must be collapsed from visible printings'
+  );
+  assert.equal(result.canonicalIdByMemberId['promo-cat-archive-artemis'], 'bs44-x09');
+  assert.equal(result.uncertainGroups.length, 0);
+});
+
+test('non-merge invariants keep distinct remakes and differing-effect homonyms (Strike Gundam, 26RBS03-X02 vs BS01-X01, Haro) separate', () => {
+  const strikeA = makeCard({
+    id: 'cb13-024',
+    cardNumber: 'CB13-024',
+    setCode: 'CB13',
+    name: 'Strike Gundam',
+    jpName: 'ストライクガンダム',
+    color: 'White',
+    cost: 4,
+    effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+  });
+  const strikeB = makeCard({
+    id: 'sd53-004',
+    cardNumber: 'SD53-004',
+    setCode: 'SD53',
+    name: 'Strike Gundam',
+    jpName: 'ストライクガンダム',
+    color: 'White',
+    cost: 4,
+    effects: [{ timing: 'While Attacks', text: 'Gain +3000 BP.' }],
+  });
+  const haroGreen = makeCard({
+    id: 'cb13-051',
+    cardNumber: 'CB13-051',
+    setCode: 'CB13',
+    name: 'Haro',
+    color: 'Green',
+    cost: 2,
+    effects: [{ timing: 'When Summoned', text: 'Gain 1 core from the Void.' }],
+  });
+  const haroBlue = makeCard({
+    id: 'sd53-010',
+    cardNumber: 'SD53-010',
+    setCode: 'SD53',
+    name: 'Haro',
+    color: 'Blue',
+    cost: 2,
+    effects: [{ timing: 'Lv1', text: 'Cannot attack unless you control a Gundam.' }],
+  });
+  const siegwurmLegacy = makeCard({
+    id: 'bs01-x01',
+    cardNumber: 'BS01-X01',
+    setCode: 'BS01',
+    name: 'The DragonEmperor Siegfried',
+    color: 'Red',
+    cost: 6,
+    effects: [{ timing: 'When Attacks', text: 'Destroy an opposing Spirit with 4000 BP or less.' }],
+  });
+  const siegwurmStandard = makeCard({
+    id: '26rbs03-x02',
+    cardNumber: '26RBS03-X02',
+    setCode: '26RBS03',
+    name: 'The DragonEmperor Siegfried',
+    color: 'Red',
+    cost: 6,
+    families: ['Astral Dragon', 'Standard'],
+    levels: [{ level: 1, cores: 1, bp: 7000 }],
+    effects: [{ timing: 'When Summoned', text: 'Standard remake effect.' }],
+  });
+
+  const res = consolidateCatalogCards(
+    [strikeA, strikeB, haroGreen, haroBlue, siegwurmLegacy, siegwurmStandard],
+    PRODUCT_SETS
+  );
+  assert.equal(res.consolidatedCards.length, 6, 'Distinct cards must never be consolidated');
 });

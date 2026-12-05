@@ -28,7 +28,13 @@ export function isSyntheticCardNumber(cardNumber?: string): boolean {
   if (norm === 'WIKI' || norm === 'UNKNOWN' || norm === 'NONE' || norm === 'N/A') {
     return true;
   }
-  return norm.startsWith('SYNTH-');
+  return (
+    norm.startsWith('SYNTH-') ||
+    /-CAT-[A-Z0-9]+$/i.test(norm) ||
+    /-ARCHIVE-/i.test(norm) ||
+    /^(?:TOKENS|REVIVAL)-/i.test(norm) ||
+    /-WIKI$/i.test(norm)
+  );
 }
 
 export function getCardVersionVariantKey(card: CardIdentityInput): string {

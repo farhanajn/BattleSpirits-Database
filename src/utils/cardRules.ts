@@ -233,7 +233,15 @@ function normalizeTenseiCardNumberRaw(raw: string): string {
 function isRealBaseCardNumber(baseNum: string): boolean {
   if (!baseNum) return false;
   if (/^(?:WIKI|UNKNOWN|NONE|N\/A)$/i.test(baseNum)) return false;
-  if (baseNum.startsWith('SYNTH-')) return false;
+  if (
+    baseNum.startsWith('SYNTH-') ||
+    /-CAT-[A-Z0-9]+$/i.test(baseNum) ||
+    /-ARCHIVE-/i.test(baseNum) ||
+    /^(?:TOKENS|REVIVAL)-/i.test(baseNum) ||
+    /-WIKI$/i.test(baseNum)
+  ) {
+    return false;
+  }
   return /^[A-Z0-9]+-[A-Z0-9]+$/.test(baseNum) || /\d/.test(baseNum);
 }
 

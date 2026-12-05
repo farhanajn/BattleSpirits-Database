@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AppLogo } from './AppLogo';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -45,6 +46,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           role="alert"
           className="p-6 rounded-2xl bg-white border border-red-200 max-w-xl mx-auto my-8 space-y-3 shadow-xs"
         >
+          <AppLogo size="xs" />
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div className="space-y-1 min-w-0">

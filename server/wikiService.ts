@@ -28,6 +28,7 @@ import {
   type ArtworkDiagnosticRecord,
   buildAlternateTitleCandidates,
   type CardLookupCriteria,
+  doesFileCardNumberConflict,
   expandWikiFileCandidates,
   generateRomanArabicVariants,
   isCardArtworkFile,
@@ -5205,7 +5206,23 @@ export async function resolveCardArtworkWithTrace(
       }
 
       // Fast-Path Direct File Check when an explicit artwork filename is provided
-      if (runExact && criteria.fileName && isCardArtworkFile(criteria.fileName)) {
+      const hasFileCardNumberConflict =
+        Boolean(criteria.fileName && criteria.cardNumber) &&
+        doesFileCardNumberConflict(criteria.fileName, criteria.cardNumber);
+      const hasAlternativeCardIdentity = Boolean(
+        criteria.wikiTitle || criteria.name || criteria.jpName
+      );
+      if (hasFileCardNumberConflict) {
+        diagnosticNotes.push(
+          `Skipped stage1:direct-file due to cardNumber mismatch (${criteria.fileName} vs ${criteria.cardNumber})`
+        );
+      }
+      if (
+        runExact &&
+        criteria.fileName &&
+        isCardArtworkFile(criteria.fileName) &&
+        !(hasFileCardNumberConflict && hasAlternativeCardIdentity)
+      ) {
         stagesAttempted.push('stage1:direct-file');
         const fileCands = expandWikiFileCandidates(criteria.fileName, undefined, {
           isSideB,

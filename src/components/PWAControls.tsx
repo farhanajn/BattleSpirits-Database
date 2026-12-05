@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Smartphone, WifiOff, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { AppLogo } from './AppLogo';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -54,6 +55,7 @@ export const PWAInstallButton: React.FC = () => {
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
+                  <AppLogo size="xs" className="mb-2" />
                   <h3
                     id="ios-install-title"
                     className="font-display text-base font-bold text-slate-900"

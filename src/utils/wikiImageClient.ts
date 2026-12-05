@@ -53,8 +53,8 @@ interface CachedSequentialEntry {
   expiresAt: number;
 }
 
-const STORAGE_KEY = 'spiritsdex_wiki_img_cache_v1';
-const RESOLVED_URL_STORAGE_KEY = 'spiritsdex_wiki_resolved_url_v1';
+const STORAGE_KEY = 'spiritsdex_wiki_img_cache_v2';
+const RESOLVED_URL_STORAGE_KEY = 'spiritsdex_wiki_resolved_url_v2';
 const LOADED_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const ERROR_TTL_MS = 1000 * 60 * 5; // 5 minutes
 const SESSION_FAIL_TTL_MS = 1000 * 60 * 15; // 15 minutes within active session
@@ -271,15 +271,34 @@ export function markWikiImageError(url: string) {
   schedulePersistStatusCache();
 }
 
+function extractRawFileParam(rawArtwork?: string | null): string {
+  const raw = (rawArtwork || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/api/wiki/image')) {
+    try {
+      return (new URL(raw, 'http://localhost').searchParams.get('file') || '').trim().toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 export function getCardLookupKey(
-  card: Pick<BattleSpiritsCard, 'id' | 'cardNumber' | 'name' | 'jpName' | 'isRevival'>
+  card: Pick<BattleSpiritsCard, 'id' | 'cardNumber' | 'name' | 'jpName' | 'isRevival'> &
+    Partial<Pick<BattleSpiritsCard, 'wikiTitle' | 'setCode' | 'artworkImage'>>
 ): string {
   const id = (card.id || '').trim().toLowerCase();
   const num = (card.cardNumber || '').trim().toUpperCase().replace(/\s+/g, '');
+  const set = (card.setCode || '').trim().toUpperCase();
   const rev = card.isRevival ? 'rv' : 'orig';
-  if (id) return `${id}|${num}|${rev}`;
-  const name = (card.name || card.jpName || '').trim().toLowerCase();
-  return `num:${num}|name:${name}|${rev}`;
+  const titlePart = (card.wikiTitle || card.name || card.jpName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const filePart = extractRawFileParam(card.artworkImage);
+  if (id) return `${id}|${num}|${set}|${rev}|${titlePart}|${filePart}`;
+  return `num:${num}|set:${set}|name:${titlePart}|${rev}|${filePart}`;
 }
 
 export function isCardSessionLookupFailed(
@@ -410,6 +429,67 @@ export function isNonCardArtworkUrlOrFile(urlOrFile?: string | null): boolean {
   return DISALLOWED_CARD_ICON_RE.test(clean);
 }
 
+const CLIENT_EMBEDDED_CARD_NUMBER_RE =
+  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSC|CBX|BS|SD|CB|PB|PC|LM|EX|CP|PX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
+
+function normalizeClientCardCodeStem(raw: string): string {
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    // keep raw
+  }
+  const cleaned = decoded
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/\.(?:PNG|JPE?G|WEBP|GIF)$/i, '')
+    .replace(/[\u2010-\u2015\u2212_]/g, '-')
+    .replace(/\s+/g, '');
+  const withoutParen = cleaned.replace(/\([^)]*\)$/g, '');
+  const withoutSide = withoutParen
+    .replace(/[-_]([AB])$/i, '')
+    .replace(/^([A-Z0-9]+-[A-Z]*\d+)[AB]$/i, '$1');
+  return withoutSide.replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2');
+}
+
+export function doesFileCardNumberConflict(
+  fileName?: string | null,
+  cardNumber?: string | null
+): boolean {
+  const cleanCardNum = (cardNumber || '').trim().toUpperCase();
+  let cleanFile = (fileName || '').trim();
+  try {
+    cleanFile = decodeURIComponent(cleanFile);
+  } catch {
+    // keep raw
+  }
+  cleanFile = cleanFile
+    .replace(/^(?:File|Image):/i, '')
+    .replace(/\.(?:png|jpe?g|webp|gif)$/i, '')
+    .trim();
+  if (!cleanCardNum || !cleanFile || cleanCardNum === 'WIKI') return false;
+
+  const isSideBCard = /\(B\)$/i.test(cleanCardNum);
+  const expectedStem = normalizeClientCardCodeStem(cleanCardNum);
+  if (!expectedStem) return false;
+
+  const matches = cleanFile.match(CLIENT_EMBEDDED_CARD_NUMBER_RE) || [];
+  if (matches.length === 0) return false;
+
+  const stems = matches.map((m) => normalizeClientCardCodeStem(m)).filter(Boolean);
+  if (stems.length === 0) return false;
+
+  if (!stems.some((s) => s === expectedStem)) {
+    return true;
+  }
+
+  if (isSideBCard && !/(?:_b\b|-b\b|\(b\)|[0-9]b\b|side[\s_-]*b|back)/i.test(cleanFile)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function validateClientCandidateMatch(
   card: Partial<BattleSpiritsCard>,
   candidate: WikiImageApiMetadataResponse,
@@ -431,6 +511,18 @@ export function validateClientCandidateMatch(
     return { valid: true };
   }
 
+  // Reject files that clearly embed a conflicting card number (e.g. 26RCB02-020.png for 26RCB02-023)
+  if (
+    candidate.resolvedFile &&
+    card.cardNumber &&
+    doesFileCardNumberConflict(candidate.resolvedFile, card.cardNumber)
+  ) {
+    return {
+      valid: false,
+      reason: `Rejected mismatched card-number file (${candidate.resolvedFile} vs ${card.cardNumber})`,
+    };
+  }
+
   // Enforce Side B consistency when cardNumber ends with (B)
   const cardNumUpper = (card.cardNumber || '').trim().toUpperCase();
   if (/\(B\)$/.test(cardNumUpper) && candidate.resolvedFile) {
@@ -438,20 +530,20 @@ export function validateClientCandidateMatch(
     const basePrefix = cardNumUpper.replace(/\(B\)$/, '').toLowerCase();
     const looksLikeSideAFile =
       fileLower.includes(basePrefix) &&
-      !/(?:_b\b|-b\b|\(b\)|side[\s_-]*b|back)/i.test(fileLower);
+      !/(?:_b\b|-b\b|\(b\)|[0-9]b\b|side[\s_-]*b|back)/i.test(fileLower);
     if (looksLikeSideAFile) {
       return { valid: false, reason: `Rejected Side-A file (${candidate.resolvedFile}) for Side-B card` };
     }
   }
 
-  // If stage searched by cardNumber or jpName or if card has no Latin name, verify resolvedTitle isn't wildly unrelated when comparable
+  // Verify resolvedTitle isn't wildly unrelated across name or card-number stages when comparable Latin titles exist
   const queryTitle = (card.wikiTitle || card.name || '').trim();
   const resolvedTitle = (candidate.resolvedTitle || '').trim();
   const hasComparableLatinQuery = /[A-Za-z]{3,}/.test(queryTitle);
   const hasComparableLatinResult = /[A-Za-z]{3,}/.test(resolvedTitle);
 
   if (
-    stage === 'exact-name' &&
+    (stage === 'exact-name' || stage === 'normalized-name' || stage === 'set-plus-number') &&
     hasComparableLatinQuery &&
     hasComparableLatinResult &&
     normEqualsFuzzy(queryTitle, resolvedTitle) === false
@@ -459,17 +551,22 @@ export function validateClientCandidateMatch(
     const qTokens = tokenizeNormalizedTitle(queryTitle);
     const rTokens = new Set(tokenizeNormalizedTitle(resolvedTitle));
     const overlap = qTokens.filter((t) => rTokens.has(t)).length;
-    const fileHasCardNum = Boolean(
-      cardNumUpper &&
+    const cQuery = normalizeCardNameForMatch(queryTitle).replace(/[^a-z0-9]/g, '');
+    const cRes = normalizeCardNameForMatch(resolvedTitle).replace(/[^a-z0-9]/g, '');
+    const compactSubMatch =
+      Math.min(cQuery.length, cRes.length) >= 6 &&
+      (cQuery.includes(cRes) || cRes.includes(cQuery));
+    const expectedStem = normalizeClientCardCodeStem(cardNumUpper);
+    const fileMatchesCardNum = Boolean(
+      expectedStem &&
         candidate.resolvedFile &&
-        candidate.resolvedFile.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(
-          cardNumUpper.replace(/\(B\)$/, '').replace(/[^A-Z0-9]/g, '')
-        )
+        !doesFileCardNumberConflict(candidate.resolvedFile, cardNumUpper) &&
+        normalizeClientCardCodeStem(candidate.resolvedFile) === expectedStem
     );
-    if (qTokens.length > 0 && overlap < 1 && !fileHasCardNum) {
+    if (qTokens.length > 0 && overlap < 1 && !compactSubMatch && !fileMatchesCardNum) {
       return {
         valid: false,
-        reason: `Title mismatch in exact stage (${resolvedTitle} vs ${queryTitle})`,
+        reason: `Title mismatch in ${stage} stage (${resolvedTitle} vs ${queryTitle})`,
       };
     }
   }
@@ -542,6 +639,10 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
   if (trimmed.startsWith('/api/wiki/image')) {
     try {
       const parsed = new URL(trimmed, 'http://localhost');
+      const existingFile = parsed.searchParams.get('file');
+      if (existingFile && meta.fallback && doesFileCardNumberConflict(existingFile, meta.fallback)) {
+        parsed.searchParams.delete('file');
+      }
       if (meta.fallback && !parsed.searchParams.get('fallback')) {
         parsed.searchParams.set('fallback', meta.fallback);
       }
@@ -576,14 +677,21 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
   if (trimmed.startsWith('/images/')) {
     const baseName = trimmed.slice('/images/'.length).trim();
     const usableFile =
-      baseName && !LEGACY_PLACEHOLDER_RE.test(baseName) && !DISALLOWED_CARD_ICON_RE.test(baseName)
+      baseName &&
+      !LEGACY_PLACEHOLDER_RE.test(baseName) &&
+      !DISALLOWED_CARD_ICON_RE.test(baseName) &&
+      !doesFileCardNumberConflict(baseName, meta.fallback)
         ? baseName
         : undefined;
     return buildWikiEndpointUrl({ ...meta, file: usableFile });
   }
 
   if (!trimmed.startsWith('/')) {
-    const usableFile = !DISALLOWED_CARD_ICON_RE.test(trimmed) ? trimmed : undefined;
+    const usableFile =
+      !DISALLOWED_CARD_ICON_RE.test(trimmed) &&
+      !doesFileCardNumberConflict(trimmed, meta.fallback)
+        ? trimmed
+        : undefined;
     return buildWikiEndpointUrl({ ...meta, file: usableFile });
   }
 
@@ -635,13 +743,20 @@ function extractFileFromCardArtwork(card: BattleSpiritsCard): string | undefined
     try {
       const parsed = new URL(raw, 'http://localhost');
       const f = parsed.searchParams.get('file')?.trim();
-      if (f && !isNonCardArtworkUrlOrFile(f)) return f;
+      if (f && !isNonCardArtworkUrlOrFile(f) && !doesFileCardNumberConflict(f, card.cardNumber)) {
+        return f;
+      }
     } catch {
       return undefined;
     }
     return undefined;
   }
-  if (!raw.startsWith('/') && !raw.startsWith('http') && !isNonCardArtworkUrlOrFile(raw)) {
+  if (
+    !raw.startsWith('/') &&
+    !raw.startsWith('http') &&
+    !isNonCardArtworkUrlOrFile(raw) &&
+    !doesFileCardNumberConflict(raw, card.cardNumber)
+  ) {
     return raw;
   }
   return undefined;

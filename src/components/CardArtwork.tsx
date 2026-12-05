@@ -58,6 +58,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   const transientRetriedRef = useRef<boolean>(false);
   const sequentialAttemptedRef = useRef<boolean>(false);
 
+  const [syncedKey, setSyncedKey] = useState<string>(targetKey);
   const [inView, setInView] = useState<boolean>(
     () =>
       eager ||
@@ -70,6 +71,26 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
     () => getCachedWikiImageStatus(initialResolvedSrc || primarySrc) === 'loaded'
   );
   const [finalError, setFinalError] = useState<boolean>(false);
+
+  if (syncedKey !== targetKey) {
+    setSyncedKey(targetKey);
+    const hasManual = Boolean(getManualWikiMapping(card));
+    const immediateFail =
+      !imageUrl &&
+      !hasManual &&
+      (isCardSessionLookupFailed(card) || card.artworkStatus === 'unavailable');
+    const nextLoaded = !immediateFail &&
+      (initialResolvedSrc
+        ? getCachedWikiImageStatus(initialResolvedSrc) === 'loaded'
+        : Boolean(primarySrc && getCachedWikiImageStatus(primarySrc) === 'loaded'));
+    setResolvedSrc(immediateFail ? null : initialResolvedSrc);
+    setUseFallback(false);
+    setFinalError(immediateFail);
+    setLoaded(nextLoaded);
+    if (nextLoaded && !inView) {
+      setInView(true);
+    }
+  }
 
   const meta = COLOR_META[card.color] || COLOR_META.Red;
 
@@ -349,6 +370,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
       {/* Wiki-streamed card artwork */}
       {shouldRenderImg && (
         <img
+          key={`${targetKey}|${activeSrc}`}
           src={activeSrc}
           alt={card.name}
           referrerPolicy="no-referrer"

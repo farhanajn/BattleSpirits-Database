@@ -340,3 +340,151 @@ test('7. Client resolveCardArtworkFast makes one combined metadata request, dedu
     resetWikiImageClientCachesForTests();
   }
 });
+
+test('8. File vs cardNumber conflict detector rejects mismatched filenames while preserving valid Side-B and case variants', async () => {
+  const serverLookup = await import('../server/wikiCardLookup.ts');
+  const clientLookup = await import('../src/utils/wikiImageClient.ts');
+
+  // Known bad mismatches must conflict on both server & client
+  const badPairs: Array<[string, string]> = [
+    ['26RCB02-020.png', '26RCB02-023'],
+    ['BSC24-027.jpg', 'BSC24-031'],
+    ['BS01-139.webp', 'SD06-016'],
+    ['BS73-007.png', 'BS73-007(B)'],
+  ];
+  for (const [fileName, cardNum] of badPairs) {
+    assert.equal(
+      serverLookup.doesFileCardNumberConflict(fileName, cardNum),
+      true,
+      `server must flag ${fileName} as conflicting with ${cardNum}`
+    );
+    assert.equal(
+      clientLookup.doesFileCardNumberConflict(fileName, cardNum),
+      true,
+      `client must flag ${fileName} as conflicting with ${cardNum}`
+    );
+  }
+
+  // Known valid filenames (including BS73 Side-B b-suffix and case variations) must pass
+  const validPairs: Array<[string, string]> = [
+    ['BS73-007b.png', 'BS73-007(B)'],
+    ['BS73-X01b.png', 'BS73-X01(B)'],
+    ['Bs45-cp01.jpg', 'BS45-CP01'],
+    ['SD56_RV009.webp', 'SD56-RV009'],
+    ['SD57-006.png', 'SD57-06'],
+    ['P-011.png', 'P-11'],
+    ['silentwall2.jpg', 'BSC22-141'],
+  ];
+  for (const [fileName, cardNum] of validPairs) {
+    assert.equal(
+      serverLookup.doesFileCardNumberConflict(fileName, cardNum),
+      false,
+      `server must allow valid ${fileName} for ${cardNum}`
+    );
+    assert.equal(
+      clientLookup.doesFileCardNumberConflict(fileName, cardNum),
+      false,
+      `client must allow valid ${fileName} for ${cardNum}`
+    );
+  }
+});
+
+test('9. Client buildWikiImageUrl strips conflicting file= params, rejects unrelated candidate titles, and server skips conflicting stage1:direct-file', async () => {
+  const clientLookup = await import('../src/utils/wikiImageClient.ts');
+  const { BATTLE_SPIRITS_CARDS } = await import('../src/data/cards.ts');
+
+  // Bundled bs01-139 (Absolute Ice Shield) must now point to SD06-016 / Burst Wall and NEVER Feather Barrier / BS01-139
+  const iceShield = BATTLE_SPIRITS_CARDS.find((c) => c.id === 'bs01-139');
+  assert.ok(iceShield);
+  assert.equal(iceShield.cardNumber, 'SD06-016');
+  const builtIceUrl = clientLookup.buildWikiImageUrl(iceShield);
+  assert.equal(builtIceUrl.includes('BS01-139'), false);
+  assert.equal(builtIceUrl.includes('Feather'), false);
+  assert.match(builtIceUrl, /SD06-016/);
+
+  // Poisoned 26RCB02-023 URL with file=26RCB02-020.png must strip file= before hitting /api/wiki/image
+  const shionCard = makeCard({
+    id: '26rcb02-023',
+    cardNumber: '26RCB02-023',
+    setCode: '26RCB02',
+    name: 'Kamiya Shion',
+    wikiTitle: 'Kamiya Shion',
+    artworkImage: '/api/wiki/image?file=26RCB02-020.png&fallback=26RCB02-023&title=Kamiya+Shion',
+  });
+  const sanitizedShionUrl = clientLookup.buildWikiImageUrl(shionCard);
+  assert.equal(sanitizedShionUrl.includes('file=26RCB02-020.png'), false);
+
+  // Client candidate validation rejects BS01-139 / Feather Barrier returned for Absolute Ice Shield
+  const invalidCheck = clientLookup.validateClientCandidateMatch(
+    iceShield,
+    {
+      ok: true,
+      wikiUrl: 'https://static.wikia.nocookie.net/battle-spirits/images/BS01-139.webp',
+      resolvedFile: 'BS01-139.webp',
+      resolvedTitle: 'Feather Barrier',
+      stage: 'stage1:direct-file',
+    },
+    'set-plus-number'
+  );
+  assert.equal(invalidCheck.valid, false);
+
+  // Server skips stage1:direct-file when fileName cardNumber conflicts with cardNumber & card name exists
+  clearWikiImageCachesForTests();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+  try {
+    const trace = await resolveCardArtworkWithTrace({
+      id: '26rcb02-023',
+      cardNumber: '26RCB02-023',
+      fileName: '26RCB02-020.png',
+      name: 'Kamiya Shion',
+      wikiTitle: 'Kamiya Shion',
+      stage: 'exact',
+    });
+    assert.equal(
+      trace.stagesAttempted.includes('stage1:direct-file'),
+      false,
+      'Conflicting direct-file must not short-circuit card lookup'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    clearWikiImageCachesForTests();
+  }
+});
+
+test('10. Bundled BATTLE_SPIRITS_CARDS have zero file-vs-cardNumber conflicts and CardArtwork renders isolated key props', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { CardArtwork } = await import('../src/components/CardArtwork.tsx');
+  const { BATTLE_SPIRITS_CARDS } = await import('../src/data/cards.ts');
+  const clientLookup = await import('../src/utils/wikiImageClient.ts');
+
+  for (const card of BATTLE_SPIRITS_CARDS) {
+    const builtUrl = clientLookup.buildWikiImageUrl(card);
+    const parsed = new URL(builtUrl, 'http://localhost');
+    const fileParam = parsed.searchParams.get('file');
+    if (fileParam) {
+      assert.equal(
+        clientLookup.doesFileCardNumberConflict(fileParam, card.cardNumber),
+        false,
+        `Bundled card ${card.id} (${card.cardNumber}) has conflicting file param ${fileParam}`
+      );
+    }
+  }
+
+  const cardA = makeCard({
+    id: 'card-a',
+    cardNumber: 'SD06-016',
+    name: 'Absolute Ice Shield',
+    artworkImage: '/api/wiki/image?fallback=SD06-016&title=Burst+Wall',
+  });
+  const html = renderToStaticMarkup(
+    React.createElement(CardArtwork, { card: cardA, eager: true })
+  );
+  assert.match(html, /aria-label="Absolute Ice Shield artwork"/);
+  assert.match(html, /src="\/api\/wiki\/image\?fallback=SD06-016/);
+});

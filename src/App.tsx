@@ -39,6 +39,7 @@ import { CatalogMenuView } from './components/CatalogMenuView';
 import { SearchCardGrid } from './components/SearchCardGrid';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
+import { AppLogo } from './components/AppLogo';
 
 const loadFilterSheetModule = () => import('./components/FilterSheet');
 const loadCardDetailSheetModule = () => import('./components/CardDetailSheet');
@@ -294,8 +295,9 @@ function buildUrlSearch(tab: AppTab, filters: FilterState): string {
 
 const STORAGE_DECKS_KEY = 'spiritsdex_decks_v1';
 const STORAGE_ACTIVE_DECK_KEY = 'spiritsdex_active_deck_v1';
-const STORAGE_WIKI_CARDS_KEY = 'spiritsdex_wiki_cards_v4';
+const STORAGE_WIKI_CARDS_KEY = 'spiritsdex_wiki_cards_v5';
 const BUNDLED_CARD_ID_SET = new Set(BATTLE_SPIRITS_CARDS.map((c) => c.id));
+const BUNDLED_CARD_BY_ID = new Map(BATTLE_SPIRITS_CARDS.map((c) => [c.id, c]));
 
 function normalizeBanName(raw: string): string {
   return raw
@@ -1210,13 +1212,24 @@ export default function App() {
         });
       }
       if (snapshot.cards.length > 0) {
-        setCardsMap(
-          (prev) =>
-            mergeCardsIntoMap(prev, snapshot.cards, {
-              banList: snapshot.banList || null,
-              preferExisting: true,
-            }).next
-        );
+        const safeOfflineCards = snapshot.cards.filter((card) => {
+          const bundled = BUNDLED_CARD_BY_ID.get(card.id);
+          if (!bundled) return true;
+          return (
+            normalizeCardNumber(bundled.cardNumber || '') ===
+              normalizeCardNumber(card.cardNumber || '') &&
+            normalizeCardName(bundled.name || '') === normalizeCardName(card.name || '')
+          );
+        });
+        if (safeOfflineCards.length > 0) {
+          setCardsMap(
+            (prev) =>
+              mergeCardsIntoMap(prev, safeOfflineCards, {
+                banList: snapshot.banList || null,
+                preferExisting: true,
+              }).next
+          );
+        }
       }
     });
     return () => {
@@ -2218,9 +2231,10 @@ export default function App() {
           <button
             type="button"
             onClick={handleReturnCatalog}
-            className="font-display text-lg lg:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="Battle Spirits Database Home"
+            className="inline-flex items-center shrink-0 rounded-xl py-0.5 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40"
           >
-            BattleSpirits
+            <AppLogo size="md" alt="Battle Spirits" />
           </button>
 
           <nav className="hidden lg:flex items-center gap-6" aria-label="Primary Navigation">
@@ -2582,9 +2596,12 @@ export default function App() {
 
               {/* Local Database Loading / Responsive Card Grid */}
               {loadingCardsJson && allCardsList.length <= BATTLE_SPIRITS_CARDS.length ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 flex items-center justify-center gap-3 text-sm text-slate-600">
-                  <Loader2 className="w-5 h-5 animate-spin text-red-600" />
-                  <span>Loading local offline English card database (/cards.json)...</span>
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col items-center justify-center gap-3 text-sm text-slate-600">
+                  <AppLogo size="sm" />
+                  <div className="flex items-center gap-2.5">
+                    <Loader2 className="w-5 h-5 animate-spin text-red-600" />
+                    <span>Loading local offline English card database (/cards.json)...</span>
+                  </div>
                 </div>
               ) : filteredCards.length === 0 ? (
                 <div className="space-y-4">
@@ -2707,9 +2724,12 @@ export default function App() {
             >
               <Suspense
                 fallback={
-                  <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                    <span>Loading Deck Builder...</span>
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs font-semibold text-slate-500">
+                    <AppLogo size="xs" />
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                      <span>Loading Deck Builder...</span>
+                    </div>
                   </div>
                 }
               >
@@ -2752,9 +2772,12 @@ export default function App() {
             >
               <Suspense
                 fallback={
-                  <div className="py-16 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                    <span>Loading Settings...</span>
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs font-semibold text-slate-500">
+                    <AppLogo size="xs" />
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                      <span>Loading Settings...</span>
+                    </div>
                   </div>
                 }
               >

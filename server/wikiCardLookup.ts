@@ -108,6 +108,59 @@ export function isCardArtworkFile(fileRaw: string): boolean {
   return !isNonCardWikiIcon(clean);
 }
 
+const FILE_EMBEDDED_CARD_NUMBER_RE =
+  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSC|CBX|BS|SD|CB|PB|PC|LM|EX|CP|PX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
+
+function normalizeCardCodeStemForConflict(raw: string): string {
+  const cleaned = safeDecodeFilename(raw)
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/\.(?:PNG|JPE?G|WEBP|GIF)$/i, '')
+    .replace(/[\u2010-\u2015\u2212_]/g, '-')
+    .replace(/\s+/g, '');
+  const withoutParen = cleaned.replace(/\([^)]*\)$/g, '');
+  const withoutSide = withoutParen
+    .replace(/[-_]([AB])$/i, '')
+    .replace(/^([A-Z0-9]+-[A-Z]*\d+)[AB]$/i, '$1');
+  return withoutSide.replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2');
+}
+
+export function doesFileCardNumberConflict(
+  fileName?: string | null,
+  cardNumber?: string | null
+): boolean {
+  const cleanCardNum = (cardNumber || '').trim().toUpperCase();
+  const cleanFile = safeDecodeFilename(fileName || '')
+    .replace(/^(?:File|Image):/i, '')
+    .replace(/\.(?:png|jpe?g|webp|gif)$/i, '')
+    .trim();
+  if (!cleanCardNum || !cleanFile || cleanCardNum === 'WIKI') return false;
+
+  const isSideBCard = /\(B\)$/i.test(cleanCardNum);
+  const expectedStem = normalizeCardCodeStemForConflict(cleanCardNum);
+  if (!expectedStem) return false;
+
+  const matches = cleanFile.match(FILE_EMBEDDED_CARD_NUMBER_RE) || [];
+  if (matches.length === 0) return false;
+
+  const stems = matches
+    .map((m) => normalizeCardCodeStemForConflict(m))
+    .filter(Boolean);
+  if (stems.length === 0) return false;
+
+  // Reject if every embedded card code in the filename points to a different card number
+  if (!stems.some((s) => s === expectedStem)) {
+    return true;
+  }
+
+  // Side-B cards must never silently bind a plain Side-A filename
+  if (isSideBCard && !/(?:_b\b|-b\b|\(b\)|[0-9]b\b|side[\s_-]*b|back)/i.test(cleanFile)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function expandWikiFileCandidates(
   fileName?: string,
   fallbackNumber?: string,

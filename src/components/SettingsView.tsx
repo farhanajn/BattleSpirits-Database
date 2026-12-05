@@ -20,6 +20,7 @@ import {
 } from '../utils/firestoreQuota';
 import { RulingsView } from './RulingsView';
 import { PWAInstallButton } from './PWAControls';
+import { AppLogo } from './AppLogo';
 import { useAdmin } from '../hooks/useAdmin';
 
 const AdminCatalogSection = lazy(() =>
@@ -141,6 +142,7 @@ const SettingsViewInner: React.FC<SettingsViewProps> = ({
       {/* Page Header */}
       <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
+          <AppLogo size="sm" className="mb-2" />
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 mb-1">
             <SettingsIcon className="w-3.5 h-3.5" />
             <span>Profile, Sync &amp; Official Rules</span>

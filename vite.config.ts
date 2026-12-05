@@ -11,7 +11,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'cards.json'],
+        includeAssets: [
+          'favicon.ico',
+          'apple-touch-icon.png',
+          'battle-spirits-icon-192.png',
+          'battle-spirits-icon-512.png',
+          'assets/battle-spirits-logo.png',
+          'cards.json',
+        ],
         manifest: {
           id: '/',
           name: 'SpiritsDex — Battle Spirits Card Database',
@@ -25,19 +32,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/battle-spirits-icon-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/battle-spirits-icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/battle-spirits-icon-maskable-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
