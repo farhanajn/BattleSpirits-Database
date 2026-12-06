@@ -1,4 +1,4 @@
-import { BattleSymbolKind, CardColor, CardRarity, CardType } from '../types/card';
+import type { BattleSymbolKind, CardColor, CardRarity, CardType } from '../types/card.ts';
 
 export interface ColorMeta {
   label: string;

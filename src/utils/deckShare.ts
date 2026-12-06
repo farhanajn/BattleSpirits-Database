@@ -1,4 +1,9 @@
-import { BattleSpiritsCard, Deck, GameFormat } from '../types/card';
+import type { BattleSpiritsCard, Deck, GameFormat } from '../types/card.ts';
+import { isRevivalCard } from './cardRules.ts';
+import {
+  resolveDeckSummaryForExport,
+  type DeckExportOptions,
+} from './deckDataExporter.ts';
 
 export interface SharedDeckEntryPayload {
   cardId: string;
@@ -40,28 +45,48 @@ function fromBase64Url(base64Url: string): Uint8Array {
 
 export function serializeSharedDeckPayload(
   deck: Deck,
-  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[]
+  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[] = [],
+  options?: DeckExportOptions
 ): SharedDeckPayload {
+  const summary = resolveDeckSummaryForExport(deck, resolvedEntries, options);
+
+  const entries: SharedDeckEntryPayload[] = [
+    ...summary.rows.map(({ canonicalCardId, card, quantity }) => ({
+      cardId: canonicalCardId,
+      cardNumber: card.cardNumber,
+      name: card.name,
+      quantity,
+      ...(isRevivalCard(card) ? { isRevival: true } : {}),
+    })),
+    ...summary.ambiguousEntries.map((entry) => ({
+      cardId: entry.rawCardId,
+      cardNumber: '',
+      name: 'Unknown Card',
+      quantity: entry.quantity,
+    })),
+    ...summary.unresolvedEntries.map((entry) => ({
+      cardId: entry.rawCardId,
+      cardNumber: '',
+      name: 'Unknown Card',
+      quantity: entry.quantity,
+    })),
+  ];
+
   return {
     v: 1,
     name: deck.name,
     format: deck.format,
     archetype: deck.archetype,
-    entries: resolvedEntries.map(({ card, quantity }) => ({
-      cardId: card.id,
-      cardNumber: card.cardNumber,
-      name: card.name,
-      quantity,
-      ...(card.isRevival ? { isRevival: true } : {}),
-    })),
+    entries,
   };
 }
 
 export function encodeSharedDeck(
   deck: Deck,
-  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[]
+  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[] = [],
+  options?: DeckExportOptions
 ): string {
-  const payload = serializeSharedDeckPayload(deck, resolvedEntries);
+  const payload = serializeSharedDeckPayload(deck, resolvedEntries, options);
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
   return toBase64Url(bytes);
@@ -125,9 +150,10 @@ export function decodeSharedDeck(rawParam: string): SharedDeckPayload | null {
 
 export function buildShareDeckUrl(
   deck: Deck,
-  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[]
+  resolvedEntries: { card: BattleSpiritsCard; quantity: number }[] = [],
+  options?: DeckExportOptions
 ): string {
-  const encoded = encodeSharedDeck(deck, resolvedEntries);
+  const encoded = encodeSharedDeck(deck, resolvedEntries, options);
   if (typeof window === 'undefined') {
     return `?tab=decks&share=${encoded}`;
   }

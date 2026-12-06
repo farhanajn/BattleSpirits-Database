@@ -1,5 +1,5 @@
-import { ALL_COLORS, ALL_TYPES } from '../data/theme';
-import {
+import { ALL_COLORS, ALL_TYPES } from '../data/theme.ts';
+import type {
   BattleSpiritsCard,
   CardColor,
   CardType,
@@ -9,24 +9,24 @@ import {
   FormatFilter,
   GameFormat,
   ProductSet,
-} from '../types/card';
+} from '../types/card.ts';
 import {
   matchesIndexedSetQuery,
   normalizeSetIdentifier,
   type IndexedSetDirectory,
-} from './setMetadataSync';
+} from './setMetadataSync.ts';
 import {
   evaluateCardSearchMatch,
   type CardSearchEvaluation,
-} from './cardSearch';
-import { buildCompositeCardIdentityKey } from './cardIdentity';
-import { computeCanonicalSetReleaseRank } from './setChronology';
-import type { TenseiSide } from './cardRules';
+} from './cardSearch.ts';
+import { buildCompositeCardIdentityKey } from './cardIdentity.ts';
+import { computeCanonicalSetReleaseRank } from './setChronology.ts';
+import type { TenseiSide } from './cardRules.ts';
 import type {
   CardPrintingOption,
   ConsolidatedCardGroup,
   ConsolidatedCatalogResult,
-} from './reprintConsolidation';
+} from './reprintConsolidation.ts';
 
 const CARD_NUMBER_COLLATOR = new Intl.Collator('en', {
   numeric: true,
@@ -1240,4 +1240,4 @@ export function filterConsolidatedCatalogCards(
   };
 }
 
-export { evaluateCardSearchMatch, scoreCardSearchMatch } from './cardSearch';
+export { evaluateCardSearchMatch, scoreCardSearchMatch } from './cardSearch.ts';

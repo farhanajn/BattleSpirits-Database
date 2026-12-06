@@ -1,19 +1,12 @@
 import { ALL_COLORS, ALL_SYMBOLS, ALL_TYPES, COLOR_META, SYMBOL_META } from '../data/theme';
-import { BattleSpiritsCard, BattleSymbolKind, CardType, Deck } from '../types/card';
+import { BattleSpiritsCard, BattleSymbolKind, Deck } from '../types/card';
+import { buildDeckImageExportModel, type DeckExportOptions } from './deckDataExporter';
 import { buildWikiImageUrl } from './wikiImageClient';
 
 export interface ResolvedDeckEntry {
   card: BattleSpiritsCard;
   quantity: number;
 }
-
-const TYPE_SORT_ORDER: Record<CardType, number> = {
-  Spirit: 0,
-  Ultimate: 1,
-  Brave: 2,
-  Nexus: 3,
-  Magic: 4,
-};
 
 function loadImageWithTimeout(src: string, timeoutMs = 1800): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -124,15 +117,14 @@ function drawElementSymbol(
 
 export async function exportDecklistImage(
   deck: Deck,
-  resolvedEntries: ResolvedDeckEntry[]
+  resolvedEntries: ResolvedDeckEntry[] = [],
+  options?: DeckExportOptions
 ): Promise<string> {
-  const sortedEntries = [...resolvedEntries].sort((a, b) => {
-    const typeDiff = TYPE_SORT_ORDER[a.card.type] - TYPE_SORT_ORDER[b.card.type];
-    if (typeDiff !== 0) return typeDiff;
-    const costDiff = a.card.cost - b.card.cost;
-    if (costDiff !== 0) return costDiff;
-    return a.card.cardNumber.localeCompare(b.card.cardNumber);
-  });
+  const model = buildDeckImageExportModel(deck, resolvedEntries, options);
+  const sortedEntries = model.rows;
+  if (sortedEntries.length === 0) {
+    throw new Error('No resolved cards available to render a visual decklist image');
+  }
 
   const loadedImages = new Map<string, HTMLImageElement | null>();
   const symbolImages = new Map<BattleSymbolKind, HTMLImageElement | null>();
@@ -155,7 +147,8 @@ export async function exportDecklistImage(
   const contentW = width - padX * 2;
   const headerH = 148;
   const analyticsH = 214;
-  const listHeaderH = 44;
+  const noticeExtraH = model.omittedNotice ? 26 : 0;
+  const listHeaderH = 44 + noticeExtraH;
 
   const cols = 2;
   const colGap = 20;
@@ -188,24 +181,12 @@ export async function exportDecklistImage(
   ctx.fillRect(0, 0, width, headerH);
 
   // Accent bar at top
-  const isStandard = deck.format === 'Standard';
+  const isStandard = model.deckFormat === 'Standard';
   ctx.fillStyle = isStandard ? '#0369A1' : '#B45309';
   ctx.fillRect(0, 0, width, 6);
 
-  const totalCards = sortedEntries.reduce((sum, item) => sum + item.quantity, 0);
-  const formatViolations = sortedEntries.filter(
-    ({ card }) => isStandard && !card.formats.includes('Standard')
-  ).length;
-  const copyViolations = sortedEntries.filter(({ card, quantity }) => {
-    const max =
-      card.restriction === 'Restricted <1>'
-        ? 1
-        : card.restriction === 'Restricted <2>'
-        ? 2
-        : 3;
-    return quantity > max;
-  }).length;
-  const hasViolations = formatViolations > 0 || copyViolations > 0;
+  const totalCards = model.resolvedTotalCards;
+  const hasViolations = model.hasViolations;
 
   // Brand line
   ctx.fillStyle = '#94A3B8';
@@ -232,11 +213,15 @@ export async function exportDecklistImage(
   ctx.font = '500 15px system-ui, -apple-system, sans-serif';
   const statusStr = hasViolations
     ? 'Format / Copy Check Needed'
-    : totalCards >= 40
-    ? `Legal (${isStandard ? 'STD' : 'ETN'})`
-    : `Need ${40 - totalCards} more for 40`;
+    : model.omittedTotalCards > 0
+    ? `${model.omittedTotalCards} Preserved Omitted`
+    : model.rawTotalCards >= 40
+    ? model.unknownFormatCount > 0
+      ? `Legality Unverified (${isStandard ? 'STD' : 'ETN'})`
+      : `Legal (${isStandard ? 'STD' : 'ETN'})`
+    : `Need ${40 - model.rawTotalCards} more for 40`;
   ctx.fillText(
-    `${deck.archetype || `${deck.format} Build`}  ·  ${sortedEntries.length} Unique  ·  ${statusStr}  ·  Updated ${deck.updatedAt}`,
+    `${deck.archetype || `${model.deckFormat} Build`}  ·  ${sortedEntries.length} Unique  ·  ${statusStr}  ·  Updated ${deck.updatedAt}`,
     padX,
     122
   );
@@ -245,10 +230,18 @@ export async function exportDecklistImage(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 32px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`${totalCards}`, width - padX, 96);
+  ctx.fillText(
+    model.omittedTotalCards > 0 ? `${totalCards}/${model.rawTotalCards}` : `${totalCards}`,
+    width - padX,
+    96
+  );
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 13px system-ui, -apple-system, sans-serif';
-  ctx.fillText('TOTAL CARDS', width - padX, 118);
+  ctx.fillText(
+    model.omittedTotalCards > 0 ? 'RESOLVED / TOTAL' : 'TOTAL CARDS',
+    width - padX,
+    118
+  );
   ctx.textAlign = 'left';
 
   // Visual Analytics Card (Cost Histogram + Attribute & Type Summary)
@@ -426,23 +419,37 @@ export async function exportDecklistImage(
   const listTitleY = analyticsY + analyticsH + 46;
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`Deck Card List (${sortedEntries.length} Unique · ${totalCards} Total)`, padX, listTitleY);
+  ctx.fillText(`Deck Card List (${sortedEntries.length} Unique · ${totalCards} Resolved)`, padX, listTitleY);
+
+  if (model.omittedNotice) {
+    ctx.fillStyle = '#B45309';
+    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(fitText(ctx, model.omittedNotice, contentW), padX, listTitleY + 24);
+  }
 
   // 2-Column Card Grid
-  const gridStartY = listTitleY + 20;
-  sortedEntries.forEach(({ card, quantity }, index) => {
+  const gridStartY = listTitleY + 20 + noticeExtraH;
+  sortedEntries.forEach((rowEntry, index) => {
+    const {
+      card,
+      quantity,
+      isIllegalInStandard: isIllegalInStd,
+      isUnknownFormat,
+      isCopyViolation,
+      isToken,
+    } = rowEntry;
     const col = index % cols;
     const row = Math.floor(index / cols);
     const x = padX + col * (colW + colGap);
     const y = gridStartY + row * (rowH + rowGap);
 
-    const meta = COLOR_META[card.color];
-    const isIllegalInStd = isStandard && !card.formats.includes('Standard');
+    const meta = COLOR_META[card.color] || COLOR_META.Red;
+    const highlightWarning = isIllegalInStd || isCopyViolation;
 
     drawRoundedRect(ctx, x, y, colW, rowH, 14);
-    ctx.fillStyle = isIllegalInStd ? '#FFFBEB' : '#FFFFFF';
+    ctx.fillStyle = highlightWarning ? '#FFFBEB' : '#FFFFFF';
     ctx.fill();
-    ctx.strokeStyle = isIllegalInStd ? '#F59E0B' : '#E2E8F0';
+    ctx.strokeStyle = highlightWarning ? '#F59E0B' : '#E2E8F0';
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
@@ -543,14 +550,17 @@ export async function exportDecklistImage(
 
     const colorStr = cardColors.length > 2 ? `${cardColors.length}-Color` : cardColors.join('/');
     const tags = [card.cardNumber, `${colorStr} ${card.subtypeLabel || card.type}`, card.rarity];
-    if (isIllegalInStd) {
+    if (isToken) {
+      tags.push('Token · Outside Deck');
+    } else if (isIllegalInStd) {
       tags.push('ETN Only');
-    } else if (card.restriction === 'Restricted <1>') {
-      tags.push('Restricted <1>');
-    } else if (card.restriction === 'Restricted <2>') {
-      tags.push('Restricted <2>');
+    } else if (isUnknownFormat) {
+      tags.push('Legality Unverified');
     }
-    ctx.fillStyle = isIllegalInStd ? '#B45309' : '#64748B';
+    if (!isToken && card.restriction && card.restriction !== 'Unlimited') {
+      tags.push(card.restriction);
+    }
+    ctx.fillStyle = highlightWarning ? '#B45309' : '#64748B';
     ctx.font = '500 13px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText(fitText(ctx, tags.join(' · '), Math.max(40, qtyX - metaTextX - 12)), metaTextX, y + 52);
   });

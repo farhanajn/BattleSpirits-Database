@@ -9,6 +9,7 @@ import {
 } from './cardIdentity.ts';
 import {
   getMaxCardCopies,
+  isPlaceholderSetCode,
   isRevivalCard,
   isTokenCard,
 } from './cardRules.ts';
@@ -17,6 +18,7 @@ import {
   normalizeCardName,
 } from './decklistImport.ts';
 import { normalizeReprintBaseName } from './reprintConsolidation.ts';
+import { normalizeSetIdentifier } from './setMetadataSync.ts';
 
 export interface ExpectedCardIdentity extends CardIdentityInput {
   cardNumber: string;
@@ -117,12 +119,40 @@ export interface DeckQtyUpdateResult {
   blockedReason?: 'token' | 'banned' | 'max_copies' | 'unresolved' | 'ambiguous' | 'invalid_card_id';
 }
 
+export type DeckCardFormatLegality = 'legal' | 'illegal' | 'unknown';
+
+export function getVerifiedCardFormats(
+  card?: Pick<BattleSpiritsCard, 'formats'> | null
+): GameFormat[] {
+  if (!card || !Array.isArray(card.formats)) return [];
+  return card.formats.filter(
+    (fmt): fmt is GameFormat => fmt === 'Standard' || fmt === 'Eternal'
+  );
+}
+
+export function getCardFormatLegality(
+  card: Pick<BattleSpiritsCard, 'formats'> | null | undefined,
+  format: GameFormat
+): DeckCardFormatLegality {
+  const verifiedFormats = getVerifiedCardFormats(card);
+  if (verifiedFormats.length === 0) {
+    return 'unknown';
+  }
+  if (format === 'Eternal') {
+    return verifiedFormats.includes('Eternal') || verifiedFormats.includes('Standard')
+      ? 'legal'
+      : 'unknown';
+  }
+  return verifiedFormats.includes('Standard') ? 'legal' : 'illegal';
+}
+
 export interface RemoveIllegalDeckCardsResult {
   entries: DeckEntry[];
   removedCount: number;
   clampedCount: number;
   preservedUnresolvedCount: number;
   preservedAmbiguousCount: number;
+  preservedUnknownFormatCount: number;
 }
 
 export interface StripTokenEntriesResult {
@@ -143,6 +173,24 @@ export interface ResolvedSharedDeckResult {
   matchedEntries: SharedDeckEntryResolution[];
   unresolvedEntries: SharedDeckEntryResolution[];
   ambiguousEntries: SharedDeckEntryResolution[];
+}
+
+declare const PERSISTABLE_SHARED_DECK_BRAND: unique symbol;
+
+export interface PersistableSharedDeckResult extends ResolvedSharedDeckResult {
+  readonly [PERSISTABLE_SHARED_DECK_BRAND]: true;
+}
+
+const verifiedPersistableSharedResultStore = new WeakSet<object>();
+
+export function isVerifiedPersistableSharedResult(
+  value: unknown
+): value is PersistableSharedDeckResult {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      verifiedPersistableSharedResultStore.has(value as object)
+  );
 }
 
 function normalizeExpectedNameCompatibility(
@@ -888,6 +936,7 @@ export function removeIllegalDeckCards(
   let clampedCount = 0;
   let preservedUnresolvedCount = 0;
   let preservedAmbiguousCount = 0;
+  let preservedUnknownFormatCount = 0;
 
   for (const entry of safeEntries) {
     if (!entry || typeof entry.cardId !== 'string') continue;
@@ -911,7 +960,9 @@ export function removeIllegalDeckCards(
       removedCount++;
       continue;
     }
-    if (format === 'Standard' && !(card.formats || ['Eternal']).includes('Standard')) {
+
+    const formatLegality = getCardFormatLegality(card, format);
+    if (format === 'Standard' && formatLegality === 'illegal') {
       removedCount++;
       continue;
     }
@@ -933,6 +984,9 @@ export function removeIllegalDeckCards(
     if (keptQty < qty) {
       clampedCount++;
     }
+    if (formatLegality === 'unknown') {
+      preservedUnknownFormatCount++;
+    }
     usedQtyByCanonicalId.set(res.canonicalCardId, alreadyUsed + keptQty);
     nextEntries.push({ cardId: entry.cardId, quantity: keptQty });
   }
@@ -943,6 +997,7 @@ export function removeIllegalDeckCards(
     clampedCount,
     preservedUnresolvedCount,
     preservedAmbiguousCount,
+    preservedUnknownFormatCount,
   };
 }
 
@@ -1308,27 +1363,10 @@ export function resolveSharedDeckEntryPayload(
   };
 }
 
-export function resolveSharedDeckPayload(
-  payloadEntries: SharedDeckEntryPayload[],
-  catalog: DeckCardResolutionCatalog
+function summarizeSharedDeckEntries(
+  entries: SharedDeckEntryResolution[]
 ): ResolvedSharedDeckResult {
-  const safePayloads = Array.isArray(payloadEntries) ? payloadEntries : [];
-  const entries: SharedDeckEntryResolution[] = [];
-  const resolutions: DeckEntryResolution[] = [];
-
-  for (const payload of safePayloads) {
-    if (!payload) continue;
-    const qty = sanitizePositiveQuantity(payload.quantity);
-    if (qty <= 0) continue;
-    const normalizedPayload: SharedDeckEntryPayload = {
-      ...payload,
-      quantity: qty,
-    };
-    const resolution = resolveSharedDeckEntryPayload(normalizedPayload, catalog);
-    entries.push({ payload: normalizedPayload, resolution });
-    resolutions.push(resolution);
-  }
-
+  const resolutions: DeckEntryResolution[] = entries.map((item) => item.resolution);
   const rowsByCanonicalId = new Map<string, AggregatedResolvedDeckRow>();
   const unresolvedRes: Extract<DeckEntryResolution, { status: 'unresolved' }>[] = [];
   const ambiguousRes: Extract<DeckEntryResolution, { status: 'ambiguous' }>[] = [];
@@ -1392,4 +1430,234 @@ export function resolveSharedDeckPayload(
     unresolvedEntries,
     ambiguousEntries,
   };
+}
+
+export function resolveSharedDeckPayload(
+  payloadEntries: SharedDeckEntryPayload[],
+  catalog: DeckCardResolutionCatalog
+): ResolvedSharedDeckResult {
+  const safePayloads = Array.isArray(payloadEntries) ? payloadEntries : [];
+  const entries: SharedDeckEntryResolution[] = [];
+
+  for (const payload of safePayloads) {
+    if (!payload) continue;
+    const qty = sanitizePositiveQuantity(payload.quantity);
+    if (qty <= 0) continue;
+    const normalizedPayload: SharedDeckEntryPayload = {
+      ...payload,
+      quantity: qty,
+    };
+    const resolution = resolveSharedDeckEntryPayload(normalizedPayload, catalog);
+    entries.push({ payload: normalizedPayload, resolution });
+  }
+
+  return summarizeSharedDeckEntries(entries);
+}
+
+function isMeaningfulPersistableName(rawName?: string): boolean {
+  const clean = normalizeReprintBaseName(rawName || '');
+  if (!clean) return false;
+  if (
+    clean === 'unknown card' ||
+    clean === 'unknown' ||
+    clean === 'unset' ||
+    clean === 'none' ||
+    clean === 'n/a'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isMeaningfulPersistableJpName(rawJpName?: string): boolean {
+  const clean = normalizeCardName(rawJpName || '');
+  if (!clean) return false;
+  if (
+    clean === 'unknown card' ||
+    clean === 'unknown' ||
+    clean === 'unset' ||
+    clean === 'none' ||
+    clean === 'n/a'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isExactSamePersistableCard(
+  a: BattleSpiritsCard,
+  b: BattleSpiritsCard
+): boolean {
+  // Require explicit, meaningful, non-placeholder setCode on both records (never infer from cardNumber)
+  const explicitSetRawA = (a.setCode || '').normalize('NFKC');
+  const explicitSetRawB = (b.setCode || '').normalize('NFKC');
+  if (isPlaceholderSetCode(explicitSetRawA) || isPlaceholderSetCode(explicitSetRawB)) {
+    return false;
+  }
+  const explicitSetA = normalizeSetIdentifier(explicitSetRawA);
+  const explicitSetB = normalizeSetIdentifier(explicitSetRawB);
+  if (
+    !explicitSetA ||
+    !explicitSetB ||
+    isPlaceholderSetCode(explicitSetA) ||
+    isPlaceholderSetCode(explicitSetB) ||
+    explicitSetA !== explicitSetB
+  ) {
+    return false;
+  }
+
+  if (!areSameCardIdentity(a, b)) {
+    return false;
+  }
+
+  const synthA = isSyntheticCardNumber(a.cardNumber);
+  const synthB = isSyntheticCardNumber(b.cardNumber);
+  if (synthA !== synthB) {
+    return false;
+  }
+  if (!synthA && compactCardNumber(a.cardNumber || '') !== compactCardNumber(b.cardNumber || '')) {
+    return false;
+  }
+
+  if (isRevivalCard(a) !== isRevivalCard(b)) {
+    return false;
+  }
+  if (extractCardTenseiSideHint(a) !== extractCardTenseiSideHint(b)) {
+    return false;
+  }
+  if (isTokenCard(a) !== isTokenCard(b)) {
+    return false;
+  }
+
+  const hasEnglishA = isMeaningfulPersistableName(a.name);
+  const hasEnglishB = isMeaningfulPersistableName(b.name);
+  const englishNamesMatch =
+    hasEnglishA &&
+    hasEnglishB &&
+    normalizeExpectedNameCompatibility(a, b.name) &&
+    normalizeExpectedNameCompatibility(b, a.name);
+
+  const hasJpA = isMeaningfulPersistableJpName(a.jpName);
+  const hasJpB = isMeaningfulPersistableJpName(b.jpName);
+  const jpNamesMatch =
+    hasJpA && hasJpB && normalizeCardName(a.jpName) === normalizeCardName(b.jpName);
+
+  if (!englishNamesMatch && !jpNamesMatch) {
+    return false;
+  }
+  if (hasEnglishA && hasEnglishB && !englishNamesMatch) {
+    return false;
+  }
+  if (hasJpA && hasJpB && !jpNamesMatch) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Performs a post-save hintless readback check on every resolved shared-deck entry.
+ *
+ * Ensures that saving only `{ cardId, quantity }` (DeckEntry) will still resolve
+ * unambiguously through ordinary `resolveDeckEntryCard` on reload, editing, and export.
+ * If the proposed canonical ID is itself a colliding key in `collidingDirectIds` (Case C)
+ * or fails hintless readback, searches for a unique, exact, non-colliding canonical ID
+ * representing the identical card identity. If none exists, fails closed to `ambiguous`
+ * rather than reporting the entry as successfully imported.
+ */
+export function verifyPersistableSharedDeckResolution(
+  sharedResolution: ResolvedSharedDeckResult,
+  catalog: DeckCardResolutionCatalog
+): PersistableSharedDeckResult {
+  const safeEntries = Array.isArray(sharedResolution?.entries) ? sharedResolution.entries : [];
+  const pool = dedupeCardsById([
+    ...getAllCatalogCards(catalog),
+    ...Object.values(catalog.cardsById || {}),
+  ]);
+
+  const verifiedEntries: SharedDeckEntryResolution[] = safeEntries.map((item) => {
+    const res = item.resolution;
+    if (res.status !== 'resolved') {
+      return item;
+    }
+
+    const proposedId = res.canonicalCardId;
+    const readback = resolveDeckEntryCard(
+      { cardId: proposedId, quantity: res.quantity },
+      catalog
+    );
+
+    const proposedIdSurvivesReadback =
+      !catalog.collidingDirectIds?.[proposedId] &&
+      readback.status === 'resolved' &&
+      readback.canonicalCardId === proposedId &&
+      (readback.card === res.card ||
+        (readback.card.id === res.card.id && areSameCardIdentity(readback.card, res.card)) ||
+        isExactSamePersistableCard(readback.card, res.card));
+
+    if (proposedIdSurvivesReadback) {
+      return item;
+    }
+
+    // Proposed ID collides or fails hintless readback (e.g., Case C colliding canonical ID).
+    // Search for a unique, exact-identity, non-colliding canonical catalog record.
+    const verifiedAlternatives = dedupeCardsById(
+      pool.filter((cand) => {
+        if (!cand?.id || cand.id === proposedId) return false;
+        if (catalog.collidingDirectIds?.[cand.id]) return false;
+        if (catalog.legacyIdAliases?.[cand.id]) return false;
+        if (!isExactSamePersistableCard(cand, res.card)) return false;
+        if (!verifySharedPayloadCandidate(cand, item.payload)) return false;
+
+        const altReadback = resolveDeckEntryCard(
+          { cardId: cand.id, quantity: res.quantity },
+          catalog
+        );
+        return (
+          altReadback.status === 'resolved' &&
+          altReadback.canonicalCardId === cand.id &&
+          isExactSamePersistableCard(altReadback.card, res.card)
+        );
+      })
+    );
+
+    if (verifiedAlternatives.length === 1) {
+      const chosen = verifiedAlternatives[0];
+      return {
+        payload: item.payload,
+        resolution: {
+          status: 'resolved',
+          rawCardId: res.rawCardId,
+          quantity: res.quantity,
+          card: chosen,
+          canonicalCardId: chosen.id,
+          resolutionSource: res.resolutionSource,
+          wasAliased: chosen.id !== res.rawCardId.trim(),
+        },
+      };
+    }
+
+    const ambiguousCandidates =
+      verifiedAlternatives.length > 1
+        ? verifiedAlternatives
+        : readback.status === 'ambiguous'
+        ? dedupeCardsById([...readback.candidates, res.card])
+        : [res.card];
+
+    return {
+      payload: item.payload,
+      resolution: {
+        status: 'ambiguous',
+        rawCardId: res.rawCardId,
+        quantity: res.quantity,
+        reason: readback.status === 'ambiguous' ? readback.reason : 'direct_id_collision',
+        candidates: ambiguousCandidates,
+      },
+    };
+  });
+
+  const base = summarizeSharedDeckEntries(verifiedEntries);
+  const stamped = base as PersistableSharedDeckResult;
+  verifiedPersistableSharedResultStore.add(stamped);
+  return stamped;
 }

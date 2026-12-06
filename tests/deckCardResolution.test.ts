@@ -2,15 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { BattleSpiritsCard, Deck, DeckEntry, ProductSet } from '../src/types/card.ts';
 import {
   applyAutoStripTokensToDecks,
+  applyDeckQtyUpdateToDecks,
   applyRemoveIllegalCardsToDecks,
+  applySharedDeckImportToDecks,
+  buildActiveDeckQtyMap,
+  buildActiveDeckSummary,
   buildDeckLibrarySyncSignature,
   buildDeckResolutionCatalog,
+  buildDeckWikiBackupCardsMap,
+  buildNavigableCards,
+  buildSharedDeckImportPlan,
+  clampPreservedCardId,
+  formatDeckQtyAddToastMessage,
+  formatRemoveIllegalCardsToastMessage,
+  formatSharedDeckImportToastMessage,
   hydrateSavedDecksFromStorage,
+  MAX_PRESERVED_CARD_ID_LENGTH,
   shouldTriggerCloudAutoSave,
 } from '../src/App.tsx';
+import {
+  buildShareDeckUrl,
+  decodeSharedDeck,
+  encodeSharedDeck,
+  serializeSharedDeckPayload,
+  type SharedDeckPayload,
+} from '../src/utils/deckShare.ts';
+import {
+  buildDeckCsvString,
+  buildDeckImageExportModel,
+  buildDeckJsonString,
+  buildDeckTextString,
+  getDeckImageExportPreflight,
+  recoverDeckFromCsvString,
+  recoverDeckFromJsonString,
+  recoverDeckFromTextExport,
+} from '../src/utils/deckDataExporter.ts';
+import { DeckBuilderView } from '../src/components/DeckBuilderView.tsx';
+import { SearchCardGrid } from '../src/components/SearchCardGrid.tsx';
+import { loadOfflineSnapshot } from '../src/utils/offlineCardStore.ts';
 import {
   areSameCardIdentity,
   buildCompositeCardIdentityKey,
@@ -28,6 +62,8 @@ import {
   linkTenseiRebirthPairs,
 } from '../src/utils/cardRules.ts';
 import {
+  buildImportedDeckEntries,
+  buildPersistableSharedDeckEntries,
   compactCardNumber,
   normalizeCardNumber,
   parseDecklistText,
@@ -40,6 +76,9 @@ import {
 import {
   aggregateDeckEntries,
   applyDeckQtyUpdate,
+  getCardFormatLegality,
+  getVerifiedCardFormats,
+  isExactSamePersistableCard,
   removeIllegalDeckCards,
   resolveAmbiguousDeckEntry,
   resolveDeckEntries,
@@ -48,7 +87,9 @@ import {
   resolveSharedDeckPayload,
   stripKnownTokenEntries,
   verifyCardMatchesExpectedIdentity,
+  verifyPersistableSharedDeckResolution,
   type DeckCardResolutionCatalog,
+  type PersistableSharedDeckResult,
 } from '../src/utils/deckCardResolution.ts';
 
 function makeSyntheticCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
@@ -2191,6 +2232,2691 @@ test('Gate 3 Stages 1 & 2 App.tsx integration contract holds', () => {
     false,
     'Synchronous token filter during initial deck hydration must be removed'
   );
+});
+
+// ============================================================================
+// GATE 3 STAGE 3 REGRESSION TESTS — Display, Quantities, Import Merge & Backup
+// ============================================================================
+
+test('Gate 3 Stage 3: Canonical deck display aggregates aliases, preserves unresolved/ambiguous entries, and keeps reprints separate', () => {
+  const f = buildSyntheticFixtures();
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.meteowurmCanonical.id]: f.meteowurmCanonical,
+      [f.revivalDragon.id]: f.revivalDragon,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      f.deadlyBalanceDirectIdCanonical,
+      f.meteowurmCanonical,
+      f.revivalDragon,
+    ],
+    legacyIdAliases: {
+      'legacy-flame-tempest': {
+        legacyId: 'legacy-flame-tempest',
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        source: 'synthetic_fixture',
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: f.deadlyBalanceDirectIdCanonical.id,
+        canonicalIdentity: {
+          cardNumber: 'BS01-125',
+          name: 'Deadly Balance',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+      },
+    },
+  });
+
+  const mixedDeck: Deck = {
+    id: 'deck-stage3-mixed',
+    name: 'Stage 3 Mixed Deck',
+    format: 'Eternal',
+    archetype: 'Red/Purple',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: f.flameTempestCanonical.id, quantity: 1 },
+      { cardId: 'legacy-flame-tempest', quantity: 2 },
+      { cardId: f.meteowurmCanonical.id, quantity: 2 },
+      { cardId: f.revivalDragon.id, quantity: 1 },
+      { cardId: 'bs01-125', quantity: 2 },
+      { cardId: 'future-card-999', quantity: 1 },
+    ],
+  };
+
+  const mixedHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [mixedDeck],
+      activeDeckId: mixedDeck.id,
+      cardsById: catalog.cardsById,
+      allCards: catalog.allCards,
+      resolutionCatalog: catalog,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+    })
+  );
+
+  // Alias + canonical merged into single row (×3) and distinct Original vs Revival reprints stay separate
+  assert.equal(mixedHtml.includes('Flame Tempest'), true);
+  assert.equal(mixedHtml.includes('The MeteorDragonMeteoWurm (Revival)'), true);
+  assert.equal(mixedHtml.includes('3 unique · 3 preserved'), true);
+  assert.equal(mixedHtml.includes('>9<span class="text-sm font-normal text-slate-400"> / 40+</span>'), true);
+  assert.equal(mixedHtml.includes('Preserved Unresolved / Ambiguous Entries (3 cards)'), true);
+  assert.equal(mixedHtml.includes('bs01-125'), true);
+  assert.equal(mixedHtml.includes('future-card-999'), true);
+  assert.equal(mixedHtml.includes('This deck is currently empty.'), false);
+
+  // Deck containing ONLY preserved unresolved/ambiguous entries must NOT render as empty
+  const preservedOnlyDeck: Deck = {
+    id: 'deck-stage3-preserved-only',
+    name: 'Preserved Only Deck',
+    format: 'Eternal',
+    archetype: 'Legacy',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: 'bs01-125', quantity: 2 },
+      { cardId: 'future-card-999', quantity: 1 },
+    ],
+  };
+
+  const preservedOnlyHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [preservedOnlyDeck],
+      activeDeckId: preservedOnlyDeck.id,
+      cardsById: catalog.cardsById,
+      allCards: catalog.allCards,
+      resolutionCatalog: catalog,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+    })
+  );
+
+  assert.equal(preservedOnlyHtml.includes('This deck is currently empty.'), false);
+  assert.equal(preservedOnlyHtml.includes('3 saved cards preserved while catalog entries remain unresolved or ambiguous.'), true);
+  assert.equal(preservedOnlyHtml.includes('bs01-125'), true);
+  assert.equal(preservedOnlyHtml.includes('future-card-999'), true);
+});
+
+test('Gate 3 Stage 3: Quantity maps, navigableCards, SearchCardGrid wiring, and copy-limit enforcement across aliases', () => {
+  const f = buildSyntheticFixtures();
+  const reprintA = makeSyntheticCard({
+    id: 'bs50-bs50-001',
+    cardNumber: 'BS50-001',
+    setCode: 'BS50',
+    name: 'Reprint Dragon',
+    formats: ['Eternal'],
+  });
+  const reprintB = makeSyntheticCard({
+    id: 'bsc36-bs50-001',
+    cardNumber: 'BS50-001',
+    setCode: 'BSC36',
+    name: 'Reprint Dragon',
+    formats: ['Eternal'],
+  });
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [reprintA.id]: reprintA,
+      [reprintB.id]: reprintB,
+      [f.restrictedDragon.id]: f.restrictedDragon,
+      [f.bannedSorcery.id]: f.bannedSorcery,
+      [f.tokenSpirit.id]: f.tokenSpirit,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      f.deadlyBalanceDirectIdCanonical,
+      reprintA,
+      reprintB,
+      f.restrictedDragon,
+      f.bannedSorcery,
+      f.tokenSpirit,
+    ],
+    legacyIdAliases: {
+      'legacy-flame-tempest': {
+        legacyId: 'legacy-flame-tempest',
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        source: 'synthetic_fixture',
+      },
+      'legacy-reprint-b': {
+        legacyId: 'legacy-reprint-b',
+        canonicalCardId: reprintB.id,
+        expectedIdentity: {
+          cardNumber: 'BS50-001',
+          name: 'Reprint Dragon',
+          setCode: 'BSC36',
+          isRevival: false,
+          isToken: false,
+        },
+        source: 'synthetic_fixture',
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: f.deadlyBalanceDirectIdCanonical.id,
+        canonicalIdentity: {
+          cardNumber: 'BS01-125',
+          name: 'Deadly Balance',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+      },
+    },
+  });
+
+  const deck: Deck = {
+    id: 'deck-qty-test',
+    name: 'Qty Test',
+    format: 'Eternal',
+    archetype: 'Test',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: f.flameTempestCanonical.id, quantity: 1 },
+      { cardId: 'legacy-flame-tempest', quantity: 2 },
+      { cardId: reprintA.id, quantity: 1 },
+      { cardId: 'legacy-reprint-b', quantity: 2 },
+      { cardId: 'bs01-125', quantity: 3 },
+      { cardId: 'unresolved-future-card', quantity: 2 },
+    ],
+  };
+
+  const summary = buildActiveDeckSummary(deck, catalog);
+  const qtyMap = buildActiveDeckQtyMap(summary);
+
+  assert.equal(summary.rawTotalCards, 11);
+  assert.equal(summary.resolvedTotalCards, 6);
+  assert.equal(summary.ambiguousTotalCards, 3);
+  assert.equal(summary.unresolvedTotalCards, 2);
+
+  // Alias + canonical aggregate cleanly; distinct reprints stay separate; ambiguous/unresolved omitted from qtyMap
+  assert.equal(qtyMap[f.flameTempestCanonical.id], 3);
+  assert.equal(qtyMap[reprintA.id], 1);
+  assert.equal(qtyMap[reprintB.id], 2);
+  assert.equal(qtyMap['legacy-flame-tempest'], undefined);
+  assert.equal(qtyMap['bs01-125'], undefined);
+  assert.equal(qtyMap['unresolved-future-card'], undefined);
+
+  // navigableCards in decks tab uses resolved canonical records cleanly
+  const navCards = buildNavigableCards({
+    activeTab: 'decks',
+    filteredCards: [],
+    activeDeckSummary: summary,
+    allCardsList: catalog.allCards || [],
+    formatFilter: 'All',
+  });
+  assert.deepEqual(
+    navCards.map((c) => c.id),
+    [f.flameTempestCanonical.id, reprintA.id, reprintB.id]
+  );
+
+  // SearchCardGrid passes activeDeckQtyMap to CardThumbnail (including non-canonical printing qty & blocking false colliding qty)
+  const consolidated = consolidateCatalogCards(
+    [f.flameTempestCanonical, f.deadlyBalanceDirectIdCanonical, reprintA, reprintB],
+    [makeSyntheticSet('BS01', '2008-09-13'), makeSyntheticSet('BS50', '2019-10-26'), makeSyntheticSet('BSC36', '2020-02-22')]
+  );
+  const gridHtml = renderToStaticMarkup(
+    React.createElement(SearchCardGrid, {
+      groups: consolidated.groups,
+      prefetchCards: consolidated.groups.map((g) => g.canonicalCard),
+      matchedPrintingByCanonicalId: { [reprintA.id]: reprintB.id },
+      matchedSideByCanonicalId: {},
+      activeDeckQtyMap: qtyMap,
+      isActive: true,
+      effectiveWikiQuery: '',
+      wikiSearchLoading: false,
+      uniqueWikiPreviewGroups: [],
+      uniqueWikiPreviewCount: 0,
+      isAdmin: false,
+      adminLoading: false,
+      onSelectCard: () => {},
+      onAddToDeck: () => {},
+      onRunWikiSearch: () => {},
+      onNotify: () => {},
+    })
+  );
+  // Flame Tempest shows 3/3, Reprint Dragon matched printing BSC36 shows 2/3, colliding bs01-125 shows Deck (not 3/3)
+  assert.equal(gridHtml.includes('3/3'), true);
+  assert.equal(gridHtml.includes('2/3'), true);
+
+  // Quantity updates block ambiguous targets on both + and - while preserving all unrelated entries
+  const incAmbiguous = applyDeckQtyUpdateToDecks([deck], deck.id, 'bs01-125', 1, catalog, '2026-12-06');
+  assert.equal(incAmbiguous.result.changed, false);
+  assert.equal(incAmbiguous.result.blockedReason, 'ambiguous');
+  assert.deepEqual(incAmbiguous.decks[0].entries, deck.entries);
+
+  const decAmbiguous = applyDeckQtyUpdateToDecks([deck], deck.id, 'bs01-125', -1, catalog, '2026-12-06');
+  assert.equal(decAmbiguous.result.changed, false);
+  assert.equal(decAmbiguous.result.blockedReason, 'ambiguous');
+  assert.deepEqual(decAmbiguous.decks[0].entries, deck.entries);
+
+  // Copy limits enforced across alias + canonical (Flame Tempest already has 1 + 2 = 3)
+  const incFlameOverCap = applyDeckQtyUpdateToDecks([deck], deck.id, f.flameTempestCanonical.id, 1, catalog, '2026-12-06');
+  assert.equal(incFlameOverCap.result.changed, false);
+  assert.equal(incFlameOverCap.result.blockedReason, 'max_copies');
+  assert.equal(incFlameOverCap.result.previousQty, 3);
+
+  // Non-finite, non-integer, and zero deltas rejected safely
+  assert.equal(applyDeckQtyUpdate(deck.entries, reprintA.id, Number.NaN, catalog).changed, false);
+  assert.equal(applyDeckQtyUpdate(deck.entries, reprintA.id, 1.5, catalog).changed, false);
+  assert.equal(applyDeckQtyUpdate(deck.entries, reprintA.id, 0, catalog).changed, false);
+
+  // Legal increment on reprintA updates reprintA cleanly while keeping legacy alias, ambiguous, and unresolved rows intact
+  const incReprintA = applyDeckQtyUpdateToDecks([deck], deck.id, reprintA.id, 1, catalog, '2026-12-06');
+  assert.equal(incReprintA.result.changed, true);
+  assert.equal(incReprintA.result.nextQty, 2);
+  assert.deepEqual(incReprintA.decks[0].entries, [
+    { cardId: f.flameTempestCanonical.id, quantity: 1 },
+    { cardId: 'legacy-flame-tempest', quantity: 2 },
+    { cardId: reprintA.id, quantity: 2 },
+    { cardId: 'legacy-reprint-b', quantity: 2 },
+    { cardId: 'bs01-125', quantity: 3 },
+    { cardId: 'unresolved-future-card', quantity: 2 },
+  ]);
+});
+
+test('Gate 3 Stage 3: Import merge resolves aliases before summing, keeps distinct reprints separate, preserves unresolved/ambiguous, and refuses silent duplicate-number choice', () => {
+  const f = buildSyntheticFixtures();
+  const flameVsDeadlyDupNumFlame = makeSyntheticCard({
+    ...f.flameTempestCanonical,
+    cardNumber: 'BS01-125',
+  });
+  const deadlyAtDupNum = f.deadlyBalanceCanonical;
+
+  const reprintA = makeSyntheticCard({
+    id: 'bs50-bs50-001',
+    cardNumber: 'BS50-001',
+    setCode: 'BS50',
+    name: 'Reprint Dragon',
+    formats: ['Eternal'],
+  });
+  const reprintB = makeSyntheticCard({
+    id: 'bsc36-bs50-001',
+    cardNumber: 'BS50-001',
+    setCode: 'BSC36',
+    name: 'Reprint Dragon',
+    formats: ['Eternal'],
+  });
+
+  // 1) Duplicate card-number candidate collision in parseDecklistText without disambiguating name
+  const dupParse = parseDecklistText(
+    '3x BS01-125\n2x Flame Tempest BS01-125\n1x Deadly Balance BS01-125',
+    [flameVsDeadlyDupNumFlame, deadlyAtDupNum],
+    'Eternal'
+  );
+  assert.equal(dupParse.matchedLines.length, 2);
+  assert.equal(dupParse.unmatchedLines.length, 1);
+  assert.equal(dupParse.unmatchedLines[0].rawText, '3x BS01-125');
+  assert.equal(
+    (dupParse.unmatchedLines[0].reason || '').includes('cannot disambiguate duplicate card-number candidates'),
+    true
+  );
+  assert.equal(dupParse.matchedLines[0].matchedCard?.id, flameVsDeadlyDupNumFlame.id);
+  assert.equal(dupParse.matchedLines[1].matchedCard?.id, deadlyAtDupNum.id);
+
+  // 2) Duplicate card-number with mismatching fuzzy name must NOT silently fall back to another card
+  const dupMismatchName = parseDecklistText(
+    '2x BS01-125 Tempest Flame',
+    [flameVsDeadlyDupNumFlame, deadlyAtDupNum],
+    'Eternal'
+  );
+  assert.equal(dupMismatchName.matchedLines.length, 0);
+  assert.equal(dupMismatchName.unmatchedLines.length, 1);
+
+  // 3) Merge mode resolves existing legacy alias first, caps across alias + canonical, preserves unresolved/ambiguous, and keeps distinct reprints separate
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [reprintA.id]: reprintA,
+      [reprintB.id]: reprintB,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      f.deadlyBalanceDirectIdCanonical,
+      reprintA,
+      reprintB,
+    ],
+    legacyIdAliases: {
+      'legacy-flame-tempest': {
+        legacyId: 'legacy-flame-tempest',
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        source: 'synthetic_fixture',
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: f.deadlyBalanceDirectIdCanonical.id,
+        canonicalIdentity: {
+          cardNumber: 'BS01-125',
+          name: 'Deadly Balance',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+      },
+    },
+  });
+
+  const existingEntries: DeckEntry[] = [
+    { cardId: 'legacy-flame-tempest', quantity: 2 },
+    { cardId: reprintA.id, quantity: 1 },
+    { cardId: 'bs01-125', quantity: 2 },
+    { cardId: 'future-unresolved-id', quantity: 1 },
+  ];
+
+  const merged = buildImportedDeckEntries(
+    [
+      { card: f.flameTempestCanonical, quantity: 2 }, // 2 existing alias + 2 incoming -> capped at 3 canonical
+      { card: reprintB, quantity: 2 }, // Distinct reprint must remain separate from reprintA
+      { card: f.deadlyBalanceDirectIdCanonical, quantity: 1 }, // Ambiguous colliding ID skipped cleanly
+    ],
+    existingEntries,
+    'merge',
+    catalog
+  );
+
+  assert.deepEqual(merged.cappedCards, ['Flame Tempest']);
+  assert.deepEqual(merged.entries, [
+    { cardId: f.flameTempestCanonical.id, quantity: 3 },
+    { cardId: reprintA.id, quantity: 1 },
+    { cardId: 'bs01-125', quantity: 2 },
+    { cardId: 'future-unresolved-id', quantity: 1 },
+    { cardId: reprintB.id, quantity: 2 },
+  ]);
+});
+
+test('Gate 3 Stage 3: Wiki backup persistence resolves aliases while retaining unresolved and ambiguous backup entries', () => {
+  const f = buildSyntheticFixtures();
+  const wikiFlame = makeSyntheticCard({
+    ...f.flameTempestCanonical,
+    id: 'wiki-bs01-122-canon',
+  });
+  const wikiDeadly = makeSyntheticCard({
+    ...f.deadlyBalanceDirectIdCanonical,
+    id: 'wiki-bs01-125-canon',
+  });
+  const cachedUnresolvedCard = makeSyntheticCard({
+    id: 'wiki-future-999',
+    cardNumber: 'BS99-999',
+    setCode: 'BS99',
+    name: 'Future Wiki Card',
+  });
+
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: {
+      [wikiFlame.id]: wikiFlame,
+      [wikiDeadly.id]: wikiDeadly,
+    },
+    allCards: [wikiFlame, wikiDeadly],
+    legacyIdAliases: {
+      'legacy-wiki-flame': {
+        legacyId: 'legacy-wiki-flame',
+        canonicalCardId: wikiFlame.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        source: 'synthetic_fixture',
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: wikiDeadly.id,
+        canonicalIdentity: {
+          cardNumber: 'BS01-125',
+          name: 'Deadly Balance',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+        legacyTargetCardId: wikiFlame.id,
+        legacyIdentity: {
+          cardNumber: 'BS01-122',
+          name: 'Flame Tempest',
+          setCode: 'BS01',
+          isRevival: false,
+          isToken: false,
+        },
+      },
+    },
+  });
+
+  const deck: Deck = {
+    id: 'deck-backup-test',
+    name: 'Backup Test',
+    format: 'Eternal',
+    archetype: 'Test',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: 'legacy-wiki-flame', quantity: 2 },
+      { cardId: 'bs01-125', quantity: 1 },
+      { cardId: 'wiki-future-999', quantity: 2 },
+    ],
+  };
+
+  const backupMap = buildDeckWikiBackupCardsMap({
+    decks: [deck],
+    catalog,
+    bundledCardIds: new Set<string>(),
+    existingBackup: {
+      'wiki-future-999': cachedUnresolvedCard,
+    },
+  });
+
+  // Resolves aliased non-bundled canonical card AND retains unresolved + ambiguous candidate records
+  assert.equal(backupMap[wikiFlame.id]?.id, wikiFlame.id);
+  assert.equal(backupMap['wiki-future-999']?.id, 'wiki-future-999');
+  assert.equal(backupMap[wikiDeadly.id]?.id, wikiDeadly.id);
+  // Original deck entries are never auto-migrated
+  assert.deepEqual(deck.entries, [
+    { cardId: 'legacy-wiki-flame', quantity: 2 },
+    { cardId: 'bs01-125', quantity: 1 },
+    { cardId: 'wiki-future-999', quantity: 2 },
+  ]);
+});
+
+test('Gate 3 Stages 1–2 Runtime Assessment: loadOfflineSnapshot handles missing window/IndexedDB, open failure, and cached snapshot safely', async () => {
+  const globalObj = globalThis as Record<string, unknown>;
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalObj, 'window');
+  const hadIndexedDb = Object.prototype.hasOwnProperty.call(globalObj, 'indexedDB');
+  const prevWindow = globalObj.window;
+  const prevIndexedDb = globalObj.indexedDB;
+
+  try {
+    // 1) Missing window / IndexedDB -> resolves empty snapshot cleanly
+    delete globalObj.window;
+    delete globalObj.indexedDB;
+    const noBrowserSnap = await loadOfflineSnapshot();
+    assert.deepEqual(noBrowserSnap, { cards: [] });
+
+    // 2) indexedDB.open triggers onerror -> resolves empty snapshot rather than throwing
+    globalObj.window = {};
+    globalObj.indexedDB = {
+      open: () => {
+        const req: Record<string, unknown> = {};
+        queueMicrotask(() => {
+          if (typeof req.onerror === 'function') (req.onerror as () => void)();
+        });
+        return req;
+      },
+    };
+    const errorSnap = await loadOfflineSnapshot();
+    assert.deepEqual(errorSnap, { cards: [] });
+
+    // 3) Valid IndexedDB snapshot restores cards and metadata safely
+    const cachedCard = makeSyntheticCard({
+      id: 'offline-card-1',
+      cardNumber: 'BS70-001',
+      setCode: 'BS70',
+      name: 'Offline Cached Spirit',
+    });
+    const cachedSet = makeSyntheticSet('BS70', '2024-10-26');
+    globalObj.indexedDB = {
+      open: () => {
+        const req: Record<string, unknown> = {
+          result: {
+            close: () => {},
+            transaction: (storeName: string) => ({
+              objectStore: () => ({
+                getAll: () => {
+                  const getAllReq: Record<string, unknown> = {
+                    result:
+                      storeName === 'cards'
+                        ? [cachedCard]
+                        : [
+                            { key: 'productSets', value: [cachedSet] },
+                            { key: 'setSyncedAt', value: 1700000000000 },
+                          ],
+                  };
+                  queueMicrotask(() => {
+                    if (typeof getAllReq.onsuccess === 'function') {
+                      (getAllReq.onsuccess as () => void)();
+                    }
+                  });
+                  return getAllReq;
+                },
+              }),
+            }),
+          },
+        };
+        queueMicrotask(() => {
+          if (typeof req.onsuccess === 'function') (req.onsuccess as () => void)();
+        });
+        return req;
+      },
+    };
+    const loadedSnap = await loadOfflineSnapshot();
+    assert.equal(loadedSnap.cards.length, 1);
+    assert.equal(loadedSnap.cards[0].id, 'offline-card-1');
+    assert.equal(loadedSnap.productSets?.length, 1);
+    assert.equal(loadedSnap.setSyncedAt, 1700000000000);
+  } finally {
+    if (hadWindow) globalObj.window = prevWindow;
+    else delete globalObj.window;
+    if (hadIndexedDb) globalObj.indexedDB = prevIndexedDb;
+    else delete globalObj.indexedDB;
+  }
+});
+
+test('Gate 3 Stage 3 safety fix: missing, empty, or unverified formats are treated as unknown legality and preserved in Standard cleanup', () => {
+  const stdCard = makeSyntheticCard({
+    id: 'std-explicit-1',
+    cardNumber: '26RBS01-001',
+    setCode: '26RBS01',
+    name: 'Explicit Standard Knight',
+    formats: ['Standard', 'Eternal'],
+  });
+  const stdOnlyCard = makeSyntheticCard({
+    id: 'std-only-1',
+    cardNumber: '26RSD01-002',
+    setCode: '26RSD01',
+    name: 'Standard Only Squire',
+    formats: ['Standard'],
+  });
+  const eternalOnlyCard = makeSyntheticCard({
+    id: 'etn-explicit-1',
+    cardNumber: 'BS01-122',
+    setCode: 'BS01',
+    name: 'Explicit Eternal Sorcery',
+    formats: ['Eternal'],
+  });
+  const missingFormatsCard = {
+    ...makeSyntheticCard({
+      id: 'unknown-missing-formats',
+      cardNumber: 'BS72-001',
+      setCode: 'BS72',
+      name: 'Missing Formats Wyvern',
+    }),
+    formats: undefined as unknown as BattleSpiritsCard['formats'],
+  };
+  const emptyFormatsCard = makeSyntheticCard({
+    id: 'unknown-empty-formats',
+    cardNumber: 'BS73-002',
+    setCode: 'BS73',
+    name: 'Empty Formats Golem',
+    formats: [],
+  });
+  const unverifiedFormatsCard = makeSyntheticCard({
+    id: 'unknown-garbage-formats',
+    cardNumber: 'BS74-003',
+    setCode: 'BS74',
+    name: 'Unverified Formats Bird',
+    formats: ['Beta' as unknown as 'Standard'],
+  });
+  const unknownFormatsBannedCard = {
+    ...makeSyntheticCard({
+      id: 'unknown-banned-1',
+      cardNumber: 'BS10-099',
+      setCode: 'BS10',
+      name: 'Banned Missing Formats Dragon',
+      restriction: 'Banned',
+    }),
+    formats: undefined as unknown as BattleSpiritsCard['formats'],
+  };
+  const unknownFormatsOverLimitCard = makeSyntheticCard({
+    id: 'unknown-restricted-1',
+    cardNumber: 'BS11-010',
+    setCode: 'BS11',
+    name: 'Restricted Empty Formats Knight',
+    restriction: 'Restricted <1>',
+    formats: [],
+  });
+  const confirmedBannedStd = makeSyntheticCard({
+    id: 'std-banned-1',
+    cardNumber: '26RBS01-099',
+    setCode: '26RBS01',
+    name: 'Confirmed Banned Standard',
+    restriction: 'Banned',
+    formats: ['Standard', 'Eternal'],
+  });
+  const tokenUnknownFormat = {
+    ...makeSyntheticCard({
+      id: 'token-unknown-fmt',
+      cardNumber: 'TK99',
+      setCode: 'TOKENS',
+      name: 'Unknown Format Token',
+      isToken: true,
+    }),
+    formats: undefined as unknown as BattleSpiritsCard['formats'],
+  };
+
+  assert.deepEqual(getVerifiedCardFormats(missingFormatsCard), []);
+  assert.deepEqual(getVerifiedCardFormats(emptyFormatsCard), []);
+  assert.deepEqual(getVerifiedCardFormats(unverifiedFormatsCard), []);
+  assert.deepEqual(getVerifiedCardFormats(stdCard), ['Standard', 'Eternal']);
+
+  assert.equal(getCardFormatLegality(missingFormatsCard, 'Standard'), 'unknown');
+  assert.equal(getCardFormatLegality(missingFormatsCard, 'Eternal'), 'unknown');
+  assert.equal(getCardFormatLegality(emptyFormatsCard, 'Standard'), 'unknown');
+  assert.equal(getCardFormatLegality(unverifiedFormatsCard, 'Standard'), 'unknown');
+  assert.equal(getCardFormatLegality(eternalOnlyCard, 'Standard'), 'illegal');
+  assert.equal(getCardFormatLegality(eternalOnlyCard, 'Eternal'), 'legal');
+  assert.equal(getCardFormatLegality(stdCard, 'Standard'), 'legal');
+  assert.equal(getCardFormatLegality(stdOnlyCard, 'Standard'), 'legal');
+  assert.equal(getCardFormatLegality(stdOnlyCard, 'Eternal'), 'legal');
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [stdCard.id]: stdCard,
+      [stdOnlyCard.id]: stdOnlyCard,
+      [eternalOnlyCard.id]: eternalOnlyCard,
+      [missingFormatsCard.id]: missingFormatsCard,
+      [emptyFormatsCard.id]: emptyFormatsCard,
+      [unverifiedFormatsCard.id]: unverifiedFormatsCard,
+      [unknownFormatsBannedCard.id]: unknownFormatsBannedCard,
+      [unknownFormatsOverLimitCard.id]: unknownFormatsOverLimitCard,
+      [confirmedBannedStd.id]: confirmedBannedStd,
+      [tokenUnknownFormat.id]: tokenUnknownFormat,
+    },
+    legacyIdAliases: {
+      'legacy-missing-fmt': {
+        legacyId: 'legacy-missing-fmt',
+        canonicalCardId: missingFormatsCard.id,
+        expectedIdentity: {
+          cardNumber: 'BS72-001',
+          setCode: 'BS72',
+          name: 'Missing Formats Wyvern',
+        },
+      },
+    },
+  };
+
+  const initialEntries: DeckEntry[] = [
+    { cardId: stdCard.id, quantity: 3 },
+    { cardId: stdOnlyCard.id, quantity: 2 },
+    { cardId: eternalOnlyCard.id, quantity: 2 }, // confirmed Eternal-only -> removed in Standard
+    { cardId: 'legacy-missing-fmt', quantity: 2 }, // missing formats via legacy alias -> preserved with original ID & qty
+    { cardId: emptyFormatsCard.id, quantity: 3 }, // empty formats -> preserved with original ID & qty
+    { cardId: unverifiedFormatsCard.id, quantity: 1 }, // unverified formats -> preserved
+    { cardId: unknownFormatsBannedCard.id, quantity: 1 }, // banned -> still removed
+    { cardId: confirmedBannedStd.id, quantity: 1 }, // banned -> still removed
+    { cardId: tokenUnknownFormat.id, quantity: 1 }, // token -> still removed
+    { cardId: unknownFormatsOverLimitCard.id, quantity: 3 }, // Restricted <1> -> clamped to 1, preserved
+  ];
+
+  const cleaned = removeIllegalDeckCards(initialEntries, 'Standard', catalog);
+  assert.equal(cleaned.removedCount, 4); // eternalOnly + 2 banned + 1 token
+  assert.equal(cleaned.clampedCount, 1); // unknownFormatsOverLimitCard 3 -> 1
+  assert.equal(cleaned.preservedUnknownFormatCount, 4);
+  assert.deepEqual(cleaned.entries, [
+    { cardId: stdCard.id, quantity: 3 },
+    { cardId: stdOnlyCard.id, quantity: 2 },
+    { cardId: 'legacy-missing-fmt', quantity: 2 },
+    { cardId: emptyFormatsCard.id, quantity: 3 },
+    { cardId: unverifiedFormatsCard.id, quantity: 1 },
+    { cardId: unknownFormatsOverLimitCard.id, quantity: 1 },
+  ]);
+
+  // Purely unknown-format entries in a Standard deck produce zero removals/changes
+  const unknownOnlyDeck: Deck = {
+    id: 'deck-unknown-only',
+    name: 'Unknown Formats Standard Deck',
+    format: 'Standard',
+    archetype: 'Test',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: 'legacy-missing-fmt', quantity: 2 },
+      { cardId: emptyFormatsCard.id, quantity: 3 },
+    ],
+  };
+  const deckCleanup = applyRemoveIllegalCardsToDecks(
+    [unknownOnlyDeck],
+    'deck-unknown-only',
+    catalog,
+    '2026-12-06'
+  );
+  assert.equal(deckCleanup.changed, false);
+  assert.equal(deckCleanup.removedCount, 0);
+  assert.equal(deckCleanup.clampedCount, 0);
+  assert.equal(deckCleanup.preservedUnknownFormatCount, 2);
+  assert.deepEqual(deckCleanup.decks[0].entries, unknownOnlyDeck.entries);
+
+  assert.equal(
+    formatRemoveIllegalCardsToastMessage({
+      removedCount: 0,
+      clampedCount: 0,
+      preservedUnresolvedCount: 0,
+      preservedAmbiguousCount: 0,
+      preservedUnknownFormatCount: 2,
+    }),
+    'Preserved entries with unverified legality (no confirmed illegal cards found)'
+  );
+  assert.equal(
+    formatRemoveIllegalCardsToastMessage({
+      removedCount: 1,
+      clampedCount: 0,
+      preservedUnresolvedCount: 0,
+      preservedAmbiguousCount: 0,
+      preservedUnknownFormatCount: 2,
+    }),
+    'Removed confirmed illegal cards; preserved entries with unverified legality'
+  );
+  assert.equal(
+    formatDeckQtyAddToastMessage(missingFormatsCard, unknownOnlyDeck, 1, 3),
+    'Added Missing Formats Wyvern (Legality unverified in Standard)'
+  );
+  assert.equal(
+    formatDeckQtyAddToastMessage(eternalOnlyCard, unknownOnlyDeck, 1, 3),
+    'Added Explicit Eternal Sorcery (Eternal Only — not legal in Standard)'
+  );
+});
+
+test('Gate 3 Stage 3 safety fix: DeckBuilderView labels unknown formats as Legality unverified and does not prompt removal', () => {
+  const stdCard = makeSyntheticCard({
+    id: 'ui-std-card',
+    cardNumber: '26RBS01-005',
+    setCode: '26RBS01',
+    name: 'Standard Verified Card',
+    formats: ['Standard', 'Eternal'],
+  });
+  const missingFormatsCard = {
+    ...makeSyntheticCard({
+      id: 'ui-missing-fmt',
+      cardNumber: 'BS75-001',
+      setCode: 'BS75',
+      name: 'Mystery Missing Format Spirit',
+    }),
+    formats: undefined as unknown as BattleSpiritsCard['formats'],
+  };
+  const emptyFormatsCard = makeSyntheticCard({
+    id: 'ui-empty-fmt',
+    cardNumber: 'BS76-002',
+    setCode: 'BS76',
+    name: 'Mystery Empty Format Nexus',
+    formats: [],
+  });
+  const confirmedEternalCard = makeSyntheticCard({
+    id: 'ui-etn-only',
+    cardNumber: 'BS01-122',
+    setCode: 'BS01',
+    name: 'Confirmed Eternal Flame',
+    formats: ['Eternal'],
+  });
+
+  const allCards = [stdCard, missingFormatsCard, emptyFormatsCard, confirmedEternalCard];
+  const cardsById: Record<string, BattleSpiritsCard> = {
+    [stdCard.id]: stdCard,
+    [missingFormatsCard.id]: missingFormatsCard,
+    [emptyFormatsCard.id]: emptyFormatsCard,
+    [confirmedEternalCard.id]: confirmedEternalCard,
+  };
+  const resolutionCatalog: DeckCardResolutionCatalog = {
+    cardsById,
+    allCards,
+  };
+
+  const unknownOnlyStdDeck: Deck = {
+    id: 'deck-ui-unknown',
+    name: 'Standard Unverified Only',
+    format: 'Standard',
+    archetype: 'Red',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: stdCard.id, quantity: 3 },
+      { cardId: missingFormatsCard.id, quantity: 2 },
+      { cardId: emptyFormatsCard.id, quantity: 3 },
+    ],
+  };
+
+  const unknownOnlyHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [unknownOnlyStdDeck],
+      activeDeckId: unknownOnlyStdDeck.id,
+      cardsById,
+      allCards,
+      resolutionCatalog,
+      isActive: true,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+    })
+  );
+
+  assert.equal(unknownOnlyHtml.includes('Mystery Missing Format Spirit'), true);
+  assert.equal(unknownOnlyHtml.includes('Mystery Empty Format Nexus'), true);
+  assert.equal(unknownOnlyHtml.includes('Legality unverified'), true);
+  assert.equal(unknownOnlyHtml.includes('Illegal in STD'), false);
+  assert.equal(unknownOnlyHtml.includes('Format / Copy Violation'), false);
+  assert.equal(unknownOnlyHtml.includes('Fix / Remove Illegal'), false);
+  assert.equal(unknownOnlyHtml.includes('Switch to Eternal'), false);
+  assert.equal(unknownOnlyHtml.includes('not legal in Standard:'), false);
+
+  const mixedConfirmedIllegalDeck: Deck = {
+    ...unknownOnlyStdDeck,
+    id: 'deck-ui-mixed-illegal',
+    entries: [
+      ...unknownOnlyStdDeck.entries,
+      { cardId: confirmedEternalCard.id, quantity: 1 },
+    ],
+  };
+
+  const mixedHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [mixedConfirmedIllegalDeck],
+      activeDeckId: mixedConfirmedIllegalDeck.id,
+      cardsById,
+      allCards,
+      resolutionCatalog,
+      isActive: true,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+    })
+  );
+
+  assert.equal(mixedHtml.includes('ETN Only (Illegal in STD)'), true);
+  assert.equal(mixedHtml.includes('1 card not legal in Standard:'), true);
+  assert.equal(mixedHtml.includes('Fix / Remove Illegal'), true);
+  assert.equal(mixedHtml.includes('Legality unverified for 2 cards:'), true);
+});
+
+test('Gate 3 Stage 4: Shared-deck resolution and import verify aliases, Case A/B/C collisions, reprints, mismatches, and preserve unresolved/ambiguous entries', () => {
+  const f = buildSyntheticFixtures();
+
+  // Case C catalog (true canonical bs01-125 + legacy alias + reprints + Tensei + Revival)
+  const caseCCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.deadlyBalanceCanonical.id]: f.deadlyBalanceCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.meteowurmCanonical.id]: f.meteowurmCanonical,
+      [f.revivalDragon.id]: f.revivalDragon,
+      [f.leoBs62.id]: f.leoBs62,
+      [f.leoBs70.id]: f.leoBs70,
+      [f.tenseiA.id]: f.tenseiA,
+      [f.restrictedDragon.id]: f.restrictedDragon,
+      [f.bannedSorcery.id]: f.bannedSorcery,
+      [f.tokenSpirit.id]: f.tokenSpirit,
+    },
+    allCards: [
+      f.deadlyBalanceDirectIdCanonical,
+      f.deadlyBalanceCanonical,
+      f.flameTempestCanonical,
+      f.meteowurmCanonical,
+      f.revivalDragon,
+      f.leoBs62,
+      f.leoBs70,
+      f.tenseiA,
+      f.restrictedDragon,
+      f.bannedSorcery,
+      f.tokenSpirit,
+    ],
+    legacyIdAliases: {
+      'legacy-meteor': {
+        legacyId: 'legacy-meteor',
+        canonicalCardId: f.meteowurmCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-016',
+          setCode: 'BS01',
+          name: f.meteowurmCanonical.name,
+        },
+      },
+      'dangling-alias-1': {
+        legacyId: 'dangling-alias-1',
+        canonicalCardId: 'nonexistent-canonical-id',
+        expectedIdentity: {
+          cardNumber: 'BS99-001',
+          setCode: 'BS99',
+          name: 'Ghost Dragon',
+        },
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: 'bs01-125',
+        canonicalIdentity: { cardNumber: 'BS01-125', setCode: 'BS01', name: 'Deadly Balance' },
+        legacyTargetCardId: 'bs01-bs01-122',
+        legacyIdentity: { cardNumber: 'BS01-122', setCode: 'BS01', name: 'Flame Tempest' },
+      },
+    },
+  };
+
+  // Case B catalog (stale local direct doc bs01-125 actually holding Flame Tempest)
+  const staleCollisionDoc: BattleSpiritsCard = {
+    ...f.flameTempestCanonical,
+    id: 'bs01-125',
+  };
+  const staleCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      'bs01-125': staleCollisionDoc,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.meteowurmCanonical.id]: f.meteowurmCanonical,
+    },
+    allCards: [staleCollisionDoc, f.flameTempestCanonical, f.meteowurmCanonical],
+    collidingDirectIds: caseCCatalog.collidingDirectIds,
+    legacyIdAliases: caseCCatalog.legacyIdAliases,
+  };
+
+  // 1) Stale direct-ID collision resolves to canonical Flame Tempest, and refuses wrong Deadly Balance hint
+  const staleShared: SharedDeckPayload = {
+    v: 1,
+    name: 'Stale Collision Share',
+    format: 'Eternal',
+    archetype: 'Red',
+    entries: [
+      { cardId: 'bs01-125', cardNumber: '', name: 'Unknown Card', quantity: 2 },
+      { cardId: 'bs01-125', cardNumber: 'BS01-125', name: 'Deadly Balance', quantity: 1 },
+    ],
+  };
+  const staleImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: staleShared,
+    mode: 'new',
+    catalog: staleCatalog,
+    updatedAt: '2026-12-06',
+    newDeckId: 'deck-stale-import',
+  });
+  assert.equal(staleImport.changed, true);
+  assert.equal(staleImport.plan.importedResolvedTotalCards, 2);
+  assert.equal(staleImport.plan.preservedUnresolvedTotalCards, 1);
+  assert.deepEqual(staleImport.decks[0].entries, [
+    { cardId: f.flameTempestCanonical.id, quantity: 2 },
+    { cardId: 'bs01-125', quantity: 1 },
+  ]);
+
+  // 2) Full Case C mixed shared deck:
+  // - verified legacy alias + direct canonical duplicate -> summed & clamped to 3
+  // - verified Case C bs01-125 with Deadly Balance hints -> resolved to bs01-125
+  // - unhinted Case C bs01-125 -> stays ambiguous & preserved with original id/qty
+  // - distinct reprints (bs62-bs62-069 & bs70-bs62-069) -> kept separate
+  // - missing id, dangling alias, mismatched name, Revival mismatch, Tensei side mismatch, fuzzy partial name -> preserved as unresolved (never substituted)
+  // - token & banned -> skipped and reported in cappedCards
+  const mixedShared: SharedDeckPayload = {
+    v: 1,
+    name: 'Mixed Shared Deck',
+    format: 'Eternal',
+    archetype: 'Mixed',
+    entries: [
+      {
+        cardId: 'legacy-meteor',
+        cardNumber: 'BS01-016',
+        name: f.meteowurmCanonical.name,
+        quantity: 2,
+      },
+      {
+        cardId: f.meteowurmCanonical.id,
+        cardNumber: 'BS01-016',
+        name: f.meteowurmCanonical.name,
+        quantity: 2,
+      },
+      {
+        cardId: 'bs01-125',
+        cardNumber: 'BS01-125',
+        name: 'Deadly Balance',
+        quantity: 2,
+      },
+      {
+        cardId: 'bs01-125',
+        cardNumber: '',
+        name: 'Unknown Card',
+        quantity: 1,
+      },
+      {
+        cardId: f.leoBs62.id,
+        cardNumber: f.leoBs62.cardNumber,
+        name: f.leoBs62.name,
+        quantity: 2,
+      },
+      {
+        cardId: f.leoBs70.id,
+        cardNumber: f.leoBs70.cardNumber,
+        name: f.leoBs70.name,
+        quantity: 2,
+      },
+      {
+        cardId: 'missing-card-xyz',
+        cardNumber: 'BS88-001',
+        name: 'Missing Phoenix',
+        quantity: 2,
+      },
+      {
+        cardId: 'dangling-alias-1',
+        cardNumber: '',
+        name: 'Unknown Card',
+        quantity: 1,
+      },
+      {
+        cardId: f.meteowurmCanonical.id,
+        cardNumber: '',
+        name: 'Meteo', // fuzzy partial name must NEVER match Meteowurm
+        quantity: 1,
+      },
+      {
+        cardId: f.flameTempestCanonical.id,
+        cardNumber: f.flameTempestCanonical.cardNumber,
+        name: f.flameTempestCanonical.name,
+        isRevival: true, // Revival flag mismatches Original Flame Tempest (no Revival in catalog)
+        quantity: 1,
+      },
+      {
+        cardId: f.tenseiA.id,
+        cardNumber: 'BS52-007(B)', // Side B mismatches Side A card (no Side B in catalog)
+        name: f.tenseiA.name,
+        quantity: 1,
+      },
+      {
+        cardId: f.tokenSpirit.id,
+        cardNumber: f.tokenSpirit.cardNumber,
+        name: f.tokenSpirit.name,
+        quantity: 1,
+      },
+      {
+        cardId: f.bannedSorcery.id,
+        cardNumber: f.bannedSorcery.cardNumber,
+        name: f.bannedSorcery.name,
+        quantity: 1,
+      },
+    ],
+  };
+
+  const mixedNewResult = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: mixedShared,
+    mode: 'new',
+    catalog: caseCCatalog,
+    updatedAt: '2026-12-06',
+    newDeckId: 'deck-mixed-new',
+  });
+  assert.equal(mixedNewResult.changed, true);
+  assert.equal(mixedNewResult.plan.importedResolvedTotalCards, 9); // 3 Meteor + 2 Deadly Balance + 2 LeoBS62 + 2 LeoBS70
+  assert.equal(mixedNewResult.plan.preservedAmbiguousTotalCards, 1);
+  assert.equal(mixedNewResult.plan.preservedUnresolvedTotalCards, 6); // 2 + 1 + 1 + 1 + 1
+  assert.equal(mixedNewResult.plan.totalResultCards, 16);
+  assert.deepEqual(mixedNewResult.plan.cappedCards, [
+    f.meteowurmCanonical.name,
+    'Flame Token (Token — outside deck)',
+    'Forbidden Rite (Banned)',
+  ]);
+  assert.deepEqual(mixedNewResult.decks[0].entries, [
+    { cardId: f.meteowurmCanonical.id, quantity: 3 },
+    { cardId: f.deadlyBalanceCanonical.id, quantity: 2 },
+    { cardId: f.leoBs62.id, quantity: 2 },
+    { cardId: f.leoBs70.id, quantity: 2 },
+    { cardId: 'bs01-125', quantity: 1 },
+    { cardId: 'missing-card-xyz', quantity: 2 },
+    { cardId: 'dangling-alias-1', quantity: 1 },
+    { cardId: f.meteowurmCanonical.id, quantity: 1 },
+    { cardId: f.flameTempestCanonical.id, quantity: 1 },
+    { cardId: f.tenseiA.id, quantity: 1 },
+  ]);
+
+  // Verify post-save hintless readback resolves the 9 imported cards (including Case C -> bs01-bs01-125)
+  // plus the 3 preserved entries whose raw canonical IDs have no persisted hints (9 + 3 = 12),
+  // keeps unhinted colliding bs01-125 ambiguous (1), and keeps missing/dangling IDs unresolved (3).
+  const mixedReadback = aggregateDeckEntries(mixedNewResult.decks[0].entries, caseCCatalog);
+  assert.equal(mixedReadback.resolvedTotalCards, 12);
+  assert.equal(mixedReadback.ambiguousTotalCards, 1);
+  assert.equal(mixedReadback.unresolvedTotalCards, 3);
+  assert.equal(
+    mixedReadback.rows.some(
+      (row) => row.canonicalCardId === f.deadlyBalanceCanonical.id && row.quantity === 2
+    ),
+    true
+  );
+
+  const toastMsg = formatSharedDeckImportToastMessage({
+    mode: 'new',
+    targetDeckName: mixedNewResult.targetDeckName,
+    plan: mixedNewResult.plan,
+  });
+  assert.equal(toastMsg.includes('9 imported'), true);
+  assert.equal(toastMsg.includes('1 ambiguous preserved'), true);
+  assert.equal(toastMsg.includes('6 unresolved preserved'), true);
+  assert.equal(toastMsg.includes('capped/skipped:'), true);
+});
+
+test('Gate 3 Stage 4: Merge copy limits, empty/partial decks, replacement safety, and App.tsx Stage 4 wiring', () => {
+  const f = buildSyntheticFixtures();
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.meteowurmCanonical.id]: f.meteowurmCanonical,
+      [f.restrictedDragon.id]: f.restrictedDragon,
+      [f.leoBs62.id]: f.leoBs62,
+      [f.leoBs70.id]: f.leoBs70,
+      [f.tokenSpirit.id]: f.tokenSpirit,
+      [f.bannedSorcery.id]: f.bannedSorcery,
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+    },
+    allCards: [
+      f.meteowurmCanonical,
+      f.restrictedDragon,
+      f.leoBs62,
+      f.leoBs70,
+      f.tokenSpirit,
+      f.bannedSorcery,
+      f.deadlyBalanceDirectIdCanonical,
+      f.flameTempestCanonical,
+    ],
+    legacyIdAliases: {
+      'legacy-meteor': {
+        legacyId: 'legacy-meteor',
+        canonicalCardId: f.meteowurmCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-016',
+          setCode: 'BS01',
+          name: f.meteowurmCanonical.name,
+        },
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: 'bs01-125',
+        canonicalIdentity: { cardNumber: 'BS01-125', setCode: 'BS01', name: 'Deadly Balance' },
+        legacyTargetCardId: 'bs01-bs01-122',
+        legacyIdentity: { cardNumber: 'BS01-122', setCode: 'BS01', name: 'Flame Tempest' },
+      },
+    },
+  };
+
+  const existingActiveDeck: Deck = {
+    id: 'active-deck-1',
+    name: 'Active Red',
+    format: 'Eternal',
+    archetype: 'Red',
+    updatedAt: '2026-12-05',
+    entries: [
+      { cardId: 'legacy-meteor', quantity: 2 },
+      { cardId: 'existing-unresolved', quantity: 2 },
+      { cardId: 'bs01-125', quantity: 1 }, // ambiguous preserved
+    ],
+  };
+
+  // 1) Merge enforces combined copy limits across aliases and keeps existing + incoming preserved entries
+  //    Also verifies hinted Case C Deadly Balance (bs01-125) merges safely alongside unhinted ambiguous bs01-125
+  const mergePayload: SharedDeckPayload = {
+    v: 1,
+    name: 'Shared Merge',
+    format: 'Eternal',
+    archetype: 'Red',
+    entries: [
+      {
+        cardId: f.meteowurmCanonical.id,
+        cardNumber: 'BS01-016',
+        name: f.meteowurmCanonical.name,
+        quantity: 3, // combined 2 + 3 -> clamped to 3 (+1 net)
+      },
+      {
+        cardId: f.restrictedDragon.id,
+        cardNumber: f.restrictedDragon.cardNumber,
+        name: f.restrictedDragon.name,
+        quantity: 2, // Restricted <1> -> clamped to 1
+      },
+      {
+        cardId: 'bs01-125',
+        cardNumber: 'BS01-125',
+        name: 'Deadly Balance',
+        quantity: 2, // verified Case C collision via hints -> added (+2)
+      },
+      {
+        cardId: 'incoming-unresolved-99',
+        cardNumber: 'BS99-099',
+        name: 'Unresolved Incoming',
+        quantity: 2,
+      },
+      {
+        cardId: 'bs01-125',
+        cardNumber: '',
+        name: 'Unknown Card',
+        quantity: 1,
+      },
+    ],
+  };
+
+  const merged = applySharedDeckImportToDecks({
+    decks: [existingActiveDeck],
+    activeDeckId: existingActiveDeck.id,
+    sharedDeck: mergePayload,
+    mode: 'merge',
+    catalog,
+    updatedAt: '2026-12-06',
+  });
+  assert.equal(merged.changed, true);
+  // Catalog above has ONLY colliding bs01-125 (no non-colliding canonical ID for Deadly Balance),
+  // so post-save readback fails closed and preserves hinted bs01-125 as ambiguous rather than falsely counting it as imported.
+  assert.equal(merged.plan.importedResolvedTotalCards, 2); // +1 Meteowurm, +1 Restricted Wyvern
+  assert.equal(merged.plan.preservedUnresolvedTotalCards, 2);
+  assert.equal(merged.plan.preservedAmbiguousTotalCards, 3); // 2 failed-readback Deadly Balance + 1 unknown bs01-125
+  assert.deepEqual(merged.plan.cappedCards, [
+    f.meteowurmCanonical.name,
+    'Restricted Wyvern',
+  ]);
+  assert.deepEqual(merged.decks[0].entries, [
+    { cardId: f.meteowurmCanonical.id, quantity: 3 },
+    { cardId: 'existing-unresolved', quantity: 2 },
+    { cardId: 'bs01-125', quantity: 1 },
+    { cardId: f.restrictedDragon.id, quantity: 1 },
+    { cardId: 'bs01-125', quantity: 2 },
+    { cardId: 'incoming-unresolved-99', quantity: 2 },
+    { cardId: 'bs01-125', quantity: 1 },
+  ]);
+
+  // 2) Partially resolvable / unresolved-only shared deck imports cleanly without discarding entries
+  const unresolvedOnlyPayload: SharedDeckPayload = {
+    v: 1,
+    name: 'All Unresolved Share',
+    format: 'Standard',
+    archetype: 'Mystery',
+    entries: [
+      { cardId: 'unknown-a', cardNumber: 'BS90-001', name: 'Unknown A', quantity: 3 },
+      { cardId: 'bs01-125', cardNumber: '', name: 'Unknown Card', quantity: 2 },
+    ],
+  };
+  const unresolvedImport = applySharedDeckImportToDecks({
+    decks: [existingActiveDeck],
+    activeDeckId: existingActiveDeck.id,
+    sharedDeck: unresolvedOnlyPayload,
+    mode: 'new',
+    catalog,
+    updatedAt: '2026-12-06',
+    newDeckId: 'deck-unresolved-new',
+  });
+  assert.equal(unresolvedImport.changed, true);
+  assert.equal(unresolvedImport.plan.importedResolvedTotalCards, 0);
+  assert.equal(unresolvedImport.plan.preservedUnresolvedTotalCards, 3);
+  assert.equal(unresolvedImport.plan.preservedAmbiguousTotalCards, 2);
+  assert.deepEqual(unresolvedImport.decks[0].entries, [
+    { cardId: 'unknown-a', quantity: 3 },
+    { cardId: 'bs01-125', quantity: 2 },
+  ]);
+
+  // 3) Empty shared deck, token/banned-only shared deck, and missing target deck never overwrite existing decks
+  const emptyPayload: SharedDeckPayload = {
+    v: 1,
+    name: 'Empty',
+    format: 'Standard',
+    archetype: 'None',
+    entries: [],
+  };
+  const emptyReplace = applySharedDeckImportToDecks({
+    decks: [existingActiveDeck],
+    activeDeckId: existingActiveDeck.id,
+    sharedDeck: emptyPayload,
+    mode: 'replace',
+    catalog,
+  });
+  assert.equal(emptyReplace.changed, false);
+  assert.equal(emptyReplace.plan.valid, false);
+  assert.equal(emptyReplace.plan.reason, 'empty_shared_deck');
+  assert.deepEqual(emptyReplace.decks, [existingActiveDeck]);
+
+  const tokenOnlyPayload: SharedDeckPayload = {
+    v: 1,
+    name: 'Tokens Only',
+    format: 'Eternal',
+    archetype: 'Token',
+    entries: [
+      { cardId: f.tokenSpirit.id, cardNumber: f.tokenSpirit.cardNumber, name: f.tokenSpirit.name, quantity: 2 },
+      { cardId: f.bannedSorcery.id, cardNumber: f.bannedSorcery.cardNumber, name: f.bannedSorcery.name, quantity: 1 },
+    ],
+  };
+  const tokenReplace = applySharedDeckImportToDecks({
+    decks: [existingActiveDeck],
+    activeDeckId: existingActiveDeck.id,
+    sharedDeck: tokenOnlyPayload,
+    mode: 'replace',
+    catalog,
+  });
+  assert.equal(tokenReplace.changed, false);
+  assert.equal(tokenReplace.plan.valid, false);
+  assert.equal(tokenReplace.plan.reason, 'no_importable_cards');
+  assert.deepEqual(tokenReplace.decks, [existingActiveDeck]);
+
+  const missingTargetReplace = applySharedDeckImportToDecks({
+    decks: [existingActiveDeck],
+    activeDeckId: 'non-existent-deck-id',
+    sharedDeck: mergePayload,
+    mode: 'replace',
+    catalog,
+  });
+  assert.equal(missingTargetReplace.changed, false);
+  assert.equal(missingTargetReplace.plan.valid, false);
+  assert.equal(missingTargetReplace.plan.reason, 'missing_target_deck');
+  assert.deepEqual(missingTargetReplace.decks, [existingActiveDeck]);
+
+  assert.equal(
+    formatSharedDeckImportToastMessage({
+      mode: 'replace',
+      targetDeckName: existingActiveDeck.name,
+      plan: tokenReplace.plan,
+    }).includes('existing decks unchanged'),
+    true
+  );
+
+  // 4) Contract check: App.tsx wires sharedDeckResolution -> resolveSharedDeckPayload and handleConfirmSharedImport -> Stage 4 helpers
+  const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+  assert.equal(
+    appSource.includes('resolveSharedDeckPayload(pendingSharedDeck.entries, resolutionCatalog)'),
+    true
+  );
+  assert.equal(appSource.includes('applySharedDeckImportToDecks({'), true);
+  assert.equal(appSource.includes('formatSharedDeckImportToastMessage({'), true);
+  assert.equal(appSource.includes('disabled={!sharedDeckImportPreview.valid}'), true);
+  assert.equal(
+    buildSharedDeckImportPlan({
+      sharedDeck: null,
+      sharedResolution: null,
+      existingEntries: existingActiveDeck.entries,
+      mode: 'replace',
+      catalog,
+    }).valid,
+    false
+  );
+});
+
+test('Gate 3 Stage 4 correction: Case C hinted imports persist via non-colliding canonical ID and survive save/reload, edits, merge limits, exports, and sharing', () => {
+  const f = buildSyntheticFixtures();
+  const reprintDifferentSetDeadlyBalance = makeSyntheticCard({
+    id: 'bsc44-bs01-125',
+    cardNumber: 'BS01-125',
+    setCode: 'BSC44',
+    name: 'Deadly Balance',
+    type: 'Magic',
+    color: 'Purple',
+    cost: 3,
+    formats: ['Eternal'],
+  });
+  const deadlyBalanceRevival = makeSyntheticCard({
+    id: 'bs01-bs01-125-rv',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Deadly Balance (Revival)',
+    type: 'Magic',
+    color: 'Purple',
+    cost: 3,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+
+  // Catalog WITH exact non-colliding canonical bs01-bs01-125 (plus different-set reprint BSC44 & Revival that MUST NOT be substituted)
+  const recoverableCaseCCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.deadlyBalanceCanonical.id]: f.deadlyBalanceCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [reprintDifferentSetDeadlyBalance.id]: reprintDifferentSetDeadlyBalance,
+      [deadlyBalanceRevival.id]: deadlyBalanceRevival,
+    },
+    allCards: [
+      f.deadlyBalanceDirectIdCanonical,
+      f.deadlyBalanceCanonical,
+      f.flameTempestCanonical,
+      reprintDifferentSetDeadlyBalance,
+      deadlyBalanceRevival,
+    ],
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: 'bs01-125',
+        canonicalIdentity: { cardNumber: 'BS01-125', setCode: 'BS01', name: 'Deadly Balance' },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: { cardNumber: 'BS01-122', setCode: 'BS01', name: 'Flame Tempest' },
+      },
+    },
+  };
+
+  const hintedShared: SharedDeckPayload = {
+    v: 1,
+    name: 'Case C Roundtrip',
+    format: 'Eternal',
+    archetype: 'Purple',
+    entries: [
+      { cardId: 'bs01-125', cardNumber: 'BS01-125', name: 'Deadly Balance', quantity: 2 },
+    ],
+  };
+
+  // 1) New & Replace modes resolve to exact non-colliding canonical ID bs01-bs01-125 (never BSC44 or Revival)
+  for (const mode of ['new', 'replace'] as const) {
+    const baseDeck: Deck = {
+      id: 'target-1',
+      name: 'Old Deck',
+      format: 'Eternal',
+      archetype: 'Red',
+      updatedAt: '2026-12-05',
+      entries: [{ cardId: f.flameTempestCanonical.id, quantity: 3 }],
+    };
+    const res = applySharedDeckImportToDecks({
+      decks: mode === 'new' ? [] : [baseDeck],
+      activeDeckId: mode === 'new' ? '' : baseDeck.id,
+      sharedDeck: hintedShared,
+      mode,
+      catalog: recoverableCaseCCatalog,
+      updatedAt: '2026-12-06',
+      newDeckId: 'deck-c-new',
+    });
+    assert.equal(res.changed, true);
+    assert.equal(res.plan.importedResolvedTotalCards, 2);
+    assert.equal(res.plan.preservedAmbiguousTotalCards, 0);
+    assert.deepEqual(res.decks[0].entries, [{ cardId: f.deadlyBalanceCanonical.id, quantity: 2 }]);
+
+    // Simulate save -> reload via localStorage hydration without hints
+    const reloaded = hydrateSavedDecksFromStorage(JSON.stringify(res.decks));
+    const readbackSummary = aggregateDeckEntries(reloaded[0].entries, recoverableCaseCCatalog);
+    assert.equal(readbackSummary.resolvedTotalCards, 2);
+    assert.equal(readbackSummary.ambiguousTotalCards, 0);
+    assert.equal(readbackSummary.rows[0].canonicalCardId, f.deadlyBalanceCanonical.id);
+    assert.equal(readbackSummary.rows[0].card.name, 'Deadly Balance');
+    assert.equal(readbackSummary.rows[0].card.setCode, 'BS01');
+
+    // Quantity updates (+1 / -1) work after reload
+    const inc = applyDeckQtyUpdate(reloaded[0].entries, f.deadlyBalanceCanonical.id, 1, recoverableCaseCCatalog);
+    assert.equal(inc.changed, true);
+    assert.equal(inc.nextQty, 3);
+    const dec = applyDeckQtyUpdate(inc.entries, f.deadlyBalanceCanonical.id, -2, recoverableCaseCCatalog);
+    assert.equal(dec.changed, true);
+    assert.equal(dec.nextQty, 1);
+
+    // Export (JSON/CSV) & future share link serialization keep the imported card
+    const exportRows = readbackSummary.rows.map((r) => ({ card: r.card, quantity: r.quantity }));
+    const jsonOut = buildDeckJsonString(reloaded[0], exportRows);
+    const csvOut = buildDeckCsvString(reloaded[0], exportRows);
+    assert.equal(jsonOut.includes(f.deadlyBalanceCanonical.id), true);
+    assert.equal(csvOut.includes('Deadly Balance'), true);
+
+    const encoded = encodeSharedDeck(reloaded[0], exportRows);
+    const decoded = decodeSharedDeck(encoded);
+    assert.ok(decoded);
+    assert.equal(decoded!.v, 1);
+    assert.equal(decoded!.entries[0].cardId, f.deadlyBalanceCanonical.id);
+    assert.equal(decoded!.entries[0].quantity, 2);
+  }
+
+  // 2) Repeat Merge mode combines quantities and enforces max 3 copies without duplicate entries
+  const firstImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: hintedShared,
+    mode: 'new',
+    catalog: recoverableCaseCCatalog,
+    updatedAt: '2026-12-06',
+    newDeckId: 'deck-c-merge-base',
+  });
+  const secondMerge = applySharedDeckImportToDecks({
+    decks: firstImport.decks,
+    activeDeckId: firstImport.activeDeckId,
+    sharedDeck: hintedShared, // +2 more Deadly Balance (2 + 2 -> clamped to 3)
+    mode: 'merge',
+    catalog: recoverableCaseCCatalog,
+    updatedAt: '2026-12-06',
+  });
+  assert.equal(secondMerge.changed, true);
+  assert.equal(secondMerge.plan.importedResolvedTotalCards, 1);
+  assert.deepEqual(secondMerge.plan.cappedCards, ['Deadly Balance']);
+  assert.deepEqual(secondMerge.decks[0].entries, [
+    { cardId: f.deadlyBalanceCanonical.id, quantity: 3 },
+  ]);
+  const mergeReadback = aggregateDeckEntries(secondMerge.decks[0].entries, recoverableCaseCCatalog);
+  assert.equal(mergeReadback.resolvedTotalCards, 3);
+  assert.equal(mergeReadback.rows.length, 1);
+});
+
+test('Gate 3 Stage 4 correction: Unrecoverable Case C fails closed to ambiguous, unverified inputs cannot bypass verification, and preserved IDs clamp safely', () => {
+  const f = buildSyntheticFixtures();
+
+  // Catalog with ONLY colliding bs01-125 (and a BSC44 reprint that must NOT substitute for BS01)
+  const bsc44Deadly = makeSyntheticCard({
+    id: 'bsc44-bs01-125',
+    cardNumber: 'BS01-125',
+    setCode: 'BSC44',
+    name: 'Deadly Balance',
+    type: 'Magic',
+    color: 'Purple',
+    formats: ['Eternal'],
+  });
+  const unrecoverableCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [bsc44Deadly.id]: bsc44Deadly,
+    },
+    allCards: [f.deadlyBalanceDirectIdCanonical, f.flameTempestCanonical, bsc44Deadly],
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: 'bs01-125',
+        canonicalIdentity: { cardNumber: 'BS01-125', setCode: 'BS01', name: 'Deadly Balance' },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: { cardNumber: 'BS01-122', setCode: 'BS01', name: 'Flame Tempest' },
+      },
+    },
+  };
+
+  const hintedShared: SharedDeckPayload = {
+    v: 1,
+    name: 'Unrecoverable Case C',
+    format: 'Eternal',
+    archetype: 'Purple',
+    entries: [
+      { cardId: 'bs01-125', cardNumber: 'BS01-125', name: 'Deadly Balance', quantity: 2 },
+    ],
+  };
+
+  // Preview + verifyPersistableSharedDeckResolution downgrade unrecoverable Case C to ambiguous
+  const rawSharedRes = resolveSharedDeckPayload(hintedShared.entries, unrecoverableCatalog);
+  const persistableRes = verifyPersistableSharedDeckResolution(rawSharedRes, unrecoverableCatalog);
+  assert.equal(persistableRes.summary.resolvedTotalCards, 0);
+  assert.equal(persistableRes.summary.ambiguousTotalCards, 2);
+
+  for (const mode of ['new', 'replace', 'merge'] as const) {
+    const existing: Deck = {
+      id: 'existing-1',
+      name: 'Existing',
+      format: 'Eternal',
+      archetype: 'Red',
+      updatedAt: '2026-12-05',
+      entries: [{ cardId: f.flameTempestCanonical.id, quantity: 1 }],
+    };
+    const res = applySharedDeckImportToDecks({
+      decks: mode === 'new' ? [] : [existing],
+      activeDeckId: mode === 'new' ? '' : existing.id,
+      sharedDeck: hintedShared,
+      mode,
+      catalog: unrecoverableCatalog,
+      updatedAt: '2026-12-06',
+      newDeckId: 'new-ambig',
+    });
+    assert.equal(res.changed, true);
+    assert.equal(res.plan.importedResolvedTotalCards, 0);
+    assert.equal(res.plan.preservedAmbiguousTotalCards, 2);
+    const toast = formatSharedDeckImportToastMessage({
+      mode,
+      targetDeckName: res.targetDeckName,
+      plan: res.plan,
+    });
+    assert.equal(toast.includes('0 imported'), true);
+    assert.equal(toast.includes('2 ambiguous preserved'), true);
+  }
+
+  // Duplicate ambiguous non-colliding canonical IDs also fail closed instead of guessing
+  const duplicateCanonicalA = makeSyntheticCard({
+    id: 'bs01-bs01-125-dup-a',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Deadly Balance',
+    type: 'Magic',
+    color: 'Purple',
+  });
+  const duplicateCanonicalB = makeSyntheticCard({
+    id: 'bs01-bs01-125-dup-b',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Deadly Balance',
+    type: 'Magic',
+    color: 'Purple',
+  });
+  const dupCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      ...unrecoverableCatalog.cardsById,
+      [duplicateCanonicalA.id]: duplicateCanonicalA,
+      [duplicateCanonicalB.id]: duplicateCanonicalB,
+    },
+    allCards: [...(unrecoverableCatalog.allCards || []), duplicateCanonicalA, duplicateCanonicalB],
+    collidingDirectIds: unrecoverableCatalog.collidingDirectIds,
+  };
+  const dupVerified = verifyPersistableSharedDeckResolution(
+    resolveSharedDeckPayload(hintedShared.entries, dupCatalog),
+    dupCatalog
+  );
+  assert.equal(dupVerified.summary.resolvedTotalCards, 0);
+  assert.equal(dupVerified.summary.ambiguousTotalCards, 2);
+
+  // Defense in depth: forged unverified object cannot bypass resolveDeckEntryCard in buildPersistableSharedDeckEntries,
+  // and buildImportedDeckEntries always verifies colliding IDs
+  const unverifiedAttempt = buildPersistableSharedDeckEntries(
+    rawSharedRes as unknown as PersistableSharedDeckResult,
+    [],
+    'new',
+    unrecoverableCatalog
+  );
+  assert.deepEqual(unverifiedAttempt.entries, []);
+
+  const normalImportBlocked = buildImportedDeckEntries(
+    [{ card: f.deadlyBalanceDirectIdCanonical, quantity: 2 }],
+    [],
+    'new',
+    unrecoverableCatalog
+  );
+  assert.deepEqual(normalImportBlocked.entries, []);
+
+  // Preserved cardId > 128 chars is clamped cleanly without changing valid shorter IDs
+  const longUnknownId = `unknown-${'x'.repeat(160)}`;
+  const longShared: SharedDeckPayload = {
+    v: 1,
+    name: 'Long Unknown ID',
+    format: 'Eternal',
+    archetype: 'Mixed',
+    entries: [
+      { cardId: longUnknownId, cardNumber: '', name: 'Long Unknown', quantity: 1 },
+      { cardId: 'short-unknown-id', cardNumber: '', name: 'Short Unknown', quantity: 1 },
+    ],
+  };
+  const longImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: longShared,
+    mode: 'new',
+    catalog: unrecoverableCatalog,
+    newDeckId: 'deck-long-id',
+  });
+  assert.equal(longImport.decks[0].entries[0].cardId.length, 128);
+  assert.equal(longImport.decks[0].entries[1].cardId, 'short-unknown-id');
+});
+
+test('Gate 3 Stage 4 hardening (Findings 1 & 3): deterministic overlong ID shortening, trim-before-clamp, and collision fail-closed behavior', () => {
+  const f = buildSyntheticFixtures();
+  const baseCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.meteowurmCanonical.id]: f.meteowurmCanonical,
+    },
+    allCards: [f.meteowurmCanonical],
+  };
+
+  // Finding 3: Leading/trailing whitespace must NOT consume the 128-character budget
+  const exact128Id = `exact128-${'a'.repeat(MAX_PRESERVED_CARD_ID_LENGTH - 'exact128-'.length)}`;
+  assert.equal(exact128Id.length, MAX_PRESERVED_CARD_ID_LENGTH);
+  const paddedExact128Import = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'Whitespace 128 Test',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [
+        { cardId: `   ${exact128Id}   `, cardNumber: '', name: 'Padded 128', quantity: 2 },
+      ],
+    },
+    mode: 'new',
+    catalog: baseCatalog,
+    newDeckId: 'deck-pad-128',
+  });
+  assert.equal(paddedExact128Import.decks[0].entries[0].cardId, exact128Id);
+  assert.equal(paddedExact128Import.decks[0].entries[0].cardId.length, 128);
+
+  // Two overlong IDs sharing the exact same first 128 characters but different endings
+  const sharedPrefix128 = `overlong-shared-${'x'.repeat(112)}`;
+  assert.equal(sharedPrefix128.length, 128);
+  const overlongEndingA = `${sharedPrefix128}-variant-alpha`;
+  const overlongEndingB = `${sharedPrefix128}-variant-bravo`;
+
+  const samePrefixImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'Shared Prefix Overlong',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [
+        { cardId: overlongEndingA, cardNumber: '', name: 'Overlong A', quantity: 2 },
+        { cardId: overlongEndingB, cardNumber: '', name: 'Overlong B', quantity: 1 },
+      ],
+    },
+    mode: 'new',
+    catalog: baseCatalog,
+    newDeckId: 'deck-same-prefix',
+  });
+  assert.equal(samePrefixImport.decks[0].entries.length, 2);
+  const shortA = samePrefixImport.decks[0].entries[0].cardId;
+  const shortB = samePrefixImport.decks[0].entries[1].cardId;
+  assert.notEqual(shortA, shortB);
+  assert.equal(shortA.length <= MAX_PRESERVED_CARD_ID_LENGTH, true);
+  assert.equal(shortB.length <= MAX_PRESERVED_CARD_ID_LENGTH, true);
+  assert.equal(shortA.startsWith('overlong-shared-'), true);
+  assert.equal(shortB.startsWith('overlong-shared-'), true);
+  assert.equal(samePrefixImport.decks[0].entries[0].quantity, 2);
+  assert.equal(samePrefixImport.decks[0].entries[1].quantity, 1);
+
+  // Decrementing/removing shortA must NOT touch shortB
+  const afterDecA = applyDeckQtyUpdate(
+    samePrefixImport.decks[0].entries,
+    shortA,
+    -2,
+    baseCatalog
+  );
+  assert.equal(afterDecA.changed, true);
+  assert.deepEqual(afterDecA.entries, [{ cardId: shortB, quantity: 1 }]);
+
+  // Two overlong IDs with different leading whitespace and distinct trimmed values
+  const wsOverlongImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'WS Overlong',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [
+        { cardId: `  ${overlongEndingA}`, cardNumber: '', name: 'WS A', quantity: 1 },
+        { cardId: `    ${overlongEndingB}  `, cardNumber: '', name: 'WS B', quantity: 3 },
+      ],
+    },
+    mode: 'new',
+    catalog: baseCatalog,
+    newDeckId: 'deck-ws-overlong',
+  });
+  assert.equal(wsOverlongImport.decks[0].entries[0].cardId, shortA);
+  assert.equal(wsOverlongImport.decks[0].entries[1].cardId, shortB);
+  assert.notEqual(
+    wsOverlongImport.decks[0].entries[0].cardId,
+    wsOverlongImport.decks[0].entries[1].cardId
+  );
+
+  // Repeated occurrences of the same original overlong ID keep the same shortened ID & preserve rows
+  const repeatedImport = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'Repeated Overlong',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [
+        { cardId: overlongEndingA, cardNumber: '', name: 'Repeat 1', quantity: 1 },
+        { cardId: ` ${overlongEndingA} `, cardNumber: '', name: 'Repeat 2', quantity: 2 },
+      ],
+    },
+    mode: 'new',
+    catalog: baseCatalog,
+    newDeckId: 'deck-repeat-overlong',
+  });
+  assert.equal(repeatedImport.decks[0].entries.length, 2);
+  assert.equal(repeatedImport.decks[0].entries[0].cardId, shortA);
+  assert.equal(repeatedImport.decks[0].entries[1].cardId, shortA);
+  assert.equal(repeatedImport.decks[0].entries[0].quantity, 1);
+  assert.equal(repeatedImport.decks[0].entries[1].quantity, 2);
+
+  // Shortened ID colliding with an existing 128-character ID (both in same import & merge mode)
+  const colliding128Literal = clampPreservedCardId(overlongEndingA);
+  assert.equal(colliding128Literal, shortA);
+  assert.equal(colliding128Literal.length, 128);
+
+  // Case 1: Same import contains both overlongEndingA and literal 128-char colliding128Literal (overlong first)
+  const inImportCollision = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'In-Import Hash Collision',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [
+        { cardId: overlongEndingA, cardNumber: '', name: 'Overlong Entry', quantity: 2 },
+        { cardId: colliding128Literal, cardNumber: '', name: 'Exact 128 Entry', quantity: 1 },
+      ],
+    },
+    mode: 'new',
+    catalog: baseCatalog,
+    newDeckId: 'deck-in-import-collision',
+  });
+  assert.equal(inImportCollision.decks[0].entries.length, 2);
+  const disambiguatedOverlongId = inImportCollision.decks[0].entries[0].cardId;
+  const keptLiteralId = inImportCollision.decks[0].entries[1].cardId;
+  assert.equal(keptLiteralId, colliding128Literal);
+  assert.notEqual(disambiguatedOverlongId, colliding128Literal);
+  assert.equal(disambiguatedOverlongId.length <= MAX_PRESERVED_CARD_ID_LENGTH, true);
+  assert.equal(inImportCollision.decks[0].entries[0].quantity, 2);
+  assert.equal(inImportCollision.decks[0].entries[1].quantity, 1);
+
+  // Case 2: Merge mode where existing deck already has literal 128-char ID colliding128Literal
+  const existingDeckWith128: Deck = {
+    id: 'deck-existing-128',
+    name: 'Existing 128 Deck',
+    format: 'Eternal',
+    archetype: 'Mixed',
+    updatedAt: '2026-12-06',
+    entries: [{ cardId: colliding128Literal, quantity: 2 }],
+  };
+  const mergeCollision = applySharedDeckImportToDecks({
+    decks: [existingDeckWith128],
+    activeDeckId: existingDeckWith128.id,
+    sharedDeck: {
+      v: 1,
+      name: 'Incoming Overlong Colliding With Existing 128',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [{ cardId: overlongEndingA, cardNumber: '', name: 'Incoming Overlong', quantity: 1 }],
+    },
+    mode: 'merge',
+    catalog: baseCatalog,
+  });
+  assert.equal(mergeCollision.decks[0].entries.length, 2);
+  assert.deepEqual(mergeCollision.decks[0].entries[0], {
+    cardId: colliding128Literal,
+    quantity: 2,
+  });
+  assert.notEqual(mergeCollision.decks[0].entries[1].cardId, colliding128Literal);
+  assert.equal(mergeCollision.decks[0].entries[1].quantity, 1);
+  assert.equal(
+    mergeCollision.decks[0].entries[1].cardId.length <= MAX_PRESERVED_CARD_ID_LENGTH,
+    true
+  );
+
+  // Decrementing/removing existing 128-char entry never merges or deletes the overlong entry
+  const decLiteralOnly = applyDeckQtyUpdate(
+    mergeCollision.decks[0].entries,
+    colliding128Literal,
+    -2,
+    baseCatalog
+  );
+  assert.equal(decLiteralOnly.changed, true);
+  assert.deepEqual(decLiteralOnly.entries, [
+    { cardId: mergeCollision.decks[0].entries[1].cardId, quantity: 1 },
+  ]);
+
+  // Shortened ID can never accidentally match a catalog card ID and auto-resolve
+  const adversarialCatalogCard = makeSyntheticCard({
+    id: colliding128Literal,
+    cardNumber: 'BS01-099',
+    name: 'Adversarial Card',
+  });
+  const catalogCollision = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: {
+      v: 1,
+      name: 'Catalog Collision Avoidance',
+      format: 'Eternal',
+      archetype: 'Mixed',
+      entries: [{ cardId: overlongEndingA, cardNumber: '', name: 'Should Not Resolve', quantity: 2 }],
+    },
+    mode: 'new',
+    catalog: {
+      cardsById: {
+        ...baseCatalog.cardsById,
+        [adversarialCatalogCard.id]: adversarialCatalogCard,
+      },
+      allCards: [...(baseCatalog.allCards || []), adversarialCatalogCard],
+    },
+    newDeckId: 'deck-cat-collision',
+  });
+  assert.equal(catalogCollision.plan.importedResolvedTotalCards, 0);
+  assert.equal(catalogCollision.plan.preservedUnresolvedTotalCards, 2);
+  assert.notEqual(catalogCollision.decks[0].entries[0].cardId, colliding128Literal);
+  assert.equal(
+    resolveDeckEntryCard(catalogCollision.decks[0].entries[0], {
+      cardsById: {
+        ...baseCatalog.cardsById,
+        [adversarialCatalogCard.id]: adversarialCatalogCard,
+      },
+    }).status,
+    'unresolved'
+  );
+});
+
+test('Gate 3 Stage 4 hardening (Finding 2): isExactSamePersistableCard requires explicit matching setCode and meaningful English or Japanese name', () => {
+  const f = buildSyntheticFixtures();
+  const baseCard = makeSyntheticCard({
+    id: 'bs01-bs01-125',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Deadly Balance',
+    jpName: 'デッドリーバランス',
+    type: 'Magic',
+    color: 'Purple',
+  });
+
+  // 1) Valid explicit matching setCode (including spacing normalization "BS 1" -> "BS01") + meaningful English name
+  const validSpacedSet = makeSyntheticCard({
+    id: 'bs01-bs01-125-alt',
+    cardNumber: 'BS01-125',
+    setCode: 'BS 1',
+    name: 'Deadly Balance',
+    jpName: '',
+    type: 'Magic',
+    color: 'Purple',
+  });
+  assert.equal(isExactSamePersistableCard(baseCard, validSpacedSet), true);
+
+  // 2) Missing or placeholder setCodes must NEVER infer from cardNumber ("BS01-125")
+  for (const badSet of ['', '   ', 'WIKI', 'UNSET', 'NONE', 'N/A', 'UNKNOWN']) {
+    const missingSetCandidate = makeSyntheticCard({
+      id: 'bad-set-cand',
+      cardNumber: 'BS01-125',
+      setCode: badSet,
+      name: 'Deadly Balance',
+      jpName: 'デッドリーバランス',
+    });
+    assert.equal(
+      isExactSamePersistableCard(baseCard, missingSetCandidate),
+      false,
+      `Expected missing/placeholder setCode "${badSet}" on b to fail`
+    );
+    assert.equal(
+      isExactSamePersistableCard(missingSetCandidate, baseCard),
+      false,
+      `Expected missing/placeholder setCode "${badSet}" on a to fail`
+    );
+  }
+
+  // 3) Both empty English names & empty jpName -> reject; both "Unknown Card" & empty jpName -> reject
+  const emptyNameA = makeSyntheticCard({
+    id: 'empty-a',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: '',
+    jpName: '',
+  });
+  const emptyNameB = makeSyntheticCard({
+    id: 'empty-b',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: '',
+    jpName: '',
+  });
+  assert.equal(isExactSamePersistableCard(emptyNameA, emptyNameB), false);
+
+  const unknownNameA = makeSyntheticCard({
+    id: 'unknown-a',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Unknown Card',
+    jpName: '',
+  });
+  const unknownNameB = makeSyntheticCard({
+    id: 'unknown-b',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Unknown Card',
+    jpName: '',
+  });
+  assert.equal(isExactSamePersistableCard(unknownNameA, unknownNameB), false);
+
+  // 4) One real English name + one "Unknown Card" (without matching jpName) -> reject
+  const realEnglishNoJp = makeSyntheticCard({
+    id: 'real-no-jp',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Deadly Balance',
+    jpName: '',
+  });
+  assert.equal(isExactSamePersistableCard(realEnglishNoJp, unknownNameB), false);
+  assert.equal(isExactSamePersistableCard(unknownNameB, realEnglishNoJp), false);
+
+  // 5) Matching meaningful Japanese names when English names are unavailable or placeholder -> accept
+  const jpOnlyA = makeSyntheticCard({
+    id: 'jp-only-a',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: '',
+    jpName: 'デッドリーバランス',
+  });
+  const jpOnlyB = makeSyntheticCard({
+    id: 'jp-only-b',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Unknown Card',
+    jpName: 'デッドリーバランス',
+  });
+  assert.equal(isExactSamePersistableCard(jpOnlyA, jpOnlyB), true);
+  assert.equal(isExactSamePersistableCard(baseCard, jpOnlyB), true);
+
+  // Contradicting English names must still reject even if jpName matches
+  const wrongEnglishSameJp = makeSyntheticCard({
+    id: 'wrong-en',
+    cardNumber: 'BS01-125',
+    setCode: 'BS01',
+    name: 'Flame Tempest',
+    jpName: 'デッドリーバランス',
+  });
+  assert.equal(isExactSamePersistableCard(baseCard, wrongEnglishSameJp), false);
+
+  // 6) End-to-end Case C verification: placeholder-set canonical candidate cannot rescue Case C collision,
+  //    whereas explicit valid matching-set candidate succeeds.
+  const collisionDef = {
+    'bs01-125': {
+      collidingId: 'bs01-125',
+      canonicalCardId: 'bs01-125',
+      canonicalIdentity: { cardNumber: 'BS01-125', setCode: 'BS01', name: 'Deadly Balance' },
+      legacyTargetCardId: f.flameTempestCanonical.id,
+      legacyIdentity: { cardNumber: 'BS01-122', setCode: 'BS01', name: 'Flame Tempest' },
+    },
+  };
+  const wikiSetDeadlyCanon = makeSyntheticCard({
+    id: 'bs01-bs01-125-wiki-bad',
+    cardNumber: 'BS01-125',
+    setCode: 'WIKI',
+    name: 'Deadly Balance',
+    jpName: 'デッドリーバランス',
+    type: 'Magic',
+    color: 'Purple',
+  });
+  const badSetCaseCCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [wikiSetDeadlyCanon.id]: wikiSetDeadlyCanon,
+    },
+    allCards: [f.deadlyBalanceDirectIdCanonical, f.flameTempestCanonical, wikiSetDeadlyCanon],
+    collidingDirectIds: collisionDef,
+  };
+  const hintedCaseCEntries = [
+    { cardId: 'bs01-125', cardNumber: 'BS01-125', name: 'Deadly Balance', quantity: 2 },
+  ];
+  const blockedWikiSetVerified = verifyPersistableSharedDeckResolution(
+    resolveSharedDeckPayload(hintedCaseCEntries, badSetCaseCCatalog),
+    badSetCaseCCatalog
+  );
+  assert.equal(blockedWikiSetVerified.summary.resolvedTotalCards, 0);
+  assert.equal(blockedWikiSetVerified.summary.ambiguousTotalCards, 2);
+
+  // Valid explicit BS01 canonical candidate succeeds cleanly
+  const validCaseCCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.deadlyBalanceCanonical.id]: f.deadlyBalanceCanonical,
+    },
+    allCards: [
+      f.deadlyBalanceDirectIdCanonical,
+      f.flameTempestCanonical,
+      f.deadlyBalanceCanonical,
+    ],
+    collidingDirectIds: collisionDef,
+  };
+  const recoveredVerified = verifyPersistableSharedDeckResolution(
+    resolveSharedDeckPayload(hintedCaseCEntries, validCaseCCatalog),
+    validCaseCCatalog
+  );
+  assert.equal(recoveredVerified.summary.resolvedTotalCards, 2);
+  assert.equal(recoveredVerified.summary.ambiguousTotalCards, 0);
+  assert.equal(recoveredVerified.matchedEntries[0].resolution.status, 'resolved');
+  if (recoveredVerified.matchedEntries[0].resolution.status === 'resolved') {
+    assert.equal(
+      recoveredVerified.matchedEntries[0].resolution.canonicalCardId,
+      f.deadlyBalanceCanonical.id
+    );
+  }
+});
+
+test('Gate 3 Stage 5: Canonical deck exports consolidate aliases, keep reprints and Tensei Side A/B separate, and handle unknown formats & invalid quantities', () => {
+  const f = buildSyntheticFixtures();
+
+  const bsc44Reprint = makeSyntheticCard({
+    id: 'bsc44-bs01-122',
+    cardNumber: 'BS01-122',
+    setCode: 'BSC44',
+    name: 'Flame Tempest',
+    jpName: 'フレイムテンペスト',
+    type: 'Magic',
+    color: 'Red',
+    cost: 4,
+    formats: ['Eternal'],
+  });
+
+  const tenseiSideA = makeSyntheticCard({
+    id: 'bs52-bs52-007-a',
+    cardNumber: 'BS52-007(A)',
+    setCode: 'BS52',
+    name: 'Knight of Sword',
+    jpName: 'ソードの騎士A',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 3,
+    formats: ['Eternal'],
+  });
+
+  const tenseiSideB = makeSyntheticCard({
+    id: 'bs52-bs52-007-b',
+    cardNumber: 'BS52-007(B)',
+    setCode: 'BS52',
+    name: 'Knight of Sword - Awakened',
+    jpName: 'ソードの騎士B',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 6,
+    formats: ['Eternal'],
+  });
+
+  const unknownFormatStdCard = makeSyntheticCard({
+    id: 'std-unknown-fmt',
+    cardNumber: '26RBS01-010',
+    setCode: '26RBS01',
+    name: 'Unverified Standard Spirit',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 2,
+    formats: [],
+  });
+
+  const flameTempestLegacyAliasId = 'bs01-122';
+  const flameTempestSecondAliasId = 'legacy-bs01-122-alt';
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [bsc44Reprint.id]: bsc44Reprint,
+      [tenseiSideA.id]: tenseiSideA,
+      [tenseiSideB.id]: tenseiSideB,
+      [unknownFormatStdCard.id]: unknownFormatStdCard,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      bsc44Reprint,
+      tenseiSideA,
+      tenseiSideB,
+      unknownFormatStdCard,
+    ],
+    legacyIdAliases: {
+      [flameTempestLegacyAliasId]: {
+        legacyId: flameTempestLegacyAliasId,
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          setCode: 'BS01',
+          name: 'Flame Tempest',
+        },
+      },
+      [flameTempestSecondAliasId]: {
+        legacyId: flameTempestSecondAliasId,
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          setCode: 'BS01',
+          name: 'Flame Tempest',
+        },
+      },
+    },
+  };
+
+  const deck: Deck = {
+    id: 'stage5-canon-deck',
+    name: 'Canonical Export Test',
+    format: 'Standard',
+    archetype: 'Red',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: flameTempestLegacyAliasId, quantity: 1 },
+      { cardId: flameTempestSecondAliasId, quantity: 1 },
+      { cardId: f.flameTempestCanonical.id, quantity: 1 },
+      { cardId: bsc44Reprint.id, quantity: 2 },
+      { cardId: tenseiSideA.id, quantity: 2 },
+      { cardId: tenseiSideB.id, quantity: 1 },
+      { cardId: unknownFormatStdCard.id, quantity: 2 },
+      { cardId: f.flameTempestCanonical.id, quantity: 0 },
+      { cardId: tenseiSideA.id, quantity: -2 },
+      { cardId: tenseiSideB.id, quantity: Number.NaN },
+    ],
+  };
+
+  // 1) JSON consolidates multiple legacy aliases + canonical into 1 canonical row, separates reprint & Tensei A/B, and preserves empty formats as []
+  const jsonStr = buildDeckJsonString(deck, [], { catalog });
+  const parsedJson = JSON.parse(jsonStr);
+  assert.equal(parsedJson.deck.totalCards, 10);
+  assert.equal(parsedJson.deck.resolvedTotalCards, 10);
+  assert.equal(parsedJson.deck.unresolvedTotalCards, 0);
+  assert.equal(parsedJson.deck.ambiguousTotalCards, 0);
+  assert.equal(parsedJson.deck.uniqueCards, 5);
+  assert.equal(parsedJson.cards.length, 5);
+
+  const bs01Row = parsedJson.cards.find((c: { cardId: string }) => c.cardId === f.flameTempestCanonical.id);
+  const bsc44Row = parsedJson.cards.find((c: { cardId: string }) => c.cardId === bsc44Reprint.id);
+  const sideARow = parsedJson.cards.find((c: { cardId: string }) => c.cardId === tenseiSideA.id);
+  const sideBRow = parsedJson.cards.find((c: { cardId: string }) => c.cardId === tenseiSideB.id);
+  const unknownFmtRow = parsedJson.cards.find((c: { cardId: string }) => c.cardId === unknownFormatStdCard.id);
+
+  assert.ok(bs01Row);
+  assert.equal(bs01Row.quantity, 3);
+  assert.equal(parsedJson.cards.some((c: { cardId: string }) => c.cardId === flameTempestLegacyAliasId), false);
+  assert.equal(parsedJson.cards.some((c: { cardId: string }) => c.cardId === flameTempestSecondAliasId), false);
+  assert.ok(bsc44Row);
+  assert.equal(bsc44Row.quantity, 2);
+  assert.equal(sideARow?.tenseiSide, 'A');
+  assert.equal(sideARow?.quantity, 2);
+  assert.equal(sideBRow?.tenseiSide, 'B');
+  assert.equal(sideBRow?.quantity, 1);
+  assert.deepEqual(unknownFmtRow?.formats, []);
+
+  // 2) CSV preserves canonical Card IDs, separate reprints/Tensei A/B, and marks missing formats Unverified
+  const csvStr = buildDeckCsvString(deck, [], { catalog });
+  assert.equal(csvStr.includes(`,${flameTempestLegacyAliasId},`), false);
+  assert.equal(csvStr.includes(`,${flameTempestSecondAliasId},`), false);
+  assert.equal(csvStr.includes(`,${f.flameTempestCanonical.id},`), true);
+  assert.equal(csvStr.includes(`,${bsc44Reprint.id},`), true);
+  assert.equal(csvStr.includes('BS52-007(A)'), true);
+  assert.equal(csvStr.includes('BS52-007(B)'), true);
+  assert.equal(csvStr.includes('Unverified'), true);
+
+  // 3) Text (grouped & compact) merges aliases to 3x and separates Tensei Side A/B
+  const groupedText = buildDeckTextString(deck, [], { mode: 'grouped', catalog });
+  const compactText = buildDeckTextString(deck, [], { mode: 'compact', catalog });
+  assert.equal(groupedText.includes('3x Flame Tempest [BS01-122]'), true);
+  assert.equal(groupedText.includes('2x Knight of Sword [BS52-007(A)]'), true);
+  assert.equal(groupedText.includes('1x Knight of Sword - Awakened [BS52-007(B)]'), true);
+  assert.equal(compactText.includes('3 BS01-122 Flame Tempest'), true);
+
+  // 4) Share URL keeps v: 1 schema, canonical IDs, and no duplicate alias rows
+  const sharedPayload = serializeSharedDeckPayload(deck, [], { catalog });
+  assert.equal(sharedPayload.v, 1);
+  assert.equal(sharedPayload.entries.length, 5);
+  assert.equal(
+    sharedPayload.entries.find((e) => e.cardId === f.flameTempestCanonical.id)?.quantity,
+    3
+  );
+  const shareUrl = buildShareDeckUrl(deck, [], { catalog });
+  assert.equal(shareUrl.includes('?tab=decks&share='), true);
+
+  // 5) Image model uses Stage 3 unknown-format legality (never flags unknown formats as illegal in Standard)
+  const imageModel = buildDeckImageExportModel(deck, [], { catalog });
+  assert.equal(imageModel.resolvedTotalCards, 10);
+  assert.equal(imageModel.unknownFormatCount, 1);
+  assert.equal(imageModel.formatViolationsCount, 4); // bs01, bsc44, sideA, sideB are Eternal-only; unknownFmt is NOT counted illegal
+  assert.equal(
+    imageModel.rows.find((r) => r.canonicalCardId === unknownFormatStdCard.id)?.isUnknownFormat,
+    true
+  );
+  assert.equal(
+    imageModel.rows.find((r) => r.canonicalCardId === unknownFormatStdCard.id)?.isIllegalInStandard,
+    false
+  );
+  assert.equal(getDeckImageExportPreflight(aggregateDeckEntries(deck.entries, catalog)).requiresLossWarning, false);
+
+  // 6) Empty deck & invalid-only quantities export cleanly without crashing
+  const emptyDeck: Deck = {
+    id: 'empty',
+    name: 'Empty Deck',
+    format: 'Eternal',
+    archetype: 'None',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: f.flameTempestCanonical.id, quantity: 0 },
+      { cardId: f.flameTempestCanonical.id, quantity: -3 },
+      { cardId: f.flameTempestCanonical.id, quantity: Number.NaN },
+    ],
+  };
+  const emptyParsed = JSON.parse(buildDeckJsonString(emptyDeck, [], { catalog }));
+  assert.equal(emptyParsed.deck.totalCards, 0);
+  assert.deepEqual(emptyParsed.cards, []);
+  assert.equal(buildDeckCsvString(emptyDeck, [], { catalog }).split('\r\n').length, 1);
+  assert.equal(buildDeckTextString(emptyDeck, [], { catalog }), '// Empty Deck [Eternal] (0 cards)');
+  assert.equal(
+    getDeckImageExportPreflight(aggregateDeckEntries(emptyDeck.entries, catalog)).canExportImage,
+    false
+  );
+});
+
+test('Gate 3 Stage 5: Mixed resolved + unresolved + Case C ambiguous decks preserve raw IDs/quantities, warn before image export, and recover losslessly across JSON, CSV, Text, and Share URL', () => {
+  const f = buildSyntheticFixtures();
+
+  const revivalWithoutTagInName = makeSyntheticCard({
+    id: 'bs01-125-revival-clean',
+    cardNumber: 'BSC22-125',
+    setCode: 'BSC22',
+    name: 'Deadly Balance',
+    jpName: 'デッドリーバランス',
+    type: 'Magic',
+    color: 'Purple',
+    cost: 3,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+  const originalSameName = makeSyntheticCard({
+    id: 'bsc22-orig-clean',
+    cardNumber: 'BSC22-125',
+    setCode: 'BSC22',
+    name: 'Deadly Balance',
+    jpName: 'デッドリーバランス',
+    type: 'Magic',
+    color: 'Purple',
+    cost: 3,
+    isRevival: false,
+    formats: ['Eternal'],
+  });
+
+  const flameTempestLegacyAliasId = 'bs01-122';
+
+  // Catalog with Case C colliding 'bs01-125' (unrecoverable when stored directly as 'bs01-125' without hints)
+  // alongside canonical 'bs01-bs01-125' (recoverable)
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [f.deadlyBalanceCanonical.id]: f.deadlyBalanceCanonical,
+      [f.deadlyBalanceDirectIdCanonical.id]: f.deadlyBalanceDirectIdCanonical,
+      [revivalWithoutTagInName.id]: revivalWithoutTagInName,
+      [originalSameName.id]: originalSameName,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      f.deadlyBalanceCanonical,
+      f.deadlyBalanceDirectIdCanonical,
+      revivalWithoutTagInName,
+      originalSameName,
+    ],
+    legacyIdAliases: {
+      [flameTempestLegacyAliasId]: {
+        legacyId: flameTempestLegacyAliasId,
+        canonicalCardId: f.flameTempestCanonical.id,
+        expectedIdentity: {
+          cardNumber: 'BS01-122',
+          setCode: 'BS01',
+          name: 'Flame Tempest',
+        },
+      },
+    },
+    collidingDirectIds: {
+      'bs01-125': {
+        collidingId: 'bs01-125',
+        canonicalCardId: 'bs01-125',
+        canonicalIdentity: {
+          cardNumber: 'BS01-125',
+          setCode: 'BS01',
+          name: 'Deadly Balance',
+        },
+        legacyTargetCardId: f.flameTempestCanonical.id,
+        legacyIdentity: {
+          cardNumber: 'BS01-122',
+          setCode: 'BS01',
+          name: 'Flame Tempest',
+        },
+      },
+    },
+  };
+
+  const mixedDeck: Deck = {
+    id: 'mixed-recovery-deck',
+    name: 'Mixed Recovery Build',
+    format: 'Eternal',
+    archetype: 'Red/Purple',
+    updatedAt: '2026-12-06',
+    entries: [
+      { cardId: flameTempestLegacyAliasId, quantity: 2 }, // resolves -> bs01-bs01-122
+      { cardId: f.deadlyBalanceCanonical.id, quantity: 2 }, // Case C recoverable canonical ID
+      { cardId: revivalWithoutTagInName.id, quantity: 1 }, // Revival without (Revival) in name
+      { cardId: 'bs01-125', quantity: 2 }, // Case C unrecoverable -> ambiguous
+      { cardId: 'legacy-unknown-999', quantity: 3 }, // unresolved missing ID
+    ],
+  };
+
+  const summary = aggregateDeckEntries(mixedDeck.entries, catalog);
+  assert.equal(summary.rawTotalCards, 10);
+  assert.equal(summary.resolvedTotalCards, 5);
+  assert.equal(summary.ambiguousTotalCards, 2);
+  assert.equal(summary.unresolvedTotalCards, 3);
+
+  // 1) Image export preflight MUST require an explicit warning and offer lossless alternatives
+  const preflight = getDeckImageExportPreflight(summary);
+  assert.equal(preflight.canExportImage, true);
+  assert.equal(preflight.requiresLossWarning, true);
+  assert.equal(preflight.omittedTotalCards, 5);
+  assert.equal(preflight.omittedAmbiguousCount, 2);
+  assert.equal(preflight.omittedUnresolvedCount, 3);
+  assert.deepEqual(preflight.recommendedAlternatives, ['json', 'csv', 'text', 'share']);
+  assert.ok(preflight.warningMessage?.includes('2 ambiguous'));
+  assert.ok(preflight.warningMessage?.includes('3 unresolved'));
+
+  const imageModel = buildDeckImageExportModel(mixedDeck, [], { summary });
+  assert.equal(imageModel.rows.length, 3);
+  assert.equal(imageModel.resolvedTotalCards, 5);
+  assert.equal(imageModel.rawTotalCards, 10);
+  assert.equal(imageModel.omittedTotalCards, 5);
+  assert.ok(imageModel.omittedNotice?.includes('5 unresolved/ambiguous cards omitted'));
+
+  // 2) JSON export & round-trip recovery
+  const jsonOut = buildDeckJsonString(mixedDeck, [], { catalog });
+  const jsonObj = JSON.parse(jsonOut);
+  assert.equal(jsonObj.deck.totalCards, 10);
+  assert.equal(jsonObj.deck.resolvedTotalCards, 5);
+  assert.equal(jsonObj.deck.ambiguousTotalCards, 2);
+  assert.equal(jsonObj.deck.unresolvedTotalCards, 3);
+  assert.equal(jsonObj.ambiguousEntries.length, 1);
+  assert.equal(jsonObj.ambiguousEntries[0].rawCardId, 'bs01-125');
+  assert.equal(jsonObj.ambiguousEntries[0].quantity, 2);
+  assert.equal(jsonObj.unresolvedEntries.length, 1);
+  assert.equal(jsonObj.unresolvedEntries[0].rawCardId, 'legacy-unknown-999');
+  assert.equal(jsonObj.unresolvedEntries[0].quantity, 3);
+
+  const recoveredFromJson = recoverDeckFromJsonString(jsonOut, catalog);
+  assert.ok(recoveredFromJson);
+  assert.equal(recoveredFromJson!.summary.rawTotalCards, 10);
+  assert.equal(recoveredFromJson!.summary.resolvedTotalCards, 5);
+  assert.equal(recoveredFromJson!.preservedAmbiguousCount, 2);
+  assert.equal(recoveredFromJson!.preservedUnresolvedCount, 3);
+  assert.equal(
+    recoveredFromJson!.entries.some((e) => e.cardId === 'bs01-125' && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    recoveredFromJson!.entries.some((e) => e.cardId === 'legacy-unknown-999' && e.quantity === 3),
+    true
+  );
+
+  // 3) CSV export & round-trip recovery
+  const csvOut = buildDeckCsvString(mixedDeck, [], { catalog });
+  assert.equal(csvOut.includes(',Ambiguous,bs01-125,'), true);
+  assert.equal(csvOut.includes(',Unresolved,legacy-unknown-999,'), true);
+
+  const recoveredFromCsv = recoverDeckFromCsvString(csvOut, catalog);
+  assert.ok(recoveredFromCsv);
+  assert.equal(recoveredFromCsv!.summary.rawTotalCards, 10);
+  assert.equal(recoveredFromCsv!.summary.resolvedTotalCards, 5);
+  assert.equal(recoveredFromCsv!.preservedAmbiguousCount, 2);
+  assert.equal(recoveredFromCsv!.preservedUnresolvedCount, 3);
+
+  // 4) Text export preserves header metadata, Revival hint, and commented recovery lines (which parseDecklistText safely ignores)
+  const textOut = buildDeckTextString(mixedDeck, [], { mode: 'grouped', catalog });
+  assert.equal(textOut.includes('// Mixed Recovery Build [Eternal] (10 cards)'), true);
+  assert.equal(textOut.includes('1x Deadly Balance (Revival) [BSC22-125]'), true);
+  assert.equal(textOut.includes('// [AMBIGUOUS] 2x cardId=bs01-125'), true);
+  assert.equal(textOut.includes('// [UNRESOLVED] 3x cardId=legacy-unknown-999'), true);
+
+  // Pasting text export into parseDecklistText must NOT fuzzy-guess preserved ambiguous/unresolved raw IDs
+  // or duplicate card-number records ([BS01-125] appears on both bs01-125 and bs01-bs01-125 in allCards)
+  const plainTextParsed = parseDecklistText(textOut, catalog.allCards!);
+  assert.equal(plainTextParsed.detectedDeckName, 'Mixed Recovery Build');
+  assert.equal(plainTextParsed.detectedFormat, 'Eternal');
+  assert.equal(
+    plainTextParsed.aggregatedEntries.some((e) => e.card.id === revivalWithoutTagInName.id && e.quantity === 1),
+    true
+  );
+  assert.equal(plainTextParsed.totalMatchedCards, 3); // Flame Tempest (2) + Deadly Balance Revival (1); duplicate BS01-125 stays protected
+
+  const recoveredFromText = recoverDeckFromTextExport(textOut, catalog);
+  assert.equal(recoveredFromText.summary.resolvedTotalCards, 3);
+  assert.equal(recoveredFromText.preservedAmbiguousCount, 2);
+  assert.equal(recoveredFromText.preservedUnresolvedCount, 3);
+
+  // When catalog cards have unique cardNumbers, Text export round-trips 100% of resolved + preserved cards
+  const uniqueNumDeck: Deck = {
+    ...mixedDeck,
+    entries: [
+      { cardId: flameTempestLegacyAliasId, quantity: 2 },
+      { cardId: revivalWithoutTagInName.id, quantity: 1 },
+      { cardId: 'bs01-125', quantity: 2 },
+      { cardId: 'legacy-unknown-999', quantity: 3 },
+    ],
+  };
+  const uniqueTextOut = buildDeckTextString(uniqueNumDeck, [], { mode: 'compact', catalog });
+  const recoveredUniqueText = recoverDeckFromTextExport(uniqueTextOut, catalog);
+  assert.equal(recoveredUniqueText.summary.rawTotalCards, 8);
+  assert.equal(recoveredUniqueText.summary.resolvedTotalCards, 3);
+  assert.equal(recoveredUniqueText.preservedAmbiguousCount, 2);
+  assert.equal(recoveredUniqueText.preservedUnresolvedCount, 3);
+
+  // 5) Share URL (v: 1) preserves ambiguous & unresolved entries with zero false hints and round-trips through Stage 4
+  const encodedShare = encodeSharedDeck(mixedDeck, [], { catalog });
+  const decodedShare = decodeSharedDeck(encodedShare);
+  assert.ok(decodedShare);
+  assert.equal(decodedShare!.v, 1);
+  assert.equal(decodedShare!.entries.length, 5);
+
+  const stage4Resolved = verifyPersistableSharedDeckResolution(
+    resolveSharedDeckPayload(decodedShare!.entries, catalog),
+    catalog
+  );
+  assert.equal(stage4Resolved.summary.rawTotalCards, 10);
+  assert.equal(stage4Resolved.summary.resolvedTotalCards, 5);
+  assert.equal(stage4Resolved.summary.ambiguousTotalCards, 2);
+  assert.equal(stage4Resolved.summary.unresolvedTotalCards, 3);
+
+  const reimported = applySharedDeckImportToDecks({
+    decks: [],
+    activeDeckId: '',
+    sharedDeck: decodedShare!,
+    mode: 'new',
+    catalog,
+    updatedAt: '2026-12-06',
+    newDeckId: 'reimported-mixed',
+  });
+  assert.equal(reimported.changed, true);
+  assert.equal(reimported.decks[0].entries.length, 5);
+  assert.equal(
+    reimported.decks[0].entries.some((e) => e.cardId === f.flameTempestCanonical.id && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    reimported.decks[0].entries.some((e) => e.cardId === f.deadlyBalanceCanonical.id && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    reimported.decks[0].entries.some((e) => e.cardId === revivalWithoutTagInName.id && e.quantity === 1),
+    true
+  );
+  assert.equal(
+    reimported.decks[0].entries.some((e) => e.cardId === 'bs01-125' && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    reimported.decks[0].entries.some((e) => e.cardId === 'legacy-unknown-999' && e.quantity === 3),
+    true
+  );
+});
+
+test('Gate 3 Stage 5: Unresolved-only decks remain exportable via lossless formats in UI while blocking lossy PNG generation with clear notice', () => {
+  const f = buildSyntheticFixtures();
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: { [f.flameTempestCanonical.id]: f.flameTempestCanonical },
+    allCards: [f.flameTempestCanonical],
+  };
+
+  const unresolvedOnlyDeck: Deck = {
+    id: 'unresolved-only',
+    name: 'Unresolved Backup Deck',
+    format: 'Eternal',
+    archetype: 'Unknown',
+    updatedAt: '2026-12-06',
+    entries: [{ cardId: 'offline-missing-777', quantity: 4 }],
+  };
+
+  const summary = aggregateDeckEntries(unresolvedOnlyDeck.entries, catalog);
+  const preflight = getDeckImageExportPreflight(summary);
+  assert.equal(preflight.canExportImage, false);
+  assert.equal(preflight.requiresLossWarning, false);
+  assert.equal(preflight.omittedUnresolvedCount, 4);
+  assert.ok(preflight.warningMessage?.includes('JSON, CSV, Text, or Share Link'));
+
+  // Verify DeckBuilderView renders without crashing and enables lossless export buttons for unresolved-only deck
+  const html = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [unresolvedOnlyDeck],
+      activeDeckId: unresolvedOnlyDeck.id,
+      cardsById: catalog.cardsById,
+      allCards: catalog.allCards,
+      resolutionCatalog: catalog,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+    })
+  );
+
+  assert.equal(html.includes('Unresolved Backup Deck'), true);
+  assert.equal(html.includes('JSON, CSV, Text, or Share Link to export without losing card IDs'), true);
+  // Copy Deck List button should NOT be disabled when totalCards > 0
+  assert.equal(/<button[^>]*disabled[^>]*>[^<]*Copy Deck List/.test(html), false);
 });
 
 

@@ -43,11 +43,17 @@ import { useWikiImagePrefetch } from '../hooks/useWikiImagePrefetch';
 import { buildShareDeckUrl } from '../utils/deckShare';
 import { getMaxCardCopies, isTokenCard } from '../utils/cardRules';
 import {
+  buildDeckTextString,
+  getDeckImageExportPreflight,
+} from '../utils/deckDataExporter';
+import {
   buildImportedDeckEntries,
   parseDecklistText,
 } from '../utils/decklistImport';
 import {
   aggregateDeckEntries,
+  getCardFormatLegality,
+  getVerifiedCardFormats,
   type DeckCardResolutionCatalog,
   type ResolvedDeckSummary,
 } from '../utils/deckCardResolution';
@@ -131,6 +137,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const [copied, setCopied] = useState(false);
   const [showTextExport, setShowTextExport] = useState(false);
   const [showExportOptions, setShowExportOptions] = useState(false);
+  const [showImageLossWarning, setShowImageLossWarning] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [lastExportedFormat, setLastExportedFormat] = useState<'json' | 'csv' | null>(null);
@@ -211,7 +218,11 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
 
   const formatIllegalEntries = resolvedEntries.filter(
     ({ card }) =>
-      activeFormat === 'Standard' && !(card.formats || ['Eternal']).includes('Standard')
+      activeFormat === 'Standard' && getCardFormatLegality(card, activeFormat) === 'illegal'
+  );
+
+  const unverifiedFormatEntries = resolvedEntries.filter(
+    ({ card }) => getCardFormatLegality(card, activeFormat) === 'unknown'
   );
 
   const restrictionViolations = resolvedEntries.filter(
@@ -264,31 +275,17 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     setCreating(false);
   };
 
+  const imageExportPreflight = useMemo(
+    () => getDeckImageExportPreflight(activeDeckSummary),
+    [activeDeckSummary]
+  );
+
   const buildDecklistText = (mode: 'grouped' | 'compact' = textFormatMode) => {
     if (!activeDeck) return '';
-    if (mode === 'compact') {
-      return [
-        `// ${activeDeck.name} (${activeFormat} · ${totalCards} cards)`,
-        ...resolvedEntries.map(
-          ({ card, quantity }) => `${quantity} ${card.cardNumber} ${card.name}`
-        ),
-      ].join('\n');
-    }
-
-    const sections: string[] = [
-      `// ${activeDeck.name} [${activeFormat}] (${totalCards} cards)`,
-    ];
-    for (const type of ALL_TYPES) {
-      const items = resolvedEntries.filter((e) => e.card.type === type);
-      if (items.length === 0) continue;
-      const typeQty = items.reduce((s, e) => s + e.quantity, 0);
-      sections.push('');
-      sections.push(`// ${type} (${typeQty})`);
-      for (const { card, quantity } of items) {
-        sections.push(`${quantity}x ${card.name} [${card.cardNumber}]`);
-      }
-    }
-    return sections.join('\n');
+    return buildDeckTextString(activeDeck, resolvedEntries, {
+      mode,
+      summary: activeDeckSummary,
+    });
   };
 
   const copyTextToClipboard = async (text: string): Promise<boolean> => {
@@ -317,12 +314,16 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   };
 
   const handleCopyList = async () => {
-    if (!activeDeck || resolvedEntries.length === 0) return;
+    if (!activeDeck || totalCards === 0) return;
     const text = buildDecklistText(textFormatMode);
     const ok = await copyTextToClipboard(text);
     if (ok) {
       setCopied(true);
-      onNotify?.(`Copied ${activeDeck.name} deck list to clipboard`);
+      onNotify?.(
+        preservedTotalCards > 0
+          ? `Copied ${activeDeck.name} deck list (${resolvedTotalCards} resolved, ${preservedTotalCards} preserved) to clipboard`
+          : `Copied ${activeDeck.name} deck list to clipboard`
+      );
       setTimeout(() => setCopied(false), 2000);
     } else {
       setShowTextExport(true);
@@ -330,14 +331,21 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     }
   };
 
-  const handleDownloadImage = async () => {
-    if (!activeDeck || resolvedEntries.length === 0 || downloading) return;
+  const executeDownloadImage = async () => {
+    if (!activeDeck || !imageExportPreflight.canExportImage || downloading) return;
+    setShowImageLossWarning(false);
     setDownloading(true);
     try {
       const { exportDecklistImage } = await import('../utils/deckImageExporter');
-      const filename = await exportDecklistImage(activeDeck, resolvedEntries);
+      const filename = await exportDecklistImage(activeDeck, resolvedEntries, {
+        summary: activeDeckSummary,
+      });
       setDownloaded(true);
-      onNotify?.(`Saved ${filename}`);
+      onNotify?.(
+        preservedTotalCards > 0
+          ? `Saved ${filename} (${preservedTotalCards} unresolved/ambiguous entries omitted)`
+          : `Saved ${filename}`
+      );
       setTimeout(() => setDownloaded(false), 2400);
     } catch {
       onNotify?.('Could not generate decklist image');
@@ -346,13 +354,31 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     }
   };
 
+  const handleDownloadImage = async () => {
+    if (!activeDeck || !imageExportPreflight.canExportImage || downloading) return;
+    if (imageExportPreflight.requiresLossWarning) {
+      setShowImageLossWarning(true);
+      setShowExportOptions(false);
+      setShowTextExport(false);
+      setShareUrl(null);
+      return;
+    }
+    await executeDownloadImage();
+  };
+
   const handleExportDeckFile = async (fileFormat: 'json' | 'csv') => {
-    if (!activeDeck || resolvedEntries.length === 0) return;
+    if (!activeDeck || totalCards === 0) return;
     try {
       const { exportDeckAsFile } = await import('../utils/deckDataExporter');
-      const filename = exportDeckAsFile(activeDeck, resolvedEntries, fileFormat);
+      const filename = exportDeckAsFile(activeDeck, resolvedEntries, fileFormat, {
+        summary: activeDeckSummary,
+      });
       setLastExportedFormat(fileFormat);
-      onNotify?.(`Exported ${filename}`);
+      onNotify?.(
+        preservedTotalCards > 0
+          ? `Exported ${filename} (including ${preservedTotalCards} preserved unresolved/ambiguous entries)`
+          : `Exported ${filename}`
+      );
       setTimeout(() => setLastExportedFormat(null), 2400);
     } catch {
       onNotify?.(`Could not export ${fileFormat.toUpperCase()} file`);
@@ -360,11 +386,14 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   };
 
   const handleShareDeck = async () => {
-    if (!activeDeck || resolvedEntries.length === 0) return;
-    const url = buildShareDeckUrl(activeDeck, resolvedEntries);
+    if (!activeDeck || totalCards === 0) return;
+    const url = buildShareDeckUrl(activeDeck, resolvedEntries, {
+      summary: activeDeckSummary,
+    });
     setShareUrl(url);
     setShowExportOptions(false);
     setShowTextExport(false);
+    setShowImageLossWarning(false);
     const ok = await copyTextToClipboard(url);
     if (ok) {
       setShareCopied(true);
@@ -436,7 +465,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const deckStatusLabel = hasViolations
     ? 'Format / Copy Violation'
     : totalCards >= 40
-    ? `Legal (${activeFormat === 'Standard' ? 'STD' : 'ETN'})`
+    ? unverifiedFormatEntries.length > 0
+      ? `Legality unverified (${activeFormat === 'Standard' ? 'STD' : 'ETN'})`
+      : `Legal (${activeFormat === 'Standard' ? 'STD' : 'ETN'})`
     : `Need ${40 - totalCards} more`;
 
   return (
@@ -705,9 +736,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
                   {importPreview.matchedLines.map((line) => {
                     const card = line.matchedCard!;
+                    const importFormatLegality = getCardFormatLegality(card, targetImportFormat);
                     const isIllegalStd =
-                      targetImportFormat === 'Standard' &&
-                      !(card.formats || ['Eternal']).includes('Standard');
+                      targetImportFormat === 'Standard' && importFormatLegality === 'illegal';
+                    const isUnverifiedFormat = importFormatLegality === 'unknown';
                     return (
                       <div
                         key={`match-${line.lineNumber}`}
@@ -729,9 +761,13 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                             <span className="text-[11px] font-semibold text-slate-600 shrink-0">
                               (Token · Outside Deck)
                             </span>
-                          ) : isIllegalStd && (
+                          ) : isIllegalStd ? (
                             <span className="text-[11px] font-semibold text-amber-700 shrink-0">
                               (ETN Only)
+                            </span>
+                          ) : isUnverifiedFormat && (
+                            <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                              (Legality unverified)
                             </span>
                           )}
                         </button>
@@ -915,6 +951,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                       setSelectedCostBucket(null);
                       setConfirmDeleteId(null);
                       setShareUrl(null);
+                      setShowImageLossWarning(false);
                     }}
                     className={`min-h-[44px] px-3.5 py-2.5 rounded-xl text-left border transition-colors cursor-pointer ${
                       isSelected
@@ -1001,8 +1038,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     className={`text-[11px] font-semibold ${
                       hasViolations
                         ? 'text-amber-700'
-                        : totalCards >= 40
+                        : totalCards >= 40 && unverifiedFormatEntries.length === 0
                         ? 'text-emerald-700'
+                        : unverifiedFormatEntries.length > 0 && totalCards >= 40
+                        ? 'text-slate-600'
                         : 'text-amber-700'
                     }`}
                   >
@@ -1086,6 +1125,20 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 </div>
               )}
 
+              {unverifiedFormatEntries.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2 text-xs text-slate-700">
+                  <AlertTriangle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <p>
+                    <span className="font-semibold">
+                      Legality unverified for {unverifiedFormatEntries.length} card
+                      {unverifiedFormatEntries.length === 1 ? '' : 's'}:
+                    </span>{' '}
+                    {unverifiedFormatEntries.map((e) => e.card.name).join(', ')}. Format metadata
+                    is missing or unverified, so these entries are preserved.
+                  </p>
+                </div>
+              )}
+
               <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
@@ -1119,7 +1172,12 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   <button
                     type="button"
                     onClick={handleDownloadImage}
-                    disabled={resolvedEntries.length === 0 || downloading}
+                    disabled={!imageExportPreflight.canExportImage || downloading}
+                    title={
+                      !imageExportPreflight.canExportImage && preservedTotalCards > 0
+                        ? 'Visual PNG requires resolved cards — use Export Deck (JSON/CSV), Share, or Text Format to preserve unresolved entries'
+                        : undefined
+                    }
                     className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-red-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-red-700 disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     {downloading ? (
@@ -1140,7 +1198,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyList}
-                    disabled={resolvedEntries.length === 0}
+                    disabled={totalCards === 0}
                     className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
@@ -1149,7 +1207,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   <button
                     type="button"
                     onClick={handleShareDeck}
-                    disabled={resolvedEntries.length === 0}
+                    disabled={totalCards === 0}
                     className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-45 ${
                       shareUrl
                         ? 'border-sky-700 bg-sky-700 text-white'
@@ -1165,9 +1223,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     onClick={() => {
                       setShowExportOptions((v) => !v);
                       setShowTextExport(false);
+                      setShowImageLossWarning(false);
                       setShareUrl(null);
                     }}
-                    disabled={resolvedEntries.length === 0}
+                    disabled={totalCards === 0}
                     className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-45 ${
                       showExportOptions
                         ? 'border-slate-900 bg-slate-900 text-white'
@@ -1184,9 +1243,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     onClick={() => {
                       setShowTextExport((v) => !v);
                       setShowExportOptions(false);
+                      setShowImageLossWarning(false);
                       setShareUrl(null);
                     }}
-                    disabled={resolvedEntries.length === 0}
+                    disabled={totalCards === 0}
                     className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-45 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                     aria-expanded={showTextExport}
                     aria-label="Preview text deck list format"
@@ -1196,7 +1256,83 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   </button>
                 </div>
 
-                {shareUrl && resolvedEntries.length > 0 && (
+                {!imageExportPreflight.canExportImage && imageExportPreflight.warningMessage && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <p>{imageExportPreflight.warningMessage}</p>
+                  </div>
+                )}
+
+                {showImageLossWarning && imageExportPreflight.requiresLossWarning && (
+                  <div
+                    role="alertdialog"
+                    aria-label="Visual image export omits unresolved or ambiguous entries"
+                    className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 text-xs text-amber-950">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <div className="font-semibold">
+                            Visual Image Will Omit {imageExportPreflight.omittedTotalCards} Preserved Card
+                            {imageExportPreflight.omittedTotalCards === 1 ? '' : 's'}
+                          </div>
+                          <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                            {imageExportPreflight.warningMessage}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowImageLossWarning(false)}
+                        className="min-h-[28px] min-w-[28px] rounded-lg text-amber-700 hover:bg-amber-100 flex items-center justify-center cursor-pointer shrink-0"
+                        aria-label="Dismiss visual export warning"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleExportDeckFile('json')}
+                        className="min-h-[38px] px-3 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileJson className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Download JSON (Lossless)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportDeckFile('csv')}
+                        className="min-h-[38px] px-3 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Download CSV (Lossless)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowImageLossWarning(false);
+                          setShowTextExport(true);
+                        }}
+                        className="min-h-[38px] px-3 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-slate-700" />
+                        <span>Preview Text Export</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={executeDownloadImage}
+                        disabled={downloading}
+                        className="min-h-[38px] px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Export PNG Anyway</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {shareUrl && totalCards > 0 && (
                   <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-950">
@@ -1213,7 +1349,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-sky-900/80">
-                      Anyone who opens this link will be prompted to import &ldquo;{activeDeck.name}&rdquo; automatically.
+                      Anyone who opens this link will be prompted to import &ldquo;{activeDeck.name}&rdquo; automatically
+                      {preservedTotalCards > 0
+                        ? ` (${preservedTotalCards} unresolved/ambiguous card${preservedTotalCards === 1 ? '' : 's'} preserved with raw IDs).`
+                        : '.'}
                     </p>
                     <div className="flex items-center gap-2">
                       <input
@@ -1236,7 +1375,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   </div>
                 )}
 
-                {showExportOptions && resolvedEntries.length > 0 && (
+                {showExportOptions && totalCards > 0 && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -1244,7 +1383,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                           Export Deck for Offline Storage
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Download {activeDeck.name} ({totalCards} cards) as JSON backup or CSV spreadsheet.
+                          Download {activeDeck.name} ({totalCards} cards
+                          {preservedTotalCards > 0 ? ` · ${preservedTotalCards} preserved` : ''}) as JSON backup or CSV spreadsheet.
                         </div>
                       </div>
                       <button
@@ -1289,7 +1429,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   </div>
                 )}
 
-                {showTextExport && resolvedEntries.length > 0 && (
+                {showTextExport && totalCards > 0 && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-600">
@@ -1318,7 +1458,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     <textarea
                       readOnly
                       value={buildDecklistText(textFormatMode)}
-                      rows={Math.min(10, Math.max(4, resolvedEntries.length + 3))}
+                      rows={Math.min(12, Math.max(4, resolvedEntries.length + preservedEntries.length + 4))}
                       onFocus={(e) => e.target.select()}
                       aria-label="Exportable Battle Spirits deck list text"
                       className="w-full p-2.5 rounded-lg bg-white border border-slate-200 font-mono text-[11px] text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -1481,9 +1621,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                   {resolvedEntries.map(({ card, quantity }) => {
                     const maxCopies = getMaxCopies(card);
-                    const cardFormats = card.formats || ['Eternal'];
+                    const formatLegality = getCardFormatLegality(card, activeFormat);
                     const isIllegalInStd =
-                      activeFormat === 'Standard' && !cardFormats.includes('Standard');
+                      activeFormat === 'Standard' && formatLegality === 'illegal';
+                    const isUnknownFormat = formatLegality === 'unknown';
                     const isOverRestricted = quantity > maxCopies;
 
                     return (
@@ -1518,6 +1659,11 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                           >
                             {card.name}
                           </button>
+                          {isUnknownFormat && (
+                            <span className="text-[10px] font-medium text-slate-500">
+                              Legality unverified
+                            </span>
+                          )}
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono text-[10px] text-slate-500 truncate">
                               {card.cardNumber}
@@ -1554,10 +1700,12 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 <ul className="divide-y divide-slate-100">
                   {resolvedEntries.map(({ card, quantity }) => {
                     const meta = COLOR_META[card.color] || COLOR_META.Red;
-                    const cardFormats = card.formats || ['Eternal'];
+                    const verifiedFormats = getVerifiedCardFormats(card);
+                    const formatLegality = getCardFormatLegality(card, activeFormat);
                     const maxCopies = getMaxCopies(card);
                     const isIllegalInStd =
-                      activeFormat === 'Standard' && !cardFormats.includes('Standard');
+                      activeFormat === 'Standard' && formatLegality === 'illegal';
+                    const isUnknownFormat = formatLegality === 'unknown';
                     const isOverRestricted = quantity > maxCopies;
 
                     const reductionEntries = (
@@ -1632,14 +1780,18 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                                 className={
                                   isIllegalInStd
                                     ? 'text-amber-700 font-semibold'
-                                    : cardFormats.includes('Standard')
+                                    : isUnknownFormat
+                                    ? 'text-slate-500 font-semibold'
+                                    : verifiedFormats.includes('Standard')
                                     ? 'text-sky-700 font-semibold'
                                     : 'text-amber-700 font-semibold'
                                 }
                               >
                                 {isIllegalInStd
                                   ? 'ETN Only (Illegal in STD)'
-                                  : cardFormats.includes('Standard')
+                                  : isUnknownFormat
+                                  ? 'Legality unverified'
+                                  : verifiedFormats.includes('Standard')
                                   ? 'STD/ETN'
                                   : 'ETN'}
                               </span>

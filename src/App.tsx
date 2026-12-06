@@ -72,18 +72,25 @@ import { getMaxCardCopies, isTokenCard } from './utils/cardRules';
 import {
   aggregateDeckEntries,
   applyDeckQtyUpdate,
+  getCardFormatLegality,
   removeIllegalDeckCards,
+  resolveDeckEntries,
   resolveDeckEntryCard,
+  resolveSharedDeckPayload,
   stripKnownTokenEntries,
+  verifyPersistableSharedDeckResolution,
   type DeckCardResolutionCatalog,
   type DeckQtyUpdateResult,
   type DirectIdCollisionEntry,
   type LegacyIdAliasEntry,
+  type RemoveIllegalDeckCardsResult,
   type ResolvedDeckSummary,
+  type ResolvedSharedDeckResult,
+  type SharedDeckEntryResolution,
 } from './utils/deckCardResolution';
 import { decodeSharedDeck, SharedDeckPayload } from './utils/deckShare';
 import {
-  buildImportedDeckEntries,
+  buildPersistableSharedDeckEntries,
   compactCardNumber,
   normalizeCardName,
   normalizeCardNumber,
@@ -934,12 +941,14 @@ export function applyRemoveIllegalCardsToDecks(
   clampedCount: number;
   preservedUnresolvedCount: number;
   preservedAmbiguousCount: number;
+  preservedUnknownFormatCount: number;
 } {
   let changed = false;
   let removedCount = 0;
   let clampedCount = 0;
   let preservedUnresolvedCount = 0;
   let preservedAmbiguousCount = 0;
+  let preservedUnknownFormatCount = 0;
 
   const nextDecks = decks.map((deck) => {
     if (deck.id !== deckId) return deck;
@@ -948,6 +957,7 @@ export function applyRemoveIllegalCardsToDecks(
     clampedCount = result.clampedCount;
     preservedUnresolvedCount = result.preservedUnresolvedCount;
     preservedAmbiguousCount = result.preservedAmbiguousCount;
+    preservedUnknownFormatCount = result.preservedUnknownFormatCount;
 
     if (
       result.removedCount === 0 &&
@@ -972,7 +982,489 @@ export function applyRemoveIllegalCardsToDecks(
     clampedCount,
     preservedUnresolvedCount,
     preservedAmbiguousCount,
+    preservedUnknownFormatCount,
   };
+}
+
+export function formatRemoveIllegalCardsToastMessage(
+  preview: Pick<
+    RemoveIllegalDeckCardsResult,
+    | 'removedCount'
+    | 'clampedCount'
+    | 'preservedUnresolvedCount'
+    | 'preservedAmbiguousCount'
+    | 'preservedUnknownFormatCount'
+  > | null
+): string {
+  if (!preview) {
+    return 'Removed banned/illegal cards and enforced restrictions';
+  }
+  const hasPreservedUnresolvedOrAmbiguous =
+    preview.preservedUnresolvedCount > 0 || preview.preservedAmbiguousCount > 0;
+  const hasPreservedUnknownFormat = preview.preservedUnknownFormatCount > 0;
+  const hasCleanupChanges = preview.removedCount > 0 || preview.clampedCount > 0;
+
+  if (hasPreservedUnresolvedOrAmbiguous && hasPreservedUnknownFormat) {
+    return hasCleanupChanges
+      ? 'Removed confirmed illegal cards; preserved unresolved, ambiguous, and legality-unverified entries'
+      : 'Preserved unresolved, ambiguous, and legality-unverified entries (no confirmed illegal cards found)';
+  }
+  if (hasPreservedUnresolvedOrAmbiguous) {
+    return hasCleanupChanges
+      ? 'Removed banned/illegal cards; preserved unresolved/ambiguous entries'
+      : 'Preserved unresolved/ambiguous entries (no confirmed illegal cards found)';
+  }
+  if (hasPreservedUnknownFormat) {
+    return hasCleanupChanges
+      ? 'Removed confirmed illegal cards; preserved entries with unverified legality'
+      : 'Preserved entries with unverified legality (no confirmed illegal cards found)';
+  }
+  return hasCleanupChanges
+    ? 'Removed banned/illegal cards and enforced restrictions'
+    : 'No confirmed illegal cards found';
+}
+
+export function formatDeckQtyAddToastMessage(
+  targetCard: Pick<BattleSpiritsCard, 'name' | 'formats'>,
+  targetDeck: Pick<Deck, 'name' | 'format'>,
+  nextQty: number,
+  maxCopies: number
+): string {
+  const formatLegality = getCardFormatLegality(targetCard, targetDeck.format);
+  if (targetDeck.format === 'Standard' && formatLegality === 'illegal') {
+    return `Added ${targetCard.name} (Eternal Only — not legal in Standard)`;
+  }
+  if (targetDeck.format === 'Standard' && formatLegality === 'unknown') {
+    return `Added ${targetCard.name} (Legality unverified in Standard)`;
+  }
+  return `${targetCard.name} (${nextQty}/${maxCopies}) in ${targetDeck.name}`;
+}
+
+export interface SharedDeckImportPlan {
+  valid: boolean;
+  reason?: 'empty_shared_deck' | 'no_importable_cards' | 'missing_target_deck';
+  entries: DeckEntry[];
+  cappedCards: string[];
+  importedResolvedTotalCards: number;
+  importedResolvedRowCount: number;
+  preservedUnresolvedTotalCards: number;
+  preservedUnresolvedEntryCount: number;
+  preservedAmbiguousTotalCards: number;
+  preservedAmbiguousEntryCount: number;
+  totalResultCards: number;
+}
+
+export const MAX_PRESERVED_CARD_ID_LENGTH = 128;
+const SHORTENED_ID_HASH_SEPARATOR = '~';
+
+function fnv1a64Hex(input: string, seedOffset: bigint): string {
+  const FNV_PRIME_64 = 0x100000001b3n;
+  const MASK_64 = 0xffffffffffffffffn;
+  let hash = (0xcbf29ce484222325n ^ seedOffset) & MASK_64;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    hash ^= BigInt(code & 0xff);
+    hash = (hash * FNV_PRIME_64) & MASK_64;
+    hash ^= BigInt((code >> 8) & 0xff);
+    hash = (hash * FNV_PRIME_64) & MASK_64;
+  }
+  hash = ((hash ^ (hash >> 30n)) * 0xbf58476d1ce4e5b9n) & MASK_64;
+  hash = ((hash ^ (hash >> 27n)) * 0x94d049bb133111ebn) & MASK_64;
+  hash = (hash ^ (hash >> 31n)) & MASK_64;
+  return hash.toString(16).padStart(16, '0');
+}
+
+function sliceUtf16PrefixSafely(str: string, maxUnits: number): string {
+  if (str.length <= maxUnits) return str;
+  let end = Math.max(0, maxUnits);
+  if (end > 0) {
+    const lastCode = str.charCodeAt(end - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+      end -= 1;
+    }
+  }
+  return str.slice(0, end);
+}
+
+export function clampPreservedCardId(raw: string, collisionSalt?: number): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= MAX_PRESERVED_CARD_ID_LENGTH && !collisionSalt) {
+    return trimmed;
+  }
+  const hashInput = collisionSalt ? `${collisionSalt}\u0000${trimmed}` : trimmed;
+  const hash128 = `${fnv1a64Hex(hashInput, 0n)}${fnv1a64Hex(hashInput, 0x9e3779b97f4a7c15n)}`;
+  const suffix = collisionSalt
+    ? `${SHORTENED_ID_HASH_SEPARATOR}${collisionSalt}-${hash128}`
+    : `${SHORTENED_ID_HASH_SEPARATOR}${hash128}`;
+  const maxPrefixLen = Math.max(0, MAX_PRESERVED_CARD_ID_LENGTH - suffix.length);
+  const prefix = sliceUtf16PrefixSafely(trimmed, maxPrefixLen);
+  return `${prefix}${suffix}`.slice(0, MAX_PRESERVED_CARD_ID_LENGTH);
+}
+
+function getPreservedSharedEntryRawSource(item: SharedDeckEntryResolution): string {
+  const rawTrimmed = (item.payload.cardId || '').trim();
+  if (rawTrimmed) return rawTrimmed;
+  const fallback = (item.payload.cardNumber || item.payload.name || '').trim();
+  return fallback || 'unresolved-shared-card';
+}
+
+function getPreservedSharedEntryCardId(item: SharedDeckEntryResolution): string {
+  const rawTrimmed = (item.payload.cardId || '').trim();
+  if (rawTrimmed) return clampPreservedCardId(rawTrimmed);
+  const fallback = (item.payload.cardNumber || item.payload.name || '').trim();
+  return clampPreservedCardId(fallback) || 'unresolved-shared-card';
+}
+
+export function buildSharedDeckImportPlan(params: {
+  sharedDeck: SharedDeckPayload | null;
+  sharedResolution: ResolvedSharedDeckResult | null;
+  existingEntries: DeckEntry[];
+  mode: 'replace' | 'merge' | 'new';
+  catalog: DeckCardResolutionCatalog;
+  hasActiveTargetDeck?: boolean;
+}): SharedDeckImportPlan {
+  const { sharedDeck, sharedResolution, existingEntries, mode, catalog } = params;
+  const safeExisting = Array.isArray(existingEntries) ? existingEntries : [];
+
+  if (
+    !sharedDeck ||
+    !Array.isArray(sharedDeck.entries) ||
+    sharedDeck.entries.length === 0 ||
+    !sharedResolution ||
+    sharedResolution.entries.length === 0
+  ) {
+    return {
+      valid: false,
+      reason: 'empty_shared_deck',
+      entries: safeExisting,
+      cappedCards: [],
+      importedResolvedTotalCards: 0,
+      importedResolvedRowCount: 0,
+      preservedUnresolvedTotalCards: 0,
+      preservedUnresolvedEntryCount: 0,
+      preservedAmbiguousTotalCards: 0,
+      preservedAmbiguousEntryCount: 0,
+      totalResultCards: safeExisting.reduce((sum, e) => sum + e.quantity, 0),
+    };
+  }
+
+  if (mode !== 'new' && params.hasActiveTargetDeck === false) {
+    return {
+      valid: false,
+      reason: 'missing_target_deck',
+      entries: safeExisting,
+      cappedCards: [],
+      importedResolvedTotalCards: 0,
+      importedResolvedRowCount: 0,
+      preservedUnresolvedTotalCards: 0,
+      preservedUnresolvedEntryCount: 0,
+      preservedAmbiguousTotalCards: 0,
+      preservedAmbiguousEntryCount: 0,
+      totalResultCards: safeExisting.reduce((sum, e) => sum + e.quantity, 0),
+    };
+  }
+
+  // Enforce post-save hintless readback safety so every entry reported as imported
+  // stays resolvable after saving `{ cardId, quantity }`.
+  const verifiedResolution = verifyPersistableSharedDeckResolution(sharedResolution, catalog);
+
+  const incomingResolvedRows = verifiedResolution.summary.rows.map((row) => ({
+    card: row.card,
+    quantity: row.quantity,
+  }));
+
+  const resolvedImportResult = buildPersistableSharedDeckEntries(
+    verifiedResolution,
+    mode === 'merge' ? safeExisting : [],
+    mode,
+    catalog
+  );
+
+  const occupiedIdToSourceKey = new Map<string, string>();
+  if (mode === 'merge') {
+    for (const existingEntry of safeExisting) {
+      const existingId = (existingEntry?.cardId || '').trim();
+      if (existingId && !occupiedIdToSourceKey.has(existingId)) {
+        occupiedIdToSourceKey.set(existingId, existingId);
+      }
+    }
+  }
+  for (const resolvedEntry of resolvedImportResult.entries) {
+    const resId = (resolvedEntry?.cardId || '').trim();
+    if (resId && !occupiedIdToSourceKey.has(resId)) {
+      occupiedIdToSourceKey.set(resId, resId);
+    }
+  }
+  // Reserve exact (<= 128 char) preserved IDs first so shortened overlong IDs can never collide with them
+  for (const item of verifiedResolution.entries) {
+    if (item.resolution.status !== 'unresolved' && item.resolution.status !== 'ambiguous') continue;
+    if (item.resolution.quantity <= 0) continue;
+    const rawSource = getPreservedSharedEntryRawSource(item);
+    if (rawSource.length <= MAX_PRESERVED_CARD_ID_LENGTH && !occupiedIdToSourceKey.has(rawSource)) {
+      occupiedIdToSourceKey.set(rawSource, rawSource);
+    }
+  }
+
+  const isKnownCatalogKey = (candidateId: string): boolean =>
+    Boolean(
+      catalog.cardsById?.[candidateId] ||
+        catalog.legacyIdAliases?.[candidateId] ||
+        catalog.collidingDirectIds?.[candidateId]
+    );
+
+  const assignedIdByOverlongSource = new Map<string, string>();
+  const allocatePreservedId = (item: SharedDeckEntryResolution): string => {
+    const rawSource = getPreservedSharedEntryRawSource(item);
+    if (rawSource.length <= MAX_PRESERVED_CARD_ID_LENGTH) {
+      return getPreservedSharedEntryCardId(item);
+    }
+
+    const existingAssignment = assignedIdByOverlongSource.get(rawSource);
+    if (existingAssignment) {
+      return existingAssignment;
+    }
+
+    let attempt = 0;
+    let candidate = getPreservedSharedEntryCardId(item);
+    while (true) {
+      const currentOwner = occupiedIdToSourceKey.get(candidate);
+      const collidesWithOther = currentOwner !== undefined && currentOwner !== rawSource;
+      if (!collidesWithOther && !isKnownCatalogKey(candidate)) {
+        occupiedIdToSourceKey.set(candidate, rawSource);
+        assignedIdByOverlongSource.set(rawSource, candidate);
+        return candidate;
+      }
+      attempt += 1;
+      candidate = clampPreservedCardId(rawSource, attempt);
+    }
+  };
+
+  const incomingPreservedEntries: DeckEntry[] = [];
+  let preservedUnresolvedTotalCards = 0;
+  let preservedUnresolvedEntryCount = 0;
+  let preservedAmbiguousTotalCards = 0;
+  let preservedAmbiguousEntryCount = 0;
+
+  for (const item of verifiedResolution.entries) {
+    if (item.resolution.status === 'unresolved') {
+      const qty = item.resolution.quantity;
+      if (qty <= 0) continue;
+      preservedUnresolvedEntryCount++;
+      preservedUnresolvedTotalCards += qty;
+      incomingPreservedEntries.push({
+        cardId: allocatePreservedId(item),
+        quantity: qty,
+      });
+    } else if (item.resolution.status === 'ambiguous') {
+      const qty = item.resolution.quantity;
+      if (qty <= 0) continue;
+      preservedAmbiguousEntryCount++;
+      preservedAmbiguousTotalCards += qty;
+      incomingPreservedEntries.push({
+        cardId: allocatePreservedId(item),
+        quantity: qty,
+      });
+    }
+  }
+
+  const combinedEntries =
+    incomingPreservedEntries.length > 0
+      ? [...resolvedImportResult.entries, ...incomingPreservedEntries]
+      : resolvedImportResult.entries;
+
+  const existingResolutions =
+    mode === 'merge' ? resolveDeckEntries(safeExisting, catalog) : [];
+  const existingResolvedQty = existingResolutions
+    .filter((r) => r.status === 'resolved')
+    .reduce((sum, r) => sum + r.quantity, 0);
+  const existingPreservedQty = existingResolutions
+    .filter((r) => r.status === 'unresolved' || r.status === 'ambiguous')
+    .reduce((sum, r) => sum + r.quantity, 0);
+
+  const nextResolvedQty = Math.max(
+    0,
+    resolvedImportResult.entries.reduce((sum, e) => sum + e.quantity, 0) - existingPreservedQty
+  );
+
+  const incomingResolvedStandalone = buildPersistableSharedDeckEntries(
+    verifiedResolution,
+    [],
+    'new',
+    catalog
+  );
+  const incomingResolvedTotal = incomingResolvedStandalone.entries.reduce(
+    (sum, e) => sum + e.quantity,
+    0
+  );
+
+  const importedResolvedTotalCards =
+    mode === 'merge'
+      ? Math.max(0, nextResolvedQty - existingResolvedQty)
+      : incomingResolvedTotal;
+
+  const importedResolvedRowCount =
+    mode === 'merge'
+      ? incomingResolvedRows.filter((r) => getMaxCardCopies(r.card) > 0).length
+      : resolvedImportResult.entries.length;
+
+  const hasAnyImportableIncoming =
+    incomingResolvedTotal > 0 || incomingPreservedEntries.length > 0;
+  const hasCappedValidCards =
+    mode === 'merge' &&
+    incomingResolvedRows.some((r) => !isTokenCard(r.card) && getMaxCardCopies(r.card) > 0);
+
+  if (!hasAnyImportableIncoming && !hasCappedValidCards) {
+    return {
+      valid: false,
+      reason: 'no_importable_cards',
+      entries: safeExisting,
+      cappedCards: resolvedImportResult.cappedCards,
+      importedResolvedTotalCards: 0,
+      importedResolvedRowCount: 0,
+      preservedUnresolvedTotalCards: 0,
+      preservedUnresolvedEntryCount: 0,
+      preservedAmbiguousTotalCards: 0,
+      preservedAmbiguousEntryCount: 0,
+      totalResultCards: safeExisting.reduce((sum, e) => sum + e.quantity, 0),
+    };
+  }
+
+  return {
+    valid: true,
+    entries: combinedEntries,
+    cappedCards: resolvedImportResult.cappedCards,
+    importedResolvedTotalCards,
+    importedResolvedRowCount,
+    preservedUnresolvedTotalCards,
+    preservedUnresolvedEntryCount,
+    preservedAmbiguousTotalCards,
+    preservedAmbiguousEntryCount,
+    totalResultCards: combinedEntries.reduce((sum, e) => sum + e.quantity, 0),
+  };
+}
+
+export function applySharedDeckImportToDecks(params: {
+  decks: Deck[];
+  activeDeckId: string;
+  sharedDeck: SharedDeckPayload | null;
+  mode: 'replace' | 'merge' | 'new';
+  catalog: DeckCardResolutionCatalog;
+  updatedAt?: string;
+  newDeckId?: string;
+}): {
+  decks: Deck[];
+  activeDeckId: string;
+  changed: boolean;
+  plan: SharedDeckImportPlan;
+  targetDeckName: string;
+} {
+  const { decks, activeDeckId, sharedDeck, mode, catalog } = params;
+  const updatedAt = params.updatedAt ?? new Date().toISOString().slice(0, 10);
+  const targetDeck = decks.find((d) => d.id === activeDeckId);
+  const sharedResolution =
+    sharedDeck && Array.isArray(sharedDeck.entries)
+      ? resolveSharedDeckPayload(sharedDeck.entries, catalog)
+      : null;
+
+  const plan = buildSharedDeckImportPlan({
+    sharedDeck,
+    sharedResolution,
+    existingEntries: mode === 'new' ? [] : targetDeck?.entries ?? [],
+    mode,
+    catalog,
+    hasActiveTargetDeck: mode === 'new' ? true : Boolean(targetDeck),
+  });
+
+  if (!plan.valid || !sharedDeck) {
+    return {
+      decks,
+      activeDeckId,
+      changed: false,
+      plan,
+      targetDeckName: targetDeck?.name || sharedDeck?.name || '',
+    };
+  }
+
+  if (mode === 'new') {
+    const newId = params.newDeckId || `deck-${Date.now()}`;
+    const fmt: GameFormat = sharedDeck.format === 'Standard' ? 'Standard' : 'Eternal';
+    const deckName = (sharedDeck.name || '').trim() || `Imported ${fmt} Deck`;
+    const newDeck: Deck = {
+      id: newId,
+      name: deckName,
+      format: fmt,
+      archetype: (sharedDeck.archetype || '').trim() || 'Shared Deck',
+      updatedAt,
+      entries: plan.entries,
+    };
+    return {
+      decks: [newDeck, ...decks],
+      activeDeckId: newId,
+      changed: true,
+      plan,
+      targetDeckName: deckName,
+    };
+  }
+
+  const nextDecks = decks.map((deck) =>
+    deck.id === targetDeck!.id
+      ? {
+          ...deck,
+          updatedAt,
+          entries: plan.entries,
+        }
+      : deck
+  );
+
+  return {
+    decks: nextDecks,
+    activeDeckId,
+    changed: true,
+    plan,
+    targetDeckName: targetDeck!.name,
+  };
+}
+
+export function formatSharedDeckImportToastMessage(params: {
+  mode: 'replace' | 'merge' | 'new';
+  targetDeckName: string;
+  plan: SharedDeckImportPlan;
+}): string {
+  const { mode, targetDeckName, plan } = params;
+  if (!plan.valid) {
+    if (plan.reason === 'no_importable_cards') {
+      const skippedSummary =
+        plan.cappedCards.length > 0 ? ` (${plan.cappedCards.slice(0, 2).join(', ')})` : '';
+      return `Shared deck contains no importable cards${skippedSummary} — existing decks unchanged`;
+    }
+    if (plan.reason === 'missing_target_deck') {
+      return 'No active deck selected to update — import canceled';
+    }
+    return 'Shared deck is empty or invalid — existing decks unchanged';
+  }
+
+  const details: string[] = [`${plan.importedResolvedTotalCards} imported`];
+  if (plan.preservedAmbiguousTotalCards > 0) {
+    details.push(`${plan.preservedAmbiguousTotalCards} ambiguous preserved`);
+  }
+  if (plan.preservedUnresolvedTotalCards > 0) {
+    details.push(`${plan.preservedUnresolvedTotalCards} unresolved preserved`);
+  }
+  if (plan.cappedCards.length > 0) {
+    const cappedPreview = plan.cappedCards.slice(0, 2).join(', ');
+    const more = plan.cappedCards.length > 2 ? ` +${plan.cappedCards.length - 2} more` : '';
+    details.push(`capped/skipped: ${cappedPreview}${more}`);
+  }
+
+  const prefix =
+    mode === 'new'
+      ? `Imported "${targetDeckName}" (${plan.totalResultCards} cards)`
+      : mode === 'replace'
+      ? `Replaced "${targetDeckName}" (${plan.totalResultCards} cards)`
+      : `Merged into "${targetDeckName}" (${plan.totalResultCards} cards total)`;
+
+  return `${prefix}: ${details.join(' · ')}`;
 }
 
 export const EMPTY_DECK_SUMMARY: ResolvedDeckSummary = {
@@ -1084,7 +1576,14 @@ export function buildDeckWikiBackupCardsMap(params: {
         if (!params.bundledCardIds.has(res.canonicalCardId) && res.card) {
           toPersist[res.canonicalCardId] = res.card;
         }
-      } else if (res.status === 'unresolved') {
+      } else {
+        if (res.status === 'ambiguous') {
+          for (const candidate of res.candidates) {
+            if (candidate?.id && !params.bundledCardIds.has(candidate.id)) {
+              toPersist[candidate.id] = candidate;
+            }
+          }
+        }
         const rawTrimmed = entry.cardId.trim();
         const fallbackCard =
           params.existingBackup?.[entry.cardId] ||
@@ -2180,13 +2679,8 @@ export default function App({
 
       if (delta > 0 && targetCard) {
         const maxCopies = preview.maxCopies ?? getMaxCardCopies(targetCard);
-        const isStdWarning =
-          targetDeck.format === 'Standard' &&
-          !(targetCard.formats || ['Eternal']).includes('Standard');
         showToast(
-          isStdWarning
-            ? `Added ${targetCard.name} (Eternal Only — not legal in Standard)`
-            : `${targetCard.name} (${preview.nextQty}/${maxCopies}) in ${targetDeck.name}`
+          formatDeckQtyAddToastMessage(targetCard, targetDeck, preview.nextQty, maxCopies)
         );
       }
     },
@@ -2257,12 +2751,8 @@ export default function App({
 
       setDecks((prev) => applyRemoveIllegalCardsToDecks(prev, deckId, resolutionCatalog).decks);
 
-      if (preview && (preview.preservedUnresolvedCount > 0 || preview.preservedAmbiguousCount > 0)) {
-        showToast(
-          preview.removedCount > 0 || preview.clampedCount > 0
-            ? 'Removed banned/illegal cards; preserved unresolved/ambiguous entries'
-            : 'Preserved unresolved/ambiguous entries (no confirmed illegal cards found)'
-        );
+      if (preview) {
+        showToast(formatRemoveIllegalCardsToastMessage(preview));
       } else {
         showToast('Removed banned/illegal cards and enforced restrictions');
       }
@@ -2348,73 +2838,75 @@ export default function App({
 
   const sharedDeckResolution = useMemo(() => {
     if (!pendingSharedDeck) return null;
-    const resolved: {
-      payload: (typeof pendingSharedDeck.entries)[number];
-      card?: BattleSpiritsCard;
-    }[] = [];
+    return verifyPersistableSharedDeckResolution(
+      resolveSharedDeckPayload(pendingSharedDeck.entries, resolutionCatalog),
+      resolutionCatalog
+    );
+  }, [pendingSharedDeck, resolutionCatalog]);
 
-    for (const item of pendingSharedDeck.entries) {
-      const direct = item.cardId ? cardsMap[item.cardId] : undefined;
-      let match = direct;
-      if (!match && item.cardNumber) {
-        const normNum = normalizeCardNumber(item.cardNumber);
-        const compNum = compactCardNumber(item.cardNumber);
-        match = allCardsList.find(
-          (c) =>
-            (normalizeCardNumber(c.cardNumber) === normNum ||
-              compactCardNumber(c.cardNumber) === compNum) &&
-            Boolean(c.isRevival) === Boolean(item.isRevival)
-        ) ||
-          allCardsList.find(
-            (c) =>
-              normalizeCardNumber(c.cardNumber) === normNum ||
-              compactCardNumber(c.cardNumber) === compNum
-          );
-      }
-      if (!match && item.name) {
-        const normName = normalizeCardName(item.name);
-        match = allCardsList.find((c) => normalizeCardName(c.name) === normName);
-      }
-      resolved.push({ payload: item, card: match });
+  const sharedDeckImportPreview = useMemo(
+    () =>
+      buildSharedDeckImportPlan({
+        sharedDeck: pendingSharedDeck,
+        sharedResolution: sharedDeckResolution,
+        existingEntries: [],
+        mode: 'new',
+        catalog: resolutionCatalog,
+      }),
+    [pendingSharedDeck, sharedDeckResolution, resolutionCatalog]
+  );
+
+  const handleConfirmSharedImport = (mode: 'replace' | 'merge' | 'new') => {
+    if (!pendingSharedDeck || !sharedDeckResolution) {
+      showToast('Shared deck is empty or invalid — existing decks unchanged');
+      return;
     }
 
-    const matchedItems = resolved.filter(
-      (r): r is { payload: (typeof pendingSharedDeck.entries)[number]; card: BattleSpiritsCard } =>
-        Boolean(r.card)
-    );
-    const unmatchedItems = resolved.filter((r) => !r.card);
-    const totalSharedCount = pendingSharedDeck.entries.reduce((s, e) => s + e.quantity, 0);
-    const totalMatchedCount = matchedItems.reduce((s, e) => s + e.payload.quantity, 0);
-
-    return { resolved, matchedItems, unmatchedItems, totalSharedCount, totalMatchedCount };
-  }, [pendingSharedDeck, cardsMap, allCardsList]);
-
-  const handleConfirmSharedImport = (mode: 'new' | 'replace' | 'merge') => {
-    if (!pendingSharedDeck || !sharedDeckResolution) return;
-    const { entries, cappedCards } = buildImportedDeckEntries(
-      sharedDeckResolution.matchedItems.map(({ card, payload }) => ({
-        card,
-        quantity: payload.quantity,
-      })),
-      activeDeck ? activeDeck.entries : [],
-      mode
-    );
-
-    handleImportDeckEntries({
+    const targetDeck = activeDeck
+      ? decksRef.current.find((d) => d.id === activeDeck.id) || activeDeck
+      : undefined;
+    const previewResult = applySharedDeckImportToDecks({
+      decks: targetDeck ? [targetDeck] : [],
+      activeDeckId: targetDeck?.id || '',
+      sharedDeck: pendingSharedDeck,
       mode,
-      entries,
-      newDeckName: pendingSharedDeck.name,
-      newDeckFormat: pendingSharedDeck.format,
-      newDeckArchetype: pendingSharedDeck.archetype || 'Shared Deck',
+      catalog: resolutionCatalog,
+      newDeckId: mode === 'new' ? `deck-${Date.now()}` : undefined,
     });
 
-    if (cappedCards.length > 0) {
+    if (!previewResult.changed || !previewResult.plan.valid) {
       showToast(
-        `Applied restriction limits to: ${cappedCards.slice(0, 3).join(', ')}${
-          cappedCards.length > 3 ? ` +${cappedCards.length - 3} more` : ''
-        }`
+        formatSharedDeckImportToastMessage({
+          mode,
+          targetDeckName: previewResult.targetDeckName || pendingSharedDeck.name,
+          plan: previewResult.plan,
+        })
       );
+      return;
     }
+
+    const nextNewDeckId = mode === 'new' ? previewResult.activeDeckId : '';
+    setDecks((prev) =>
+      applySharedDeckImportToDecks({
+        decks: prev,
+        activeDeckId: targetDeck?.id || '',
+        sharedDeck: pendingSharedDeck,
+        mode,
+        catalog: resolutionCatalog,
+        newDeckId: nextNewDeckId || undefined,
+      }).decks
+    );
+    if (mode === 'new' && nextNewDeckId) {
+      setActiveDeckId(nextNewDeckId);
+    }
+
+    showToast(
+      formatSharedDeckImportToastMessage({
+        mode,
+        targetDeckName: previewResult.targetDeckName,
+        plan: previewResult.plan,
+      })
+    );
 
     navigateToTab('decks');
     setPendingSharedDeck(null);
@@ -3197,7 +3689,14 @@ export default function App({
                 <p className="text-xs text-slate-500 mt-0.5">
                   {pendingSharedDeck.format} Format · {pendingSharedDeck.archetype} ·{' '}
                   <span className="font-mono font-semibold text-slate-700 tabular-nums">
-                    {sharedDeckResolution.totalMatchedCount}/{sharedDeckResolution.totalSharedCount} cards ready
+                    {sharedDeckResolution.summary.resolvedTotalCards}/
+                    {sharedDeckResolution.summary.rawTotalCards} resolved
+                    {sharedDeckResolution.summary.ambiguousTotalCards > 0
+                      ? ` · ${sharedDeckResolution.summary.ambiguousTotalCards} ambiguous`
+                      : ''}
+                    {sharedDeckResolution.summary.unresolvedTotalCards > 0
+                      ? ` · ${sharedDeckResolution.summary.unresolvedTotalCards} unresolved`
+                      : ''}
                   </span>
                 </p>
               </div>
@@ -3212,55 +3711,128 @@ export default function App({
             </div>
 
             <div className="overflow-y-auto flex-1 px-5 py-4 space-y-3">
-              {sharedDeckResolution.unmatchedItems.length > 0 && (
+              {!sharedDeckImportPreview.valid && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2 text-xs text-red-950">
+                  <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                  <span>
+                    This shared deck link contains no importable cards (empty list or only tokens/banned cards). Existing decks will remain unchanged.
+                  </span>
+                </div>
+              )}
+
+              {sharedDeckImportPreview.valid && sharedDeckImportPreview.cappedCards.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2 text-xs text-slate-700">
+                  <AlertTriangle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <span>
+                    {sharedDeckImportPreview.importedResolvedTotalCards} verified card
+                    {sharedDeckImportPreview.importedResolvedTotalCards === 1 ? '' : 's'} will be
+                    imported; deck limits/exclusions apply to:{' '}
+                    {sharedDeckImportPreview.cappedCards.slice(0, 3).join(', ')}
+                    {sharedDeckImportPreview.cappedCards.length > 3
+                      ? ` +${sharedDeckImportPreview.cappedCards.length - 3} more`
+                      : ''}
+                    .
+                  </span>
+                </div>
+              )}
+
+              {sharedDeckResolution.ambiguousEntries.length > 0 && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950">
                   <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                   <span>
-                    {sharedDeckResolution.unmatchedItems.length} shared card
-                    {sharedDeckResolution.unmatchedItems.length === 1 ? '' : 's'} could not be matched automatically.
+                    {sharedDeckResolution.ambiguousEntries.length} shared card entr
+                    {sharedDeckResolution.ambiguousEntries.length === 1 ? 'y' : 'ies'} (
+                    {sharedDeckResolution.summary.ambiguousTotalCards} cards) could not be uniquely
+                    verified and will be preserved with their original IDs rather than guessed.
+                  </span>
+                </div>
+              )}
+
+              {sharedDeckResolution.unresolvedEntries.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    {sharedDeckResolution.unresolvedEntries.length} shared card entr
+                    {sharedDeckResolution.unresolvedEntries.length === 1 ? 'y' : 'ies'} (
+                    {sharedDeckResolution.summary.unresolvedTotalCards} cards) could not be verified
+                    in the catalog and will be preserved with their original IDs.
                   </span>
                 </div>
               )}
 
               <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                {sharedDeckResolution.resolved.map(({ payload, card }, idx) => {
-                  const maxC = card ? getMaxCardCopies(card) : 3;
+                {sharedDeckResolution.entries.map(({ payload, resolution }, idx) => {
+                  const resolvedCard =
+                    resolution.status === 'resolved' ? resolution.card : undefined;
+                  const maxC = resolvedCard ? getMaxCardCopies(resolvedCard) : 3;
                   return (
                     <div
                       key={`${payload.cardId}-${payload.cardNumber}-${idx}`}
                       className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0 flex items-center gap-2">
-                        {card ? (
-                          <SymbolIcon color={card.color} size="xs" variant="gem" />
+                        {resolvedCard ? (
+                          <SymbolIcon color={resolvedCard.color} size="xs" variant="gem" />
+                        ) : resolution.status === 'ambiguous' ? (
+                          <span className="w-3.5 h-3.5 rounded-full bg-amber-400 shrink-0" />
                         ) : (
                           <span className="w-3.5 h-3.5 rounded-full bg-slate-200 shrink-0" />
                         )}
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-900 truncate">
-                            {card?.name || payload.name}
+                            {resolvedCard?.name ||
+                              payload.name ||
+                              payload.cardNumber ||
+                              payload.cardId}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-500">
-                            {card?.cardNumber || payload.cardNumber}
-                            {card && isTokenCard(card) ? (
-                              <span className="ml-1.5 text-slate-600 font-sans font-semibold">
-                                Token (Outside Deck)
+                          <div className="font-mono text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {resolvedCard?.cardNumber || payload.cardNumber || payload.cardId}
+                            </span>
+                            {resolution.status === 'resolved' && resolvedCard ? (
+                              <>
+                                {resolution.wasAliased && (
+                                  <span className="text-sky-700 font-sans font-semibold">
+                                    Alias resolved
+                                  </span>
+                                )}
+                                {isTokenCard(resolvedCard) ? (
+                                  <span className="text-slate-600 font-sans font-semibold">
+                                    Token (Outside Deck)
+                                  </span>
+                                ) : maxC === 0 ? (
+                                  <span className="text-red-700 font-sans font-semibold inline-flex items-center gap-0.5">
+                                    <Ban className="w-3 h-3" /> Banned
+                                  </span>
+                                ) : null}
+                                {!isTokenCard(resolvedCard) &&
+                                  maxC > 0 &&
+                                  resolvedCard.restriction &&
+                                  resolvedCard.restriction !== 'Unlimited' && (
+                                    <span className="text-red-700 font-sans font-semibold">
+                                      {resolvedCard.restriction}
+                                    </span>
+                                  )}
+                              </>
+                            ) : resolution.status === 'ambiguous' ? (
+                              <span className="text-amber-700 font-sans font-semibold">
+                                Ambiguous (preserved ·{' '}
+                                {resolution.candidates
+                                  .map((c) => c.cardNumber)
+                                  .slice(0, 3)
+                                  .join(' / ')}
+                                )
                               </span>
-                            ) : card && maxC === 0 ? (
-                              <span className="ml-1.5 text-red-700 font-sans font-semibold inline-flex items-center gap-0.5">
-                                <Ban className="w-3 h-3" /> Banned
-                              </span>
-                            ) : null}
-                            {card && !isTokenCard(card) && maxC > 0 && card.restriction && card.restriction !== 'Unlimited' && (
-                              <span className="ml-1.5 text-red-700 font-sans font-semibold">
-                                {card.restriction}
+                            ) : (
+                              <span className="text-slate-600 font-sans font-semibold">
+                                Unresolved (preserved)
                               </span>
                             )}
                           </div>
                         </div>
                       </div>
                       <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
-                        ×{payload.quantity}
+                        ×{resolution.quantity}
                       </span>
                     </div>
                   );
@@ -3280,7 +3852,7 @@ export default function App({
                 <>
                   <button
                     type="button"
-                    disabled={sharedDeckResolution.matchedItems.length === 0}
+                    disabled={!sharedDeckImportPreview.valid}
                     onClick={() => handleConfirmSharedImport('merge')}
                     className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 text-xs font-semibold cursor-pointer"
                   >
@@ -3288,7 +3860,7 @@ export default function App({
                   </button>
                   <button
                     type="button"
-                    disabled={sharedDeckResolution.matchedItems.length === 0}
+                    disabled={!sharedDeckImportPreview.valid}
                     onClick={() => handleConfirmSharedImport('replace')}
                     className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 text-xs font-semibold cursor-pointer"
                   >
@@ -3298,7 +3870,7 @@ export default function App({
               )}
               <button
                 type="button"
-                disabled={sharedDeckResolution.matchedItems.length === 0}
+                disabled={!sharedDeckImportPreview.valid}
                 onClick={() => handleConfirmSharedImport('new')}
                 className="min-h-[44px] px-5 rounded-xl bg-red-600 text-white hover:bg-red-700 disabled:opacity-45 text-xs font-semibold cursor-pointer"
               >

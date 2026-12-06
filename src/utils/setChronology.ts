@@ -1,5 +1,5 @@
-import type { BattleSpiritsCard, ProductSet } from '../types/card';
-import { normalizeSetIdentifier } from './setMetadataSync';
+import type { BattleSpiritsCard, ProductSet } from '../types/card.ts';
+import { normalizeSetIdentifier } from './setMetadataSync.ts';
 
 export interface SetChronologyRecord {
   setCode: string;

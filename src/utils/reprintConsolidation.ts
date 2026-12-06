@@ -1,24 +1,24 @@
-import type { BattleSpiritsCard, CardRarity, GameFormat, ProductSet } from '../types/card';
+import type { BattleSpiritsCard, CardRarity, GameFormat, ProductSet } from '../types/card.ts';
 import {
   buildCompositeCardIdentityKey,
   getCardVersionVariantKey,
   isSyntheticCardNumber,
   resolveCanonicalIdentitySetCode,
-} from './cardIdentity';
-import { normalizeCardColors, normalizeCardFamilies } from './cardFilterNormalization';
+} from './cardIdentity.ts';
+import { normalizeCardColors, normalizeCardFamilies } from './cardFilterNormalization.ts';
 import {
   isPlaceholderSetCode,
   isRevivalCard,
   isTokenCard,
   linkTenseiRebirthPairs,
   type TenseiLinkingResult,
-} from './cardRules';
-import { normalizeCardNumber } from './decklistImport';
+} from './cardRules.ts';
+import { normalizeCardNumber } from './decklistImport.ts';
 import {
   compareCardPrintingChronology,
   resolveSetReleaseInfo,
-} from './setChronology';
-import { normalizeSetIdentifier } from './setMetadataSync';
+} from './setChronology.ts';
+import { normalizeSetIdentifier } from './setMetadataSync.ts';
 
 export interface CardPrintingOption {
   card: BattleSpiritsCard;

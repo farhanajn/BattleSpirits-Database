@@ -1,10 +1,12 @@
 import type { BattleSpiritsCard, DeckEntry, GameFormat } from '../types/card.ts';
 import { getMaxCardCopies, isRevivalCard, isTokenCard } from './cardRules.ts';
 import {
+  isVerifiedPersistableSharedResult,
   resolveDeckEntries,
   resolveDeckEntryCard,
   type DeckCardResolutionCatalog,
   type DeckEntryResolution,
+  type PersistableSharedDeckResult,
 } from './deckCardResolution.ts';
 
 export type ImportMatchConfidence =
@@ -574,6 +576,44 @@ export function buildImportedDeckEntries(
   mode: 'replace' | 'merge' | 'new',
   catalog?: DeckCardResolutionCatalog
 ): { entries: DeckEntry[]; cappedCards: string[] } {
+  return buildImportedDeckEntriesInternal(
+    aggregatedEntries,
+    existingEntries,
+    mode,
+    catalog,
+    false
+  );
+}
+
+export function buildPersistableSharedDeckEntries(
+  verifiedShared: PersistableSharedDeckResult,
+  existingEntries: DeckEntry[],
+  mode: 'replace' | 'merge' | 'new',
+  catalog: DeckCardResolutionCatalog
+): { entries: DeckEntry[]; cappedCards: string[] } {
+  const isVerifiedStamp = isVerifiedPersistableSharedResult(verifiedShared);
+  const rows = Array.isArray(verifiedShared?.summary?.rows)
+    ? verifiedShared.summary.rows.map((row) => ({
+        card: row.card,
+        quantity: row.quantity,
+      }))
+    : [];
+  return buildImportedDeckEntriesInternal(
+    rows,
+    existingEntries,
+    mode,
+    catalog,
+    isVerifiedStamp
+  );
+}
+
+function buildImportedDeckEntriesInternal(
+  aggregatedEntries: { card: BattleSpiritsCard; quantity: number }[],
+  existingEntries: DeckEntry[],
+  mode: 'replace' | 'merge' | 'new',
+  catalog: DeckCardResolutionCatalog | undefined,
+  hasVerifiedSharedStamp: boolean
+): { entries: DeckEntry[]; cappedCards: string[] } {
   const cappedCards: string[] = [];
   const effectiveCatalog = catalog ?? buildFallbackImportCatalog(aggregatedEntries);
 
@@ -583,13 +623,18 @@ export function buildImportedDeckEntries(
       const safeQty = Math.max(0, Math.round(Number(quantity) || 0));
       if (safeQty <= 0) continue;
 
-      const cardResolution = resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
-      if (cardResolution.status === 'ambiguous') {
+      const skipReResolve =
+        hasVerifiedSharedStamp && !effectiveCatalog.collidingDirectIds?.[card.id];
+      const cardResolution = skipReResolve
+        ? null
+        : resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
+      if (cardResolution?.status === 'ambiguous') {
         continue;
       }
 
-      const targetCard = cardResolution.status === 'resolved' ? cardResolution.card : card;
-      const targetId = cardResolution.status === 'resolved' ? cardResolution.canonicalCardId : card.id;
+      const targetCard = cardResolution?.status === 'resolved' ? cardResolution.card : card;
+      const targetId =
+        cardResolution?.status === 'resolved' ? cardResolution.canonicalCardId : card.id;
       const maxCopies = getMaxCardCopies(targetCard);
       if (maxCopies === 0) {
         const label = isTokenCard(targetCard)
@@ -642,14 +687,18 @@ export function buildImportedDeckEntries(
     const safeQty = Math.max(0, Math.round(Number(quantity) || 0));
     if (safeQty <= 0) continue;
 
-    const incomingRes = resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
-    if (incomingRes.status === 'ambiguous') {
+    const skipReResolve =
+      hasVerifiedSharedStamp && !effectiveCatalog.collidingDirectIds?.[card.id];
+    const incomingRes = skipReResolve
+      ? null
+      : resolveDeckEntryCard({ cardId: card.id, quantity: safeQty }, effectiveCatalog);
+    if (incomingRes?.status === 'ambiguous') {
       continue;
     }
 
-    const targetCard = incomingRes.status === 'resolved' ? incomingRes.card : card;
+    const targetCard = incomingRes?.status === 'resolved' ? incomingRes.card : card;
     const targetCanonicalId =
-      incomingRes.status === 'resolved' ? incomingRes.canonicalCardId : card.id;
+      incomingRes?.status === 'resolved' ? incomingRes.canonicalCardId : card.id;
 
     const maxCopies = getMaxCardCopies(targetCard);
     if (maxCopies === 0) {
