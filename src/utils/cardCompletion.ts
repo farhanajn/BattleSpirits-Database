@@ -16,7 +16,7 @@ export const SENTINEL_EFFECT_PATTERNS: RegExp[] = [
 ];
 
 const PLACEHOLDER_OR_ICON_FILE_RE =
-  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)|(?:^|[_/\s:-])(?:(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all)[_\s]+)?(?:core|symbol|gem|ex[_\s]+symbol)(?:[_.\s]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|symbol|banner|logo|mini|mark|counter|button|template)\.(?:png|jpe?g|webp|gif|svg)|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|button|banner\.jpe?g)/i;
+  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)|^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
 
 export function isSentinelEffectText(raw?: string | null): boolean {
   const clean = (raw || '').replace(/\s+/g, ' ').trim();
@@ -49,17 +49,19 @@ export function hasMeaningfulEffects(
 export function extractArtworkFileParam(artworkImage?: string | null): string {
   const raw = (artworkImage || '').trim();
   if (!raw) return '';
-  if (raw.startsWith('/api/wiki/image')) {
-    const m = raw.match(/[?&]file=([^&]+)/);
+  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
+    const m = raw.match(/[?&]file=([^&]+)/i);
     if (!m) return '';
+    const queryNormalized = m[1].replace(/\+/g, ' ');
     try {
-      return decodeURIComponent(m[1]).trim();
+      return decodeURIComponent(queryNormalized).trim();
     } catch {
-      return m[1].trim();
+      return queryNormalized.trim();
     }
   }
   if (/^https?:\/\//i.test(raw)) {
-    const lastSeg = raw.split('/revision/')[0].split('/').pop() || '';
+    const withoutRev = raw.split('/revision/')[0].split(/[?#]/)[0];
+    const lastSeg = withoutRev.split('/').pop() || '';
     try {
       return decodeURIComponent(lastSeg).trim();
     } catch {
@@ -80,7 +82,7 @@ export function isPlaceholderArtworkUrl(artworkImage?: string | null): boolean {
     const fname = raw.slice('/images/'.length);
     return PLACEHOLDER_OR_ICON_FILE_RE.test(fname);
   }
-  const fileParam = extractArtworkFileParam(raw);
+  const fileParam = extractArtworkFileParam(raw).replace(/^(?:File|Image):/i, '').trim();
   if (fileParam && PLACEHOLDER_OR_ICON_FILE_RE.test(fileParam)) return true;
   return false;
 }

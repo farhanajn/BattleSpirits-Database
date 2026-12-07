@@ -38,10 +38,12 @@ import {
   buildDeckJsonString,
   buildDeckTextString,
   getDeckImageExportPreflight,
+  normalizeDeckFormatForExport,
   recoverDeckFromCsvString,
   recoverDeckFromJsonString,
   recoverDeckFromTextExport,
 } from '../src/utils/deckDataExporter.ts';
+import { buildDeckImageFilename } from '../src/utils/deckImageExporter.ts';
 import { DeckBuilderView } from '../src/components/DeckBuilderView.tsx';
 import { SearchCardGrid } from '../src/components/SearchCardGrid.tsx';
 import { loadOfflineSnapshot } from '../src/utils/offlineCardStore.ts';
@@ -67,6 +69,7 @@ import {
   compactCardNumber,
   normalizeCardNumber,
   parseDecklistText,
+  parseResolvedTextMetadataLine,
 } from '../src/utils/decklistImport.ts';
 import {
   compareGameplayEquivalence,
@@ -4781,45 +4784,62 @@ test('Gate 3 Stage 5: Mixed resolved + unresolved + Case C ambiguous decks prese
   assert.equal(recoveredFromCsv!.preservedAmbiguousCount, 2);
   assert.equal(recoveredFromCsv!.preservedUnresolvedCount, 3);
 
-  // 4) Text export preserves header metadata, Revival hint, and commented recovery lines (which parseDecklistText safely ignores)
+  // 4) Text export preserves header metadata, Revival hint, canonical recovery metadata, and commented recovery lines
   const textOut = buildDeckTextString(mixedDeck, [], { mode: 'grouped', catalog });
   assert.equal(textOut.includes('// Mixed Recovery Build [Eternal] (10 cards)'), true);
   assert.equal(textOut.includes('1x Deadly Balance (Revival) [BSC22-125]'), true);
   assert.equal(textOut.includes('// [AMBIGUOUS] 2x cardId=bs01-125'), true);
   assert.equal(textOut.includes('// [UNRESOLVED] 3x cardId=legacy-unknown-999'), true);
+  assert.equal(textOut.includes('// [RESOLVED] 2x cardId=bs01-bs01-125 '), true);
 
-  // Pasting text export into parseDecklistText must NOT fuzzy-guess preserved ambiguous/unresolved raw IDs
-  // or duplicate card-number records ([BS01-125] appears on both bs01-125 and bs01-bs01-125 in allCards)
-  const plainTextParsed = parseDecklistText(textOut, catalog.allCards!);
-  assert.equal(plainTextParsed.detectedDeckName, 'Mixed Recovery Build');
-  assert.equal(plainTextParsed.detectedFormat, 'Eternal');
+  // Full exported Text now recovers ALL 5 resolved cards losslessly (including Case C canonical bs01-bs01-125)
+  // while keeping preserved ambiguous (2) and unresolved (3) intact
+  const canonicalTextParsed = parseDecklistText(textOut, catalog.allCards!);
+  assert.equal(canonicalTextParsed.detectedDeckName, 'Mixed Recovery Build');
+  assert.equal(canonicalTextParsed.detectedFormat, 'Eternal');
   assert.equal(
-    plainTextParsed.aggregatedEntries.some((e) => e.card.id === revivalWithoutTagInName.id && e.quantity === 1),
+    canonicalTextParsed.aggregatedEntries.some((e) => e.card.id === revivalWithoutTagInName.id && e.quantity === 1),
     true
   );
+  assert.equal(
+    canonicalTextParsed.aggregatedEntries.some((e) => e.card.id === f.deadlyBalanceCanonical.id && e.quantity === 2),
+    true
+  );
+  assert.equal(canonicalTextParsed.totalMatchedCards, 5);
+
+  // Stripping canonical metadata simulates older plain-text exports: duplicate BS01-125 stays protected in parseDecklistText
+  const strippedPlainText = textOut
+    .split('\n')
+    .filter((l) => !/^\/\/\s*(?:Canonical Recovery Metadata|\[(?:DECK|RESOLVED)\])/i.test(l.trim()))
+    .join('\n');
+  const plainTextParsed = parseDecklistText(strippedPlainText, catalog.allCards!);
   assert.equal(plainTextParsed.totalMatchedCards, 3); // Flame Tempest (2) + Deadly Balance Revival (1); duplicate BS01-125 stays protected
 
   const recoveredFromText = recoverDeckFromTextExport(textOut, catalog);
-  assert.equal(recoveredFromText.summary.resolvedTotalCards, 3);
+  assert.equal(recoveredFromText.summary.rawTotalCards, 10);
+  assert.equal(recoveredFromText.summary.resolvedTotalCards, 5);
   assert.equal(recoveredFromText.preservedAmbiguousCount, 2);
   assert.equal(recoveredFromText.preservedUnresolvedCount, 3);
+  assert.equal(
+    recoveredFromText.entries.some((e) => e.cardId === f.deadlyBalanceCanonical.id && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    recoveredFromText.entries.some((e) => e.cardId === 'bs01-125' && e.quantity === 2),
+    true
+  );
+  assert.equal(
+    recoveredFromText.entries.some((e) => e.cardId === 'legacy-unknown-999' && e.quantity === 3),
+    true
+  );
 
-  // When catalog cards have unique cardNumbers, Text export round-trips 100% of resolved + preserved cards
-  const uniqueNumDeck: Deck = {
-    ...mixedDeck,
-    entries: [
-      { cardId: flameTempestLegacyAliasId, quantity: 2 },
-      { cardId: revivalWithoutTagInName.id, quantity: 1 },
-      { cardId: 'bs01-125', quantity: 2 },
-      { cardId: 'legacy-unknown-999', quantity: 3 },
-    ],
-  };
-  const uniqueTextOut = buildDeckTextString(uniqueNumDeck, [], { mode: 'compact', catalog });
-  const recoveredUniqueText = recoverDeckFromTextExport(uniqueTextOut, catalog);
-  assert.equal(recoveredUniqueText.summary.rawTotalCards, 8);
-  assert.equal(recoveredUniqueText.summary.resolvedTotalCards, 3);
-  assert.equal(recoveredUniqueText.preservedAmbiguousCount, 2);
-  assert.equal(recoveredUniqueText.preservedUnresolvedCount, 3);
+  // Compact mode also round-trips 100% of resolved + preserved cards
+  const compactTextOut = buildDeckTextString(mixedDeck, [], { mode: 'compact', catalog });
+  const recoveredCompactText = recoverDeckFromTextExport(compactTextOut, catalog);
+  assert.equal(recoveredCompactText.summary.rawTotalCards, 10);
+  assert.equal(recoveredCompactText.summary.resolvedTotalCards, 5);
+  assert.equal(recoveredCompactText.preservedAmbiguousCount, 2);
+  assert.equal(recoveredCompactText.preservedUnresolvedCount, 3);
 
   // 5) Share URL (v: 1) preserves ambiguous & unresolved entries with zero false hints and round-trips through Stage 4
   const encodedShare = encodeSharedDeck(mixedDeck, [], { catalog });
@@ -4918,5 +4938,537 @@ test('Gate 3 Stage 5: Unresolved-only decks remain exportable via lossless forma
   // Copy Deck List button should NOT be disabled when totalCards > 0
   assert.equal(/<button[^>]*disabled[^>]*>[^<]*Copy Deck List/.test(html), false);
 });
+
+test('Gate 3 Stage 5 Final Corrections: Lossless Text export/recovery separates reprints & Tensei A/B, fails closed on identity mismatches, and supports older plain-text imports', () => {
+  const f = buildSyntheticFixtures();
+
+  const bsc44Reprint = makeSyntheticCard({
+    id: 'bsc44-bs01-122',
+    cardNumber: 'BS01-122',
+    setCode: 'BSC44',
+    name: 'Flame Tempest',
+    jpName: 'フレイムテンペスト',
+    type: 'Magic',
+    color: 'Red',
+    cost: 4,
+    formats: ['Eternal'],
+  });
+
+  const tenseiSideA = makeSyntheticCard({
+    id: 'bs52-bs52-007-a',
+    cardNumber: 'BS52-007(A)',
+    setCode: 'BS52',
+    name: 'Knight of Sword',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 3,
+    formats: ['Eternal'],
+  });
+
+  const tenseiSideB = makeSyntheticCard({
+    id: 'bs52-bs52-007-b',
+    cardNumber: 'BS52-007(B)',
+    setCode: 'BS52',
+    name: 'Knight of Sword - Awakened',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 6,
+    formats: ['Eternal'],
+  });
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [bsc44Reprint.id]: bsc44Reprint,
+      [tenseiSideA.id]: tenseiSideA,
+      [tenseiSideB.id]: tenseiSideB,
+      [f.deadlyBalanceCanonical.id]: f.deadlyBalanceCanonical,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      bsc44Reprint,
+      tenseiSideA,
+      tenseiSideB,
+      f.deadlyBalanceCanonical,
+    ],
+  };
+
+  const deck: Deck = {
+    id: 'reprint-tensei-roundtrip',
+    name: 'Reprint & Tensei Roundtrip',
+    format: 'Eternal',
+    archetype: 'Red',
+    updatedAt: '2026-12-07',
+    entries: [
+      { cardId: f.flameTempestCanonical.id, quantity: 2 },
+      { cardId: bsc44Reprint.id, quantity: 2 },
+      { cardId: tenseiSideA.id, quantity: 2 },
+      { cardId: tenseiSideB.id, quantity: 1 },
+      { cardId: f.deadlyBalanceCanonical.id, quantity: 2 },
+    ],
+  };
+
+  for (const mode of ['grouped', 'compact'] as const) {
+    const exported = buildDeckTextString(deck, [], { mode, catalog });
+    const recovered = recoverDeckFromTextExport(exported, catalog);
+    assert.equal(recovered.name, 'Reprint & Tensei Roundtrip');
+    assert.equal(recovered.format, 'Eternal');
+    assert.equal(recovered.summary.resolvedTotalCards, 9);
+    assert.equal(recovered.summary.rows.length, 5);
+    assert.equal(
+      recovered.entries.find((e) => e.cardId === f.flameTempestCanonical.id)?.quantity,
+      2
+    );
+    assert.equal(
+      recovered.entries.find((e) => e.cardId === bsc44Reprint.id)?.quantity,
+      2
+    );
+    assert.equal(
+      recovered.entries.find((e) => e.cardId === tenseiSideA.id)?.quantity,
+      2
+    );
+    assert.equal(
+      recovered.entries.find((e) => e.cardId === tenseiSideB.id)?.quantity,
+      1
+    );
+
+    const parsedViaImport = parseDecklistText(exported, catalog.allCards!);
+    assert.equal(parsedViaImport.totalMatchedCards, 9);
+    assert.equal(parsedViaImport.aggregatedEntries.length, 5);
+  }
+
+  // Tampered/mismatched or missing canonical IDs in // [RESOLVED] must fail closed (NEVER heuristic-guess or resolve wrong card)
+  const tamperedExport = [
+    '// Tampered Deck [Eternal] (6 cards)',
+    '2x Flame Tempest [BS01-122]',
+    '// Canonical Recovery Metadata',
+    '// [DECK] name=Tampered%20Deck format=Eternal',
+    // Wrong setCode for canonical bs01-bs01-122 (claims BSC44 while target is BS01) -> mismatch!
+    '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BSC44 version=Original name=Flame%20Tempest',
+    // Missing card from catalog even though visible text has "2x Flame Tempest [BS01-122]" -> must stay unresolved, NOT guessed!
+    '// [RESOLVED] 2x cardId=missing-canonical-999 cardNumber=BS01-122 setCode=BS01 version=Original name=Flame%20Tempest',
+    // Wrong Tensei side (claims B for Side A cardId) -> mismatch!
+    '// [RESOLVED] 1x cardId=bs52-bs52-007-a cardNumber=BS52-007%28A%29 setCode=BS52 version=Original tenseiSide=B name=Knight%20of%20Sword',
+    // Incomplete metadata (missing cardNumber/setCode) -> mismatch!
+    '// [RESOLVED] 1x cardId=bsc44-bs01-122 version=Original name=Flame%20Tempest',
+  ].join('\n');
+
+  const tamperedRecovered = recoverDeckFromTextExport(tamperedExport, catalog);
+  assert.equal(tamperedRecovered.summary.resolvedTotalCards, 0);
+  assert.equal(tamperedRecovered.preservedUnresolvedCount, 6);
+  assert.equal(
+    tamperedRecovered.entries.some((e) => e.cardId === 'missing-canonical-999' && e.quantity === 2),
+    true
+  );
+  // Mismatched entries must NOT resolve to bs01-bs01-122, bs52-bs52-007-a, or bsc44-bs01-122
+  assert.equal(
+    tamperedRecovered.entries.some(
+      (e) =>
+        e.cardId === f.flameTempestCanonical.id ||
+        e.cardId === tenseiSideA.id ||
+        e.cardId === bsc44Reprint.id
+    ),
+    false
+  );
+
+  const tamperedParsed = parseDecklistText(tamperedExport, catalog.allCards!);
+  assert.equal(tamperedParsed.totalMatchedCards, 0);
+  assert.equal(tamperedParsed.unmatchedLines.length, 4);
+
+  // Duplicate IDs in catalog.allCards fail closed
+  const dupIdCatalog: DeckCardResolutionCatalog = {
+    cardsById: { [f.flameTempestCanonical.id]: f.flameTempestCanonical },
+    allCards: [f.flameTempestCanonical, { ...f.flameTempestCanonical }],
+  };
+  const singleCanonicalExport = buildDeckTextString(
+    { ...deck, entries: [{ cardId: f.flameTempestCanonical.id, quantity: 2 }] },
+    [],
+    { catalog }
+  );
+  const dupRecovered = recoverDeckFromTextExport(singleCanonicalExport, dupIdCatalog);
+  assert.equal(dupRecovered.summary.resolvedTotalCards, 0);
+  assert.equal(dupRecovered.preservedUnresolvedCount, 2);
+
+  // Backward compatibility: older plain-text deck export (without // [RESOLVED] or // [DECK]) still imports + recovers preserved lines
+  const legacyTextExport = [
+    '// Legacy Export [Eternal] (5 cards)',
+    '',
+    '// Spirit (2)',
+    '2x Knight of Sword [BS52-007(A)]',
+    '',
+    '// Unresolved (Preserved) (3)',
+    '// [UNRESOLVED] 3x cardId=legacy-raw-001',
+  ].join('\n');
+  const recoveredLegacy = recoverDeckFromTextExport(legacyTextExport, catalog);
+  assert.equal(recoveredLegacy.name, 'Legacy Export');
+  assert.equal(recoveredLegacy.format, 'Eternal');
+  assert.equal(recoveredLegacy.summary.resolvedTotalCards, 2);
+  assert.equal(recoveredLegacy.preservedUnresolvedCount, 3);
+  assert.equal(recoveredLegacy.entries.some((e) => e.cardId === tenseiSideA.id && e.quantity === 2), true);
+  assert.equal(recoveredLegacy.entries.some((e) => e.cardId === 'legacy-raw-001' && e.quantity === 3), true);
+});
+
+test('Gate 3 Stage 5 Final Corrections: Protects Text export against CR/LF injection, marker injection, Revival name false negatives/positives, and non-standard deck.format', () => {
+  const f = buildSyntheticFixtures();
+
+  const revivalWithWordInName = makeSyntheticCard({
+    id: 'bs60-crimson-revival',
+    cardNumber: 'BS60-010',
+    setCode: 'BS60',
+    name: 'Crimson Revival',
+    type: 'Magic',
+    color: 'Red',
+    cost: 3,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+
+  const revivalWithRvInName = makeSyntheticCard({
+    id: 'bs60-phoenix-rv',
+    cardNumber: 'BS60-011',
+    setCode: 'BS60',
+    name: 'Phoenix rv',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 4,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+
+  const revivalAlreadyBracketed = makeSyntheticCard({
+    id: 'bs60-already-tagged',
+    cardNumber: 'BS60-012',
+    setCode: 'BS60',
+    name: 'Flame Spirit [RV]',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 2,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+
+  const nonRevivalWithWordInName = makeSyntheticCard({
+    id: 'bs60-non-revival-word',
+    cardNumber: 'BS60-013',
+    setCode: 'BS60',
+    name: 'Revival of the Dragon',
+    type: 'Magic',
+    color: 'Red',
+    cost: 5,
+    isRevival: false,
+    formats: ['Eternal'],
+  });
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [f.flameTempestCanonical.id]: f.flameTempestCanonical,
+      [revivalWithWordInName.id]: revivalWithWordInName,
+      [revivalWithRvInName.id]: revivalWithRvInName,
+      [revivalAlreadyBracketed.id]: revivalAlreadyBracketed,
+      [nonRevivalWithWordInName.id]: nonRevivalWithWordInName,
+    },
+    allCards: [
+      f.flameTempestCanonical,
+      revivalWithWordInName,
+      revivalWithRvInName,
+      revivalAlreadyBracketed,
+      nonRevivalWithWordInName,
+    ],
+  };
+
+  // 1) Finding 3: Revival naming alignment
+  const revivalTestDeck: Deck = {
+    id: 'revival-name-deck',
+    name: 'Revival Name Check',
+    format: 'Eternal',
+    archetype: 'Red',
+    updatedAt: '2026-12-07',
+    entries: [
+      { cardId: revivalWithWordInName.id, quantity: 1 },
+      { cardId: revivalWithRvInName.id, quantity: 1 },
+      { cardId: revivalAlreadyBracketed.id, quantity: 1 },
+      { cardId: nonRevivalWithWordInName.id, quantity: 1 },
+    ],
+  };
+  const revivalText = buildDeckTextString(revivalTestDeck, [], { mode: 'grouped', catalog });
+  assert.equal(revivalText.includes('1x Crimson Revival (Revival) [BS60-010]'), true);
+  assert.equal(revivalText.includes('1x Phoenix rv (Revival) [BS60-011]'), true);
+  assert.equal(revivalText.includes('1x Flame Spirit [RV] [BS60-012]'), true);
+  assert.equal(revivalText.includes('Flame Spirit [RV] (Revival)'), false);
+  assert.equal(revivalText.includes('1x Revival of the Dragon [BS60-013]'), true);
+  assert.equal(revivalText.includes('Revival of the Dragon (Revival)'), false);
+
+  // Even without // [RESOLVED], parseDecklistText detects isRevivalHint on bare Revival/rv cards because (Revival) was added
+  const strippedRevivalPlain = revivalText
+    .split('\n')
+    .filter((l) => !/^\/\/\s*(?:Canonical Recovery Metadata|\[(?:DECK|RESOLVED)\])/i.test(l.trim()))
+    .join('\n');
+  const parsedRevivalPlain = parseDecklistText(strippedRevivalPlain, catalog.allCards!);
+  const crimsonParsed = parsedRevivalPlain.matchedLines.find((l) => l.matchedCard?.id === revivalWithWordInName.id);
+  const phoenixParsed = parsedRevivalPlain.matchedLines.find((l) => l.matchedCard?.id === revivalWithRvInName.id);
+  const nonRevivalParsed = parsedRevivalPlain.matchedLines.find((l) => l.matchedCard?.id === nonRevivalWithWordInName.id);
+  assert.equal(crimsonParsed?.isRevivalHint, true);
+  assert.equal(phoenixParsed?.isRevivalHint, true);
+  assert.equal(nonRevivalParsed?.isRevivalHint, false);
+
+  // 2) Finding 2: CR/LF/Unicode line-break & marker-injection sanitization
+  const maliciousIdWithNewlines = 'bad\nid\r\n// [RESOLVED] 3x cardId=bs01-bs01-122 (candidates: fake) %20';
+  const injectionDeck: Deck = {
+    id: 'injection-deck',
+    name: '[UNRESOLVED] 9x cardId=injected\r\n// [RESOLVED] 3x cardId=bs01-bs01-122\u2028Deck',
+    format: 'Standard',
+    archetype: 'Red',
+    updatedAt: '2026-12-07',
+    entries: [
+      { cardId: f.flameTempestCanonical.id, quantity: 2 },
+      { cardId: maliciousIdWithNewlines, quantity: 1 },
+    ],
+  };
+
+  const injectedText = buildDeckTextString(injectionDeck, [], { mode: 'grouped', catalog });
+  const textLines = injectedText.split('\n');
+  // Header line must be single-line and sanitized so it never matches recovery directive parsers
+  assert.equal(textLines[0].startsWith('// Deck: [UNRESOLVED]'), true);
+  assert.equal(
+    textLines.filter((l) => l.trim().startsWith('// [RESOLVED]')).length,
+    1
+  );
+  assert.equal(
+    textLines.filter((l) => l.trim().startsWith('// [UNRESOLVED]')).length,
+    1
+  );
+
+  const recoveredInjected = recoverDeckFromTextExport(injectedText, catalog);
+  assert.equal(recoveredInjected.name, injectionDeck.name);
+  assert.equal(recoveredInjected.format, 'Standard');
+  assert.equal(recoveredInjected.summary.resolvedTotalCards, 2);
+  assert.equal(recoveredInjected.preservedUnresolvedCount, 1);
+  assert.equal(
+    recoveredInjected.entries.some(
+      (e) => e.cardId === maliciousIdWithNewlines && e.quantity === 1
+    ),
+    true
+  );
+
+  // 3) Finding 4: Defensive deck.format normalization across Share URL v1 & PNG filename helper
+  assert.equal(normalizeDeckFormatForExport(undefined), 'Eternal');
+  assert.equal(normalizeDeckFormatForExport(''), 'Eternal');
+  assert.equal(normalizeDeckFormatForExport('Legacy' as unknown), 'Eternal');
+  assert.equal(normalizeDeckFormatForExport('Standard'), 'Standard');
+
+  const malformedFormatDeck = {
+    id: 'bad-fmt',
+    name: 'Legacy Format Deck',
+    format: '' as Deck['format'],
+    archetype: 'Red',
+    updatedAt: '2026-12-07',
+    entries: [{ cardId: f.flameTempestCanonical.id, quantity: 2 }],
+  } as Deck;
+
+  const sharePayload = serializeSharedDeckPayload(malformedFormatDeck, [], { catalog });
+  assert.equal(sharePayload.v, 1);
+  assert.equal(sharePayload.format, 'Eternal');
+  const decodedFromBadFmt = decodeSharedDeck(encodeSharedDeck(malformedFormatDeck, [], { catalog }));
+  assert.equal(decodedFromBadFmt?.v, 1);
+  assert.equal(decodedFromBadFmt?.format, 'Eternal');
+  assert.equal(buildDeckImageFilename(malformedFormatDeck), 'legacy-format-deck-eternal-decklist.png');
+  assert.equal(
+    buildDeckImageFilename({ name: 'Standard List', format: 'Standard' }),
+    'standard-list-standard-decklist.png'
+  );
+  assert.equal(JSON.parse(buildDeckJsonString(malformedFormatDeck, [], { catalog })).deck.format, 'Eternal');
+  assert.equal(buildDeckCsvString(malformedFormatDeck, [], { catalog }).includes(',Eternal,'), true);
+  assert.equal(buildDeckTextString(malformedFormatDeck, [], { catalog }).includes('[Eternal]'), true);
+});
+
+test('Gate 3 Stage 5 Final Hardening: Explicit version validation and canonical duplicate detection via legacy aliases fail closed', () => {
+  const f = buildSyntheticFixtures();
+
+  const originalCard = f.flameTempestCanonical;
+  const revivalCard = makeSyntheticCard({
+    id: 'bsc22-deadly-balance-rv',
+    cardNumber: 'BSC22-125',
+    setCode: 'BSC22',
+    name: 'Deadly Balance',
+    jpName: 'デッドリーバランス',
+    type: 'Magic',
+    color: 'Purple',
+    cost: 3,
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+
+  const uniqueCatalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [originalCard.id]: originalCard,
+      [revivalCard.id]: revivalCard,
+    },
+    allCards: [originalCard, revivalCard],
+    legacyIdAliases: {
+      'bs01-122': {
+        legacyId: 'bs01-122',
+        canonicalCardId: originalCard.id,
+        expectedIdentity: {
+          cardNumber: originalCard.cardNumber,
+          setCode: originalCard.setCode,
+          name: originalCard.name,
+        },
+      },
+    },
+  };
+
+  // 1) Normal generated exports with valid version=Original and version=Revival round-trip cleanly
+  const validExport = buildDeckTextString(
+    {
+      id: 'stage5-version-roundtrip',
+      name: 'Version Roundtrip',
+      format: 'Eternal',
+      archetype: 'Red/Purple',
+      updatedAt: '2026-12-07',
+      entries: [
+        { cardId: originalCard.id, quantity: 2 },
+        { cardId: revivalCard.id, quantity: 1 },
+      ],
+    },
+    [],
+    { catalog: uniqueCatalog }
+  );
+  assert.equal(validExport.includes('cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 version=Original'), true);
+  assert.equal(validExport.includes('cardId=bsc22-deadly-balance-rv cardNumber=BSC22-125 setCode=BSC22 version=Revival'), true);
+
+  const validRecovered = recoverDeckFromTextExport(validExport, uniqueCatalog);
+  assert.equal(validRecovered.summary.resolvedTotalCards, 3);
+  assert.equal(validRecovered.preservedUnresolvedCount, 0);
+  assert.equal(validRecovered.entries.find((e) => e.cardId === originalCard.id)?.quantity, 2);
+  assert.equal(validRecovered.entries.find((e) => e.cardId === revivalCard.id)?.quantity, 1);
+
+  const validParsed = parseDecklistText(validExport, uniqueCatalog.allCards!);
+  assert.equal(validParsed.totalMatchedCards, 3);
+  assert.equal(validParsed.unmatchedLines.length, 0);
+
+  // 2) parseResolvedTextMetadataLine preserves missing/invalid versions as undefined (never silently 'Original')
+  assert.equal(
+    parseResolvedTextMetadataLine(
+      '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 name=Flame%20Tempest'
+    )?.version,
+    undefined
+  );
+  assert.equal(
+    parseResolvedTextMetadataLine(
+      '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 version=Bogus name=Flame%20Tempest'
+    )?.version,
+    undefined
+  );
+  assert.equal(
+    parseResolvedTextMetadataLine(
+      '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 version=Original name=Flame%20Tempest'
+    )?.version,
+    'Original'
+  );
+  assert.equal(
+    parseResolvedTextMetadataLine(
+      '// [RESOLVED] 1x cardId=bsc22-deadly-balance-rv cardNumber=BSC22-125 setCode=BSC22 version=Revival name=Deadly%20Balance'
+    )?.version,
+    'Revival'
+  );
+
+  // 3) Missing version=, bogus version=, and swapped Original/Revival versions all fail closed in BOTH recoverDeckFromTextExport & parseDecklistText
+  const adversarialVersionCases = [
+    {
+      label: 'missing version on Original card',
+      text: [
+        '// Missing Version [Eternal] (2 cards)',
+        '2x Flame Tempest [BS01-122]',
+        '// Canonical Recovery Metadata',
+        '// [DECK] name=Missing%20Version format=Eternal',
+        '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 name=Flame%20Tempest',
+      ].join('\n'),
+      forbiddenId: originalCard.id,
+      expectedUnresolved: 2,
+    },
+    {
+      label: 'bogus version on Original card',
+      text: [
+        '// Bogus Version [Eternal] (2 cards)',
+        '2x Flame Tempest [BS01-122]',
+        '// Canonical Recovery Metadata',
+        '// [DECK] name=Bogus%20Version format=Eternal',
+        '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 version=Bogus name=Flame%20Tempest',
+      ].join('\n'),
+      forbiddenId: originalCard.id,
+      expectedUnresolved: 2,
+    },
+    {
+      label: 'Revival version supplied for Original card',
+      text: [
+        '// Wrong Revival [Eternal] (2 cards)',
+        '2x Flame Tempest [BS01-122]',
+        '// Canonical Recovery Metadata',
+        '// [DECK] name=Wrong%20Revival format=Eternal',
+        '// [RESOLVED] 2x cardId=bs01-bs01-122 cardNumber=BS01-122 setCode=BS01 version=Revival name=Flame%20Tempest',
+      ].join('\n'),
+      forbiddenId: originalCard.id,
+      expectedUnresolved: 2,
+    },
+    {
+      label: 'Original version supplied for Revival card',
+      text: [
+        '// Wrong Original [Eternal] (1 cards)',
+        '1x Deadly Balance (Revival) [BSC22-125]',
+        '// Canonical Recovery Metadata',
+        '// [DECK] name=Wrong%20Original format=Eternal',
+        '// [RESOLVED] 1x cardId=bsc22-deadly-balance-rv cardNumber=BSC22-125 setCode=BSC22 version=Original name=Deadly%20Balance',
+      ].join('\n'),
+      forbiddenId: revivalCard.id,
+      expectedUnresolved: 1,
+    },
+  ];
+
+  for (const tc of adversarialVersionCases) {
+    const rec = recoverDeckFromTextExport(tc.text, uniqueCatalog);
+    assert.equal(rec.summary.resolvedTotalCards, 0, `${tc.label}: should not resolve`);
+    assert.equal(rec.preservedUnresolvedCount, tc.expectedUnresolved, `${tc.label}: should preserve as unresolved`);
+    assert.equal(rec.entries.some((e) => e.cardId === tc.forbiddenId), false, `${tc.label}: must not resolve to cardId`);
+
+    const parsed = parseDecklistText(tc.text, uniqueCatalog.allCards!);
+    assert.equal(parsed.totalMatchedCards, 0, `${tc.label}: parseDecklistText should not match`);
+    assert.equal(parsed.unmatchedLines.length, 1, `${tc.label}: parseDecklistText should record unmatched`);
+  }
+
+  // 4) Canonical duplicate ID detection across direct IDs and legacy aliases
+  const aliasResolvedText = [
+    '// Alias Export [Eternal] (2 cards)',
+    '2x Flame Tempest [BS01-122]',
+    '// Canonical Recovery Metadata',
+    '// [DECK] name=Alias%20Export format=Eternal',
+    '// [RESOLVED] 2x cardId=bs01-122 cardNumber=BS01-122 setCode=BS01 version=Original name=Flame%20Tempest',
+  ].join('\n');
+
+  // Legitimate legacy alias resolving to a unique canonical ID recovers cleanly
+  const aliasUniqueRecovered = recoverDeckFromTextExport(aliasResolvedText, uniqueCatalog);
+  assert.equal(aliasUniqueRecovered.summary.resolvedTotalCards, 2);
+  assert.equal(aliasUniqueRecovered.preservedUnresolvedCount, 0);
+  assert.equal(aliasUniqueRecovered.entries.find((e) => e.cardId === originalCard.id)?.quantity, 2);
+
+  // Catalog with duplicate canonical records for originalCard.id
+  const duplicateCanonicalCatalog: DeckCardResolutionCatalog = {
+    ...uniqueCatalog,
+    allCards: [originalCard, { ...originalCard }, revivalCard],
+  };
+
+  // Legacy alias resolving to a duplicated canonical ID must fail closed
+  const aliasDupRecovered = recoverDeckFromTextExport(aliasResolvedText, duplicateCanonicalCatalog);
+  assert.equal(aliasDupRecovered.summary.resolvedTotalCards, 0);
+  assert.equal(aliasDupRecovered.preservedUnresolvedCount, 2);
+  assert.equal(aliasDupRecovered.entries.some((e) => e.cardId === originalCard.id), false);
+
+  // Direct canonical ID duplicated in catalog still fails closed, while unique revivalCard in same export recovers
+  const directDupRecovered = recoverDeckFromTextExport(validExport, duplicateCanonicalCatalog);
+  assert.equal(directDupRecovered.summary.resolvedTotalCards, 1);
+  assert.equal(directDupRecovered.preservedUnresolvedCount, 2);
+  assert.equal(directDupRecovered.entries.find((e) => e.cardId === revivalCard.id)?.quantity, 1);
+  assert.equal(directDupRecovered.entries.some((e) => e.cardId === originalCard.id), false);
+});
+
 
 

@@ -488,3 +488,590 @@ test('10. Bundled BATTLE_SPIRITS_CARDS have zero file-vs-cardNumber conflicts an
   assert.match(html, /aria-label="Absolute Ice Shield artwork"/);
   assert.match(html, /src="\/api\/wiki\/image\?fallback=SD06-016/);
 });
+
+test('11. UI and elemental icon filter rejects Main1.png, Flash1.png, Burst1.png, SoulBurst1.png, Six-color core.png, and proxy URL variants', async () => {
+  const { isPlaceholderArtworkUrl } = await import('../src/utils/cardCompletion.ts');
+
+  const blocked = [
+    'Main1.png',
+    'Main.png',
+    'Flash1.png',
+    'Burst1.png',
+    'SoulBurst1.png',
+    'Six-color core.png',
+    'Six_color_core.png',
+    '/api/wiki/image?file=Main1.png&fallback=BSC49-088',
+    '/api/wiki/image?file=Six-color+core.png&fallback=26RCB02-063',
+    'https://static.wikia.nocookie.net/battle-spirits/images/a/ab/Burst1.png/revision/latest?cb=20250101',
+    'https://static.wikia.nocookie.net/battle-spirits/images/c/cd/Six-color_core.png/revision/latest',
+  ];
+
+  for (const candidate of blocked) {
+    assert.equal(isNonCardWikiIcon(candidate), true, `server must reject ${candidate}`);
+    assert.equal(isCardArtworkFile(candidate), false, `isCardArtworkFile must reject ${candidate}`);
+    assert.equal(isNonCardArtworkUrlOrFile(candidate), true, `client must reject ${candidate}`);
+    assert.equal(isPlaceholderArtworkUrl(candidate), true, `cardCompletion must reject ${candidate}`);
+    if (!candidate.includes('/')) {
+      assert.equal(isValidManualFileName(candidate), false, `manual validator must reject ${candidate}`);
+    }
+  }
+
+  const allowed = [
+    'Set arrow.png',
+    'Neo_Mother_Core.png',
+    'Healing_Gem.png',
+    'Vacuum_Symbol.png',
+    'Button_Dragon.png',
+    'blesscore2.jpg',
+    'BSC49-088.png',
+    '26RSD11-011.png',
+    'BS52-025(B).png',
+    'BS52-034_b.png',
+  ];
+  for (const valid of allowed) {
+    assert.equal(isNonCardWikiIcon(valid), false, `server must allow ${valid}`);
+    assert.equal(isCardArtworkFile(valid), true, `isCardArtworkFile must allow ${valid}`);
+    assert.equal(isNonCardArtworkUrlOrFile(valid), false, `client must allow ${valid}`);
+    assert.equal(isPlaceholderArtworkUrl(valid), false, `cardCompletion must allow ${valid}`);
+    assert.equal(isValidManualFileName(valid), true, `manual validator must allow ${valid}`);
+  }
+});
+
+test('12. BSC49-088 & 26RSD11-011 reject Main1.png hints/pageImages, strip icon galleryImages, and resolve verified CardTable art', async () => {
+  clearWikiImageCachesForTests();
+  const { resolveWikiCardImageMetadata, hydrateCardFromWikitext } = await import(
+    '../server/wikiService.ts'
+  );
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = new URL(String(input));
+    const prop = u.searchParams.get('prop') || '';
+    const titles = u.searchParams.get('titles') || '';
+
+    if (prop.includes('revisions')) {
+      if (titles.includes('Brave Draw LT')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '101': {
+                  title: 'Brave Draw LT',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTableV2
+|name=Brave Draw LT
+|cardnum=BSC49-088
+|set1=BSC49
+|type=Magic
+|color=Red
+|image=BSC49-088.png
+|effect=[[File:Main1.png]] Draw 2 cards. [[File:Burst1.png]]
+}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [
+                    { title: 'File:Main1.png' },
+                    { title: 'File:Burst1.png' },
+                    { title: 'File:BSC49-088.png' },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ query: { pages: {} } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (prop.includes('imageinfo')) {
+      const pages: Record<string, unknown> = {};
+      if (/BSC49-088\.png/i.test(titles)) {
+        pages['201'] = {
+          title: 'File:BSC49-088.png',
+          imageinfo: [
+            { url: 'https://static.wikia.nocookie.net/battle-spirits/images/8/88/BSC49-088.png' },
+          ],
+        };
+      }
+      if (/Main1\.png/i.test(titles)) {
+        pages['202'] = {
+          title: 'File:Main1.png',
+          imageinfo: [
+            { url: 'https://static.wikia.nocookie.net/battle-spirits/images/1/11/Main1.png' },
+          ],
+        };
+      }
+      return new Response(JSON.stringify({ query: { pages } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    // Pass poisoned stale fileName: 'Main1.png'
+    const meta = await resolveWikiCardImageMetadata({
+      id: 'bsc49-088',
+      cardNumber: 'BSC49-088',
+      fileName: 'Main1.png',
+      name: 'Brave Draw LT',
+      wikiTitle: 'Brave Draw LT',
+      stage: 'all',
+    });
+    assert.equal(meta.ok, true);
+    assert.equal(meta.resolvedFile, 'BSC49-088.png');
+    assert.equal(meta.proxyUrl.includes('Main1.png'), false);
+    assert.match(meta.proxyUrl, /file=BSC49-088\.png/);
+
+    // Hydrate Flower Telling (26RSD11-011) with icon pageImages + valid CardTable image
+    const hydratedFlower = hydrateCardFromWikitext(
+      makeCard({
+        id: '26rsd11-011',
+        cardNumber: '26RSD11-011',
+        setCode: '26RSD11',
+        name: 'Flower Telling',
+        wikiTitle: 'Flower Telling',
+        artworkImage: '',
+        galleryImages: [{ url: '/api/wiki/image?file=Main1.png', caption: 'stale icon' }],
+      }),
+      `{{CardTable3
+|name=Flower Telling
+|cardnum=26RSD11-011
+|set1=26RSD11
+|type=Magic
+|color=Yellow
+|image=26RSD11-011.png
+|effect={{tk|Main}} Draw 1 card. [[File:Main1.png]]
+}}`,
+      ['File:Main1.png', 'File:Burst1.png', 'File:SoulBurst1.png', 'File:26RSD11-011.png']
+    );
+    const hydratedFlowerUrl = new URL(hydratedFlower.artworkImage, 'http://localhost');
+    assert.equal(hydratedFlowerUrl.pathname, '/api/wiki/image');
+    assert.equal(hydratedFlowerUrl.searchParams.get('file'), '26RSD11-011.png');
+    const galleryUrls = (hydratedFlower.galleryImages || []).map((g) => g.url);
+    assert.equal(galleryUrls.some((u) => /Main1|Burst1|SoulBurst1/i.test(u)), false);
+
+    // When CardTable |image= is empty and pageImages only has Main1.png + unrelated OtherCard.png, never promote arbitrary pageImages
+    const missingImgFlower = hydrateCardFromWikitext(
+      makeCard({
+        id: '26rsd11-011-empty',
+        cardNumber: '26RSD11-011',
+        setCode: '26RSD11',
+        name: 'Flower Telling',
+        artworkImage: '/api/wiki/image?file=Main1.png',
+      }),
+      `{{CardTable3
+|name=Flower Telling
+|cardnum=26RSD11-011
+|set1=26RSD11
+|type=Magic
+|color=Yellow
+|image=
+|effect=[[File:Main1.png]] Draw 1 card.
+}}`,
+      ['File:Main1.png', 'File:UnrelatedPromoBanner.png']
+    );
+    assert.equal(missingImgFlower.artworkImage, '');
+    assert.equal(missingImgFlower.artworkVerified, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearWikiImageCachesForTests();
+  }
+});
+
+test('13. Missing-art 26RCB02 Magic card rejects Six-color core.png and Main1.png pageImages instead of resolving an icon', async () => {
+  clearWikiImageCachesForTests();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = new URL(String(input));
+    const prop = u.searchParams.get('prop') || '';
+    const titles = u.searchParams.get('titles') || '';
+
+    if (prop.includes('revisions') && titles.includes('Triangle Shiny Light')) {
+      return new Response(
+        JSON.stringify({
+          query: {
+            pages: {
+              '301': {
+                title: 'Triangle Shiny Light',
+                revisions: [
+                  {
+                    slots: {
+                      main: {
+                        '*': `{{CardTable3
+|name=Triangle Shiny Light
+|cardnum=26RCB02-063
+|set1=26RCB02
+|type=Magic
+|color=Yellow
+|image=
+|effect=[[File:Six-color core.png]] [[File:Main1.png]] [[File:Flash1.png]] Test effect.
+}}`,
+                      },
+                    },
+                  },
+                ],
+                images: [
+                  { title: 'File:Six-color core.png' },
+                  { title: 'File:Main1.png' },
+                  { title: 'File:Flash1.png' },
+                ],
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (prop.includes('imageinfo')) {
+      // Simulate icon files existing on Wiki CDN while 26RCB02-063.png does NOT exist yet
+      const pages: Record<string, unknown> = {};
+      if (/Six-color/i.test(titles)) {
+        pages['401'] = {
+          title: 'File:Six-color core.png',
+          imageinfo: [{ url: 'https://static.wikia.nocookie.net/battle-spirits/images/Six-color_core.png' }],
+        };
+      }
+      if (/Main1/i.test(titles)) {
+        pages['402'] = {
+          title: 'File:Main1.png',
+          imageinfo: [{ url: 'https://static.wikia.nocookie.net/battle-spirits/images/Main1.png' }],
+        };
+      }
+      return new Response(JSON.stringify({ query: { pages } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const trace = await resolveCardArtworkWithTrace({
+      id: '26rcb02-063',
+      cardNumber: '26RCB02-063',
+      setCode: '26RCB02',
+      name: 'Triangle Shiny Light',
+      wikiTitle: 'Triangle Shiny Light',
+      stage: 'all',
+    });
+    assert.equal(trace.ok, false);
+    assert.equal(trace.wikiUrl, null);
+    assert.equal(trace.resolvedFile, null);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearWikiImageCachesForTests();
+  }
+});
+
+test('14. Client localStorage cache & normalizeCardForCatalog evict stale UI icons without clearing valid artwork or ManualWikiMapping', async () => {
+  const { normalizeCardForCatalog } = await import('../src/utils/cardFilterNormalization.ts');
+  const { getCachedWikiImageStatus, getCardLookupKey } = await import('../src/utils/wikiImageClient.ts');
+
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as { window?: unknown }).window;
+  const origLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+
+  const mockStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+
+  (globalThis as { window?: unknown }).window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  };
+  (globalThis as { localStorage?: unknown }).localStorage = mockStorage;
+
+  try {
+    const futureExpiry = Date.now() + 1000 * 60 * 60;
+    const nowTs = Date.now();
+    const badCard = makeCard({
+      id: 'bsc49-088',
+      cardNumber: 'BSC49-088',
+      setCode: 'BSC49',
+      name: 'Brave Draw LT',
+      wikiTitle: 'Brave Draw LT',
+      artworkImage: '',
+    });
+    const goodCard = makeCard({
+      id: 'bs09-x35',
+      cardNumber: 'BS09-X35',
+      setCode: 'BS09',
+      name: 'Siegwurm Nova',
+      wikiTitle: 'Siegwurm Nova',
+      artworkImage: '/api/wiki/image?file=BS09-X35.jpg',
+    });
+
+    store.set(
+      'spiritsdex_wiki_resolved_url_v2',
+      JSON.stringify({
+        [getCardLookupKey(badCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/Main1.png',
+          proxyUrl: '/api/wiki/image?file=Main1.png&fallback=BSC49-088',
+          resolvedFile: 'Main1.png',
+          resolvedTitle: 'Brave Draw LT',
+          e: futureExpiry,
+        },
+        [getCardLookupKey(goodCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/BS09-X35.jpg',
+          proxyUrl: '/api/wiki/image?file=BS09-X35.jpg&fallback=BS09-X35',
+          resolvedFile: 'BS09-X35.jpg',
+          resolvedTitle: 'Siegwurm Nova',
+          e: futureExpiry,
+        },
+      })
+    );
+
+    store.set(
+      'spiritsdex_wiki_img_cache_v2',
+      JSON.stringify({
+        '/api/wiki/image?file=Main1.png&fallback=BSC49-088': { s: 'loaded', t: nowTs },
+        '/api/wiki/image?file=Six-color+core.png': { s: 'loaded', t: nowTs },
+        '/api/wiki/image?file=BS09-X35.jpg': { s: 'loaded', t: nowTs },
+      })
+    );
+
+    resetWikiImageClientCachesForTests();
+
+    // Bad icon entries must NOT be returned from cache, while valid card artwork cache remains intact
+    assert.equal(getCachedResolvedCardUrl(badCard), null);
+    assert.equal(getCachedWikiImageStatus('/api/wiki/image?file=Main1.png&fallback=BSC49-088'), null);
+    assert.equal(getCachedWikiImageStatus('/api/wiki/image?file=Six-color+core.png'), null);
+    assert.equal(
+      getCachedResolvedCardUrl(goodCard),
+      '/api/wiki/image?file=BS09-X35.jpg&fallback=BS09-X35'
+    );
+    assert.equal(getCachedWikiImageStatus('/api/wiki/image?file=BS09-X35.jpg'), 'loaded');
+
+    // normalizeCardForCatalog strips icon primary artwork & icon gallery entries while preserving Set arrow.png manual mapping
+    const poisonedNormalized = normalizeCardForCatalog(
+      makeCard({
+        id: '26rcb02-066',
+        cardNumber: '26RCB02-066',
+        setCode: '26RCB02',
+        name: "Let's Do Our Purin Best",
+        artworkImage: '/api/wiki/image?file=Six-color+core.png',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+        galleryImages: [
+          { url: '/api/wiki/image?file=Main1.png', caption: 'Icon' },
+          { url: '/api/wiki/image?file=Burst1.png', caption: 'Icon 2' },
+          { url: '/api/wiki/image?file=26RCB02-066.png', caption: 'Real' },
+        ],
+      })
+    );
+    assert.equal(poisonedNormalized.artworkImage, '');
+    assert.equal(poisonedNormalized.artworkVerified, false);
+    assert.equal(poisonedNormalized.artworkStatus, 'missing');
+    assert.deepEqual(
+      (poisonedNormalized.galleryImages || []).map((g) => g.url),
+      ['/api/wiki/image?file=26RCB02-066.png']
+    );
+
+    const manualSetArrow = normalizeCardForCatalog(
+      makeCard({
+        id: 'bs45-096',
+        cardNumber: 'BS45-096',
+        setCode: 'BS45',
+        name: 'Setnakt Arrow',
+        artworkImage: '/api/wiki/image?file=Set+arrow.png',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+      })
+    );
+    assert.equal(manualSetArrow.artworkImage, '/api/wiki/image?file=Set+arrow.png');
+    assert.equal(manualSetArrow.artworkVerified, true);
+  } finally {
+    resetWikiImageClientCachesForTests();
+    (globalThis as { window?: unknown }).window = origWindow;
+    (globalThis as { localStorage?: unknown }).localStorage = origLocalStorage;
+  }
+});
+
+test('15. Cards marked artworkStatus: unavailable remain retryable with bounded session cooldown and inflight deduplication', async () => {
+  resetWikiImageClientCachesForTests();
+  const { clearCardSessionLookupFailure } = await import('../src/utils/wikiImageClient.ts');
+
+  const origFetch = globalThis.fetch;
+  let fetchCount = 0;
+  let nowAvailable = false;
+
+  globalThis.fetch = (async () => {
+    fetchCount++;
+    if (!nowAvailable) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          wikiUrl: null,
+          failureReason: 'Missing on Wiki',
+          needsManualMapping: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        wikiUrl: 'https://static.wikia.nocookie.net/battle-spirits/images/26RCB02-068.png',
+        proxyUrl: '/api/wiki/image?file=26RCB02-068.png&fallback=26RCB02-068&title=Luminas',
+        resolvedFile: '26RCB02-068.png',
+        resolvedTitle: "Who's That Shining So Brilliantly? It's Luminas!",
+        stage: 'stage2:card-number-file',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const unavailableCard = makeCard({
+      id: '26rcb02-068',
+      cardNumber: '26RCB02-068',
+      setCode: '26RCB02',
+      name: "Who's That Shining So Brilliantly? It's Luminas!",
+      wikiTitle: "Who's That Shining So Brilliantly? It's Luminas!",
+      artworkImage: '',
+      artworkStatus: 'unavailable',
+      artworkVerified: false,
+    });
+
+    // Concurrent calls deduplicate to 1 network request even when card.artworkStatus === 'unavailable'
+    const [a, b, c] = await Promise.all([
+      resolveCardArtworkFast(unavailableCard),
+      resolveCardArtworkFast(unavailableCard),
+      resolveCardArtworkFast(unavailableCard),
+    ]);
+    assert.equal(fetchCount, 1);
+    assert.equal(a.ok, false);
+    assert.equal(b.ok, false);
+    assert.equal(c.ok, false);
+    assert.equal(isCardSessionLookupFailed(unavailableCard), true);
+
+    // Bounded cooldown suppresses immediate retry storm
+    const cooldownHit = await resolveCardArtworkFast(unavailableCard);
+    assert.equal(cooldownHit.ok, false);
+    assert.equal(cooldownHit.fromCache, true);
+    assert.equal(fetchCount, 1);
+
+    // Once session failure cooldown expires / clears and Wiki uploads art, the card recovers!
+    nowAvailable = true;
+    clearCardSessionLookupFailure(unavailableCard);
+    const recovered = await resolveCardArtworkFast(unavailableCard, { forceRefresh: true });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.resolvedFile, '26RCB02-068.png');
+    assert.equal(isCardSessionLookupFailed(unavailableCard), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    resetWikiImageClientCachesForTests();
+  }
+});
+
+test('16. CardArtwork renders clear Artwork Unavailable indicator on failed fallback while keeping valid/retryable art clean, and CardDetailSheet filters UI icon thumbnails', async () => {
+  resetWikiImageClientCachesForTests();
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { CardArtwork } = await import('../src/components/CardArtwork.tsx');
+  const { CardDetailSheet } = await import('../src/components/CardDetailSheet.tsx');
+  const { buildWikiImageUrl, markCardSessionLookupFailed, markWikiImageLoaded } = await import(
+    '../src/utils/wikiImageClient.ts'
+  );
+
+  try {
+    const unavailCard = makeCard({
+      id: '26rcb02-069',
+      cardNumber: '26RCB02-069',
+      setCode: '26RCB02',
+      name: 'Soleil Rising!',
+      wikiTitle: 'Soleil Rising!',
+      artworkImage: '',
+      artworkStatus: 'unavailable',
+      artworkVerified: false,
+      artVariant: 'magic',
+    });
+
+    // Without session failure, card marked artworkStatus: 'unavailable' remains retryable (renders <img> instead of permanently suppressing)
+    const retryableHtml = renderToStaticMarkup(
+      React.createElement(CardArtwork, { card: unavailCard, eager: true })
+    );
+    assert.match(retryableHtml, /<img /);
+    assert.equal(retryableHtml.includes('Artwork Unavailable'), false);
+
+    // Once lookup fails / in cooldown, fallback renders non-overlapping Artwork Unavailable indicator
+    markCardSessionLookupFailed(unavailCard, 'Unavailable on Wiki');
+    const failedHtml = renderToStaticMarkup(
+      React.createElement(CardArtwork, { card: unavailCard, eager: true })
+    );
+    assert.match(failedHtml, /data-testid="artwork-unavailable-indicator"/);
+    assert.match(failedHtml, /Artwork Unavailable/);
+    assert.equal(failedHtml.includes('<img '), false);
+
+    // Loaded verified card does NOT render Artwork Unavailable
+    const validCard = makeCard({
+      id: 'bs09-x35',
+      cardNumber: 'BS09-X35',
+      name: 'Siegwurm Nova',
+      artworkImage: '/api/wiki/image?file=BS09-X35.jpg',
+      artworkVerified: true,
+      artworkStatus: 'verified',
+    });
+    markWikiImageLoaded(buildWikiImageUrl(validCard));
+    const validHtml = renderToStaticMarkup(
+      React.createElement(CardArtwork, { card: validCard, eager: true })
+    );
+    assert.match(validHtml, /<img /);
+    assert.equal(validHtml.includes('Artwork Unavailable'), false);
+
+    // CardDetailSheet strips Main1.png / Burst1.png from galleryImages thumbnails
+    const detailHtml = renderToStaticMarkup(
+      React.createElement(CardDetailSheet, {
+        card: makeCard({
+          id: '26rsd11-011',
+          cardNumber: '26RSD11-011',
+          name: 'Flower Telling',
+          artworkImage: '/api/wiki/image?file=Main1.png',
+          artworkStatus: 'unavailable',
+          galleryImages: [
+            { url: '/api/wiki/image?file=Main1.png', caption: 'Main icon' },
+            { url: '/api/wiki/image?file=Burst1.png', caption: 'Burst icon' },
+          ],
+        }),
+        deckQty: 0,
+        activeDeckName: 'Test Deck',
+        activeDeckFormat: 'Eternal',
+        onClose: () => {},
+        onUpdateDeckQty: () => {},
+      })
+    );
+    assert.equal(detailHtml.includes('Main1.png'), false);
+    assert.equal(detailHtml.includes('Burst1.png'), false);
+  } finally {
+    resetWikiImageClientCachesForTests();
+  }
+});

@@ -108,6 +108,7 @@ import {
 } from './utils/offlineCardStore';
 import {
   evaluateCardCompleteness,
+  extractArtworkFileParam,
   isPlaceholderArtworkUrl,
   sanitizeEffectsArray,
 } from './utils/cardCompletion';
@@ -115,7 +116,11 @@ import {
   getManualWikiMapping,
   resolveManualMappingArtworkUrl,
 } from './utils/ManualWikiMapping';
-import { buildWikiImageUrl } from './utils/wikiImageClient';
+import {
+  buildWikiImageUrl,
+  doesFileCardNumberConflict,
+  isNonCardArtworkUrlOrFile,
+} from './utils/wikiImageClient';
 import { useAdmin } from './hooks/useAdmin';
 import {
   DEFAULT_FEATURED_MODE,
@@ -616,28 +621,42 @@ export function mergeCardsIntoMap(
     const mergedEffects =
       primaryCleanEffects.length > 0 ? primaryCleanEffects : secondaryCleanEffects;
 
-    const primaryArtUsable =
-      Boolean(primary.artworkImage?.trim()) &&
-      !isPlaceholderArtworkUrl(primary.artworkImage) &&
-      primary.artworkStatus !== 'broken';
-    const secondaryArtUsable =
-      Boolean(secondary?.artworkImage?.trim()) &&
-      !isPlaceholderArtworkUrl(secondary?.artworkImage) &&
-      secondary?.artworkStatus !== 'broken';
-    const primaryArtVerified = Boolean(
-      primary.artworkVerified || primary.artworkStatus === 'verified'
+    const isUsableArtUrl = (rawArt?: string | null, status?: BattleSpiritsCard['artworkStatus']) => {
+      const clean = (rawArt || '').trim();
+      if (!clean || status === 'broken') return false;
+      if (isPlaceholderArtworkUrl(clean)) return false;
+      if ((clean.startsWith('http') || clean.startsWith('/images/') || /[?&]file=/i.test(clean)) && isNonCardArtworkUrlOrFile(clean)) {
+        return false;
+      }
+      const fParam = extractArtworkFileParam(clean);
+      if (fParam && doesFileCardNumberConflict(fParam, primary.cardNumber || secondary?.cardNumber)) {
+        return false;
+      }
+      return true;
+    };
+    const filterGallery = (list?: BattleSpiritsCard['galleryImages']) =>
+      Array.isArray(list)
+        ? list.filter((g) => g?.url && !isPlaceholderArtworkUrl(g.url) && (!(/[?&]file=/i.test(g.url) || g.url.startsWith('http') || g.url.startsWith('/images/')) || !isNonCardArtworkUrlOrFile(g.url)))
+        : [];
+
+    const primaryArtUsable = isUsableArtUrl(primary.artworkImage, primary.artworkStatus);
+    const secondaryArtUsable = Boolean(secondary && isUsableArtUrl(secondary.artworkImage, secondary.artworkStatus));
+    const primaryArtVerified =
+      primaryArtUsable && Boolean(primary.artworkVerified || primary.artworkStatus === 'verified');
+    const secondaryArtVerified =
+      secondaryArtUsable && Boolean(secondary?.artworkVerified || secondary?.artworkStatus === 'verified');
+    const pickedSecondaryArt = Boolean(
+      (!primaryArtVerified && secondaryArtVerified && secondaryArtUsable) ||
+        (!primaryArtUsable && secondaryArtUsable)
     );
-    const secondaryArtVerified = Boolean(
-      secondary?.artworkVerified || secondary?.artworkStatus === 'verified'
-    );
-    const preferredRawArtwork =
-      !primaryArtVerified && secondaryArtVerified && secondaryArtUsable
-        ? secondary?.artworkImage || ''
-        : primaryArtUsable
-        ? primary.artworkImage
-        : secondaryArtUsable
-        ? secondary?.artworkImage || ''
-        : primary.artworkImage || secondary?.artworkImage || '';
+    const preferredRawArtwork = pickedSecondaryArt
+      ? secondary?.artworkImage || ''
+      : primaryArtUsable
+      ? primary.artworkImage
+      : '';
+
+    const primaryCleanGallery = filterGallery(primary.galleryImages);
+    const secondaryCleanGallery = filterGallery(secondary?.galleryImages);
 
     const merged: BattleSpiritsCard = {
       ...(secondary || {}),
@@ -688,17 +707,21 @@ export function mergeCardsIntoMap(
       illustrator: primary.illustrator || secondary?.illustrator || '',
       artworkImage: '',
       galleryImages:
-        primary.galleryImages && primary.galleryImages.length > 0
-          ? primary.galleryImages
-          : secondary?.galleryImages,
+        primaryCleanGallery.length > 0
+          ? primaryCleanGallery
+          : secondaryCleanGallery.length > 0
+          ? secondaryCleanGallery
+          : undefined,
       rulings: primary.rulings && primary.rulings.length > 0 ? primary.rulings : secondary?.rulings || [],
       wikiTitle: primary.wikiTitle || secondary?.wikiTitle,
       isWikiLoaded: Boolean(primary.isWikiLoaded || secondary?.isWikiLoaded),
-      artworkVerified: Boolean(primary.artworkVerified || secondary?.artworkVerified),
-      artworkStatus: primaryArtUsable
-        ? primary.artworkStatus
-        : secondaryArtUsable
+      artworkVerified: pickedSecondaryArt ? secondaryArtVerified : primaryArtVerified,
+      artworkStatus: pickedSecondaryArt
         ? secondary?.artworkStatus
+        : primaryArtUsable
+        ? primary.artworkStatus
+        : primary.artworkStatus === 'verified'
+        ? 'missing'
         : primary.artworkStatus ?? secondary?.artworkStatus,
       effectStatus:
         mergedEffects.length > 0

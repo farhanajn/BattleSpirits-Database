@@ -67,7 +67,7 @@ const LEGACY_PLACEHOLDER_RE =
   /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
 
 const DISALLOWED_CARD_ICON_RE =
-  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
+  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
 
 const memoryStatusCache = new Map<string, PersistedImageEntry>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
@@ -108,6 +108,7 @@ function hydrateStatusCache() {
     const now = Date.now();
     for (const [k, v] of Object.entries(parsed)) {
       if (!v || (v.s !== 'loaded' && v.s !== 'error') || typeof v.t !== 'number') continue;
+      if (v.s === 'loaded' && isNonCardArtworkUrlOrFile(k)) continue;
       const ttl = v.s === 'loaded' ? LOADED_TTL_MS : ERROR_TTL_MS;
       if (now - v.t < ttl) {
         memoryStatusCache.set(k, v);
@@ -144,6 +145,33 @@ function schedulePersistStatusCache() {
   }, 1200);
 }
 
+function isInvalidCachedResolution(entry: {
+  url?: string | null;
+  proxyUrl?: string | null;
+  resolvedFile?: string | null;
+}, cardNumber?: string | null): boolean {
+  if (entry.resolvedFile && isNonCardArtworkUrlOrFile(entry.resolvedFile)) return true;
+  if (entry.url && isNonCardArtworkUrlOrFile(entry.url)) return true;
+  if (entry.proxyUrl && /[?&]file=/i.test(entry.proxyUrl) && isNonCardArtworkUrlOrFile(entry.proxyUrl)) {
+    return true;
+  }
+  if (cardNumber) {
+    if (entry.resolvedFile && doesFileCardNumberConflict(entry.resolvedFile, cardNumber)) return true;
+    const proxyFileMatch = entry.proxyUrl?.match(/[?&]file=([^&]+)/i);
+    if (proxyFileMatch) {
+      const queryNormalized = proxyFileMatch[1].replace(/\+/g, ' ');
+      let decodedProxyFile = queryNormalized;
+      try {
+        decodedProxyFile = decodeURIComponent(queryNormalized);
+      } catch {
+        // keep raw
+      }
+      if (doesFileCardNumberConflict(decodedProxyFile, cardNumber)) return true;
+    }
+  }
+  return false;
+}
+
 function hydrateResolvedUrlCache() {
   if (resolvedStorageHydrated || typeof window === 'undefined') return;
   resolvedStorageHydrated = true;
@@ -156,9 +184,14 @@ function hydrateResolvedUrlCache() {
     >;
     if (!parsed || typeof parsed !== 'object') return;
     const now = Date.now();
+    let evicted = false;
     for (const [k, v] of Object.entries(parsed)) {
       if (!v || typeof v.e !== 'number' || v.e <= now) continue;
       if (v.ok && (v.proxyUrl || v.url)) {
+        if (isInvalidCachedResolution(v)) {
+          evicted = true;
+          continue;
+        }
         sequentialResolutionCache.set(k, {
           expiresAt: v.e,
           result: {
@@ -175,6 +208,9 @@ function hydrateResolvedUrlCache() {
           },
         });
       }
+    }
+    if (evicted) {
+      schedulePersistResolvedUrlCache();
     }
   } catch {
     // ignore corrupted resolved-url cache
@@ -223,10 +259,20 @@ export function getCachedResolvedCardUrl(
     return null;
   }
   if (!cached.result.ok) return null;
+  if (isInvalidCachedResolution(cached.result, card.cardNumber)) {
+    sequentialResolutionCache.delete(cardKey);
+    schedulePersistResolvedUrlCache();
+    return null;
+  }
   const candidate = cached.result.proxyUrl || cached.result.url || null;
   if (!candidate) return null;
   if (getCachedWikiImageStatus(candidate) === 'error') {
-    if (cached.result.url && cached.result.url !== candidate && getCachedWikiImageStatus(cached.result.url) !== 'error') {
+    if (
+      cached.result.url &&
+      cached.result.url !== candidate &&
+      !isNonCardArtworkUrlOrFile(cached.result.url) &&
+      getCachedWikiImageStatus(cached.result.url) !== 'error'
+    ) {
       return cached.result.url;
     }
     return null;
@@ -247,6 +293,14 @@ export function resetWikiImageClientCachesForTests() {
 export function getCachedWikiImageStatus(url: string): WikiImageCacheStatus | null {
   if (!url) return null;
   hydrateStatusCache();
+  if (isNonCardArtworkUrlOrFile(url) && !url.startsWith('/api/wiki/image')) {
+    memoryStatusCache.delete(url);
+    return null;
+  }
+  if (url.startsWith('/api/wiki/image') && /[?&]file=/i.test(url) && isNonCardArtworkUrlOrFile(url)) {
+    memoryStatusCache.delete(url);
+    return null;
+  }
   const entry = memoryStatusCache.get(url);
   if (!entry) return null;
   const ttl = entry.s === 'loaded' ? LOADED_TTL_MS : ERROR_TTL_MS;
@@ -259,6 +313,12 @@ export function getCachedWikiImageStatus(url: string): WikiImageCacheStatus | nu
 
 export function markWikiImageLoaded(url: string) {
   if (!url) return;
+  if (
+    isNonCardArtworkUrlOrFile(url) &&
+    (!url.startsWith('/api/wiki/image') || /[?&]file=/i.test(url))
+  ) {
+    return;
+  }
   hydrateStatusCache();
   memoryStatusCache.set(url, { s: 'loaded', t: Date.now() });
   schedulePersistStatusCache();
@@ -276,7 +336,9 @@ function extractRawFileParam(rawArtwork?: string | null): string {
   if (!raw) return '';
   if (raw.startsWith('/api/wiki/image')) {
     try {
-      return (new URL(raw, 'http://localhost').searchParams.get('file') || '').trim().toLowerCase();
+      const f = (new URL(raw, 'http://localhost').searchParams.get('file') || '').trim();
+      if (!f || isNonCardArtworkUrlOrFile(f)) return '';
+      return f.toLowerCase();
     } catch {
       return '';
     }
@@ -416,14 +478,25 @@ function tokenizeNormalizedTitle(raw: string): string[] {
 export function isNonCardArtworkUrlOrFile(urlOrFile?: string | null): boolean {
   const raw = (urlOrFile || '').trim();
   if (!raw) return true;
-  const lastSegment = raw.split('/revision/')[0].split('/').pop() || raw;
-  let decoded = lastSegment;
+  let targetSegment = '';
+  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
+    const fileMatch = raw.match(/[?&]file=([^&]+)/i);
+    if (!fileMatch) return true;
+    targetSegment = fileMatch[1].replace(/\+/g, ' ');
+  } else {
+    const withoutRev = raw.split('/revision/')[0].split(/[?#]/)[0];
+    targetSegment = withoutRev.split('/').pop() || withoutRev;
+  }
+  let decoded = targetSegment;
   try {
-    decoded = decodeURIComponent(lastSegment);
+    decoded = decodeURIComponent(targetSegment);
   } catch {
     // keep raw
   }
-  const clean = decoded.replace(/^(?:File|Image):/i, '').trim();
+  const clean = decoded
+    .replace(/^(?:File|Image):/i, '')
+    .replace(/\u00A0/g, ' ')
+    .trim();
   if (!clean) return true;
   if (LEGACY_PLACEHOLDER_RE.test(clean)) return true;
   return DISALLOWED_CARD_ICON_RE.test(clean);
@@ -504,6 +577,13 @@ export function validateClientCandidateMatch(
   }
   if (candidate.wikiUrl && isNonCardArtworkUrlOrFile(candidate.wikiUrl)) {
     return { valid: false, reason: 'Rejected non-card Wiki asset URL' };
+  }
+  if (
+    candidate.proxyUrl &&
+    /[?&]file=/i.test(candidate.proxyUrl) &&
+    isNonCardArtworkUrlOrFile(candidate.proxyUrl)
+  ) {
+    return { valid: false, reason: 'Rejected non-card Wiki proxy file parameter' };
   }
 
   // Manual mappings are explicitly verified overrides
@@ -633,6 +713,12 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
     trimmed.startsWith('data:') ||
     trimmed.startsWith('blob:')
   ) {
+    if (
+      (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+      isNonCardArtworkUrlOrFile(trimmed)
+    ) {
+      return buildWikiEndpointUrl(meta);
+    }
     return trimmed;
   }
 
@@ -640,7 +726,11 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
     try {
       const parsed = new URL(trimmed, 'http://localhost');
       const existingFile = parsed.searchParams.get('file');
-      if (existingFile && meta.fallback && doesFileCardNumberConflict(existingFile, meta.fallback)) {
+      if (
+        existingFile &&
+        (isNonCardArtworkUrlOrFile(existingFile) ||
+          (meta.fallback && doesFileCardNumberConflict(existingFile, meta.fallback)))
+      ) {
         parsed.searchParams.delete('file');
       }
       if (meta.fallback && !parsed.searchParams.get('fallback')) {
@@ -933,9 +1023,15 @@ export async function resolveCardArtworkFast(
   if (!options?.forceRefresh) {
     const cached = sequentialResolutionCache.get(cardKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return { ...cached.result, fromCache: true };
+      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber)) {
+        sequentialResolutionCache.delete(cardKey);
+        schedulePersistResolvedUrlCache();
+      } else {
+        return { ...cached.result, fromCache: true };
+      }
+    } else if (cached) {
+      sequentialResolutionCache.delete(cardKey);
     }
-    if (cached) sequentialResolutionCache.delete(cardKey);
 
     if (isCardSessionLookupFailed(card)) {
       const failInfo = sessionFailedCards.get(cardKey);
@@ -1112,9 +1208,13 @@ export async function resolveCardArtworkSequential(
   if (!options?.forceRefresh) {
     const cached = sequentialResolutionCache.get(cardKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return { ...cached.result, fromCache: true };
-    }
-    if (cached) {
+      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber)) {
+        sequentialResolutionCache.delete(cardKey);
+        schedulePersistResolvedUrlCache();
+      } else {
+        return { ...cached.result, fromCache: true };
+      }
+    } else if (cached) {
       sequentialResolutionCache.delete(cardKey);
     }
 
@@ -1344,7 +1444,9 @@ export async function resolveCardArtworkSequential(
 
 export function preloadWikiImage(src: string): Promise<boolean> {
   if (!src || typeof Image === 'undefined') return Promise.resolve(false);
-  if (isNonCardArtworkUrlOrFile(src)) return Promise.resolve(false);
+  if (isNonCardArtworkUrlOrFile(src) && (!src.startsWith('/api/wiki/image') || /[?&]file=/i.test(src))) {
+    return Promise.resolve(false);
+  }
 
   const cached = getCachedWikiImageStatus(src);
   if (cached === 'loaded') return Promise.resolve(true);

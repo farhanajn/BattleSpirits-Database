@@ -13,7 +13,9 @@ import type {
 } from '../src/types/card.ts';
 import {
   evaluateCardCompleteness,
+  extractArtworkFileParam,
   isLikelyNonCardWikiTitle,
+  isPlaceholderArtworkUrl,
   sanitizeEffectsArray,
 } from '../src/utils/cardCompletion.ts';
 import { scoreCardSearchMatch } from '../src/utils/cardSearch.ts';
@@ -1626,7 +1628,10 @@ function extractGalleryImages(
 
   // MediaWiki prop=images safety net catches uploaded Secret / FA / Campaign art not listed explicitly
   for (const imgTitle of pageImages) {
-    if (isCardArtworkFile(imgTitle)) {
+    if (
+      isCardArtworkFile(imgTitle) &&
+      (!fallbackNumber || !doesFileCardNumberConflict(imgTitle, fallbackNumber))
+    ) {
       const lowerImg = imgTitle.toLowerCase();
       const cap = lowerImg.includes('secret') || lowerImg.includes('scr')
         ? `${cardName} — Secret / Alt Art`
@@ -2400,7 +2405,13 @@ export function hydrateCardFromWikitext(
   if (hasSingleTableDualVersion && galleryImages.length > 1) {
     const extractFileFromUrl = (url: string) => {
       const m = url.match(/[?&]file=([^&]+)/);
-      return m ? decodeURIComponent(m[1]) : '';
+      if (!m) return '';
+      const norm = m[1].replace(/\+/g, ' ');
+      try {
+        return decodeURIComponent(norm);
+      } catch {
+        return norm;
+      }
     };
     if (!isRevival && isRevivalArtFilename(rawImage)) {
       const originalMatches = galleryImages.filter((g) => {
@@ -2434,10 +2445,36 @@ export function hydrateCardFromWikitext(
   }
 
   const preservedDirectArt =
-    base.artworkImage && /^https?:\/\//i.test(base.artworkImage) && !isNonCardWikiIcon(base.artworkImage)
+    base.artworkImage &&
+    /^https?:\/\//i.test(base.artworkImage) &&
+    !isNonCardWikiIcon(base.artworkImage) &&
+    !isPlaceholderArtworkUrl(base.artworkImage) &&
+    !doesFileCardNumberConflict(extractFilenameFromWikiUrl(base.artworkImage), base.cardNumber)
       ? base.artworkImage
       : '';
-  const primaryArtUrl = galleryImages[0]?.url || preservedDirectArt || '';
+
+  const compactCardNum = (base.cardNumber || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s*\([AB]\)$/i, '')
+    .replace(/[^A-Z0-9]/g, '');
+  const firstGalleryUrl = galleryImages[0]?.url || '';
+  const firstGalleryFile = extractArtworkFileParam(firstGalleryUrl);
+  const firstGalleryMatchesCode = Boolean(
+    compactCardNum &&
+      firstGalleryFile &&
+      firstGalleryFile.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactCardNum) &&
+      !doesFileCardNumberConflict(firstGalleryFile, base.cardNumber)
+  );
+  const hasExplicitCardTableImage = Boolean(
+    cleanImageFieldValue(rawImage) && isCardArtworkFile(cleanImageFieldValue(rawImage))
+  );
+  const primaryArtUrl =
+    (hasExplicitCardTableImage || hasSingleTableDualVersion || firstGalleryMatchesCode
+      ? firstGalleryUrl
+      : '') ||
+    preservedDirectArt ||
+    '';
 
   // Fix CardTable typos where Magic cards (e.g. BS09-079, BS10-109) have |type=Spirit with empty level/symbols/families and (Main)/(Flash) effects
   let resolvedType: CardType = type;
@@ -3829,9 +3866,10 @@ export async function getWikiCardDetail(
       };
     }
     if (artFileMatch) {
-      let decodedFile = artFileMatch[1];
+      const normFile = artFileMatch[1].replace(/\+/g, ' ');
+      let decodedFile = normFile;
       try {
-        decodedFile = decodeURIComponent(decodedFile);
+        decodedFile = decodeURIComponent(normFile);
       } catch {
         // keep raw
       }
@@ -4685,19 +4723,32 @@ async function extractPreferredArtworkFromPage(
     ];
     for (const m of scopedGalleryMatches) {
       const val = cleanImageFieldValue(extractTabberSegment(m[1], isRevival));
-      if (val && !isGenericPhotoName) pushCand(val);
-    }
-
-    // Parse <gallery>...</gallery> blocks when CardTable |image= is empty
-    const galleryBlocks = [...scopedSection.matchAll(/<gallery[^>]*>([\s\S]*?)<\/gallery>/gi)];
-    for (const gm of galleryBlocks) {
-      for (const line of (gm[1] || '').split('\n')) {
-        const entryFile = cleanImageFieldValue(line.split('|')[0] || '');
-        if (entryFile && !isGenericPhotoName) pushCand(entryFile);
+      if (val && !isGenericPhotoName && !doesFileCardNumberConflict(val, rawNum)) {
+        pushCand(val);
       }
     }
 
-    // Remaining non-icon pageImages scoped properly
+    // Parse <gallery>...</gallery> blocks only when CardTable |image= is absent or empty
+    if (!blockRawImage || isGenericPhotoName) {
+      const galleryBlocks = [...scopedSection.matchAll(/<gallery[^>]*>([\s\S]*?)<\/gallery>/gi)];
+      for (const gm of galleryBlocks) {
+        for (const line of (gm[1] || '').split('\n')) {
+          const entryFile = cleanImageFieldValue(line.split('|')[0] || '');
+          if (entryFile && !isGenericPhotoName && !doesFileCardNumberConflict(entryFile, rawNum)) {
+            pushCand(entryFile);
+          }
+        }
+      }
+    }
+
+    // Remaining pageImages ONLY if relevant to the card (name token or CardTable image match) and never conflicting
+    const titleSeed = (criteria.name || criteria.wikiTitle || page.title || '').trim();
+    const titleTokens = normalizeCardSearchText(titleSeed)
+      .split(/\s+/)
+      .filter((t) => t.length >= 4);
+    const compactTitle = normalizeCardSearchText(titleSeed).replace(/[^a-z0-9]/g, '');
+    const blockStem = blockRawImage.replace(/\.(?:png|jpe?g|webp|gif)$/i, '').toLowerCase();
+
     for (const img of pageImages) {
       const lower = img.toLowerCase();
       if (/(?:_b|\sb|-b|\(b\))\.(?:png|jpe?g|webp|gif)$/i.test(lower)) continue;
@@ -4708,7 +4759,19 @@ async function extractPreferredArtworkFromPage(
       ) {
         continue;
       }
-      pushCand(img);
+      if (doesFileCardNumberConflict(img, rawNum)) continue;
+      const compactImg = img.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const matchesCode = Boolean(compactCode && compactImg.includes(compactCode));
+      const matchesBlockStem = Boolean(blockStem && blockStem.length >= 4 && lower.includes(blockStem));
+      const normImg = normalizeCardSearchText(img.replace(/\.(?:png|jpe?g|webp|gif)$/i, ''));
+      const compactNormImg = normImg.replace(/[^a-z0-9]/g, '');
+      const matchesNameToken =
+        !blockRawImage &&
+        ((compactTitle.length >= 5 && compactNormImg.includes(compactTitle)) ||
+          titleTokens.some((tok) => normImg.includes(tok)));
+      if (matchesCode || matchesBlockStem || matchesNameToken) {
+        pushCand(img);
+      }
     }
   }
 
@@ -4721,7 +4784,9 @@ async function extractPreferredArtworkFromPage(
     !isSideB &&
     page.origSource &&
     !isNonCardWikiIcon(page.origSource) &&
-    (!compactCode || !blockRawImage || page.origSource.includes(blockRawImage))
+    !doesFileCardNumberConflict(extractFilenameFromWikiUrl(page.origSource), rawNum) &&
+    ((blockRawImage && page.origSource.includes(blockRawImage)) ||
+      (compactCode && page.origSource.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactCode)))
   ) {
     return {
       url: page.origSource,
@@ -5076,9 +5141,12 @@ export async function batchVerifyWikiFilesExist(
 export async function resolveCardArtworkWithTrace(
   input: CardLookupCriteria
 ): Promise<LookupResolutionTrace> {
+  const rawInputFile = input.fileName?.trim() || undefined;
+  const sanitizedFileName =
+    rawInputFile && isCardArtworkFile(rawInputFile) ? rawInputFile : undefined;
   const criteria: CardLookupCriteria = {
     id: input.id?.trim() || undefined,
-    fileName: input.fileName?.trim() || undefined,
+    fileName: sanitizedFileName,
     cardNumber: input.cardNumber?.trim() || undefined,
     wikiTitle: input.wikiTitle?.trim() || undefined,
     name: input.name?.trim() || undefined,
@@ -5101,7 +5169,14 @@ export async function resolveCardArtworkWithTrace(
   const now = Date.now();
   const cached = lookupTraceCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
-    return cached.value;
+    const cachedInvalidIcon =
+      cached.value.ok &&
+      ((cached.value.resolvedFile && isNonCardWikiIcon(cached.value.resolvedFile)) ||
+        (cached.value.wikiUrl && isNonCardWikiIcon(cached.value.wikiUrl)));
+    if (!cachedInvalidIcon) {
+      return cached.value;
+    }
+    lookupTraceCache.delete(cacheKey);
   }
 
   const inflight = inflightLookupTrace.get(cacheKey);
@@ -5696,7 +5771,15 @@ export async function resolveWikiCardImageMetadata(
   const trace = await resolveCardArtworkWithTrace(criteria);
 
   const params = new URLSearchParams();
-  if (criteria.fileName) params.set('file', criteria.fileName);
+  const usableProxyFile =
+    trace.ok && trace.resolvedFile && isCardArtworkFile(trace.resolvedFile)
+      ? trace.resolvedFile
+      : criteria.fileName &&
+          isCardArtworkFile(criteria.fileName) &&
+          !doesFileCardNumberConflict(criteria.fileName, criteria.cardNumber)
+        ? criteria.fileName
+        : undefined;
+  if (usableProxyFile) params.set('file', usableProxyFile);
   if (criteria.cardNumber) params.set('fallback', criteria.cardNumber);
   if (criteria.wikiTitle) params.set('title', criteria.wikiTitle);
   if (criteria.name) params.set('name', criteria.name);

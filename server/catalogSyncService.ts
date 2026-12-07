@@ -23,7 +23,7 @@ import {
   isStrictSystemWikiTitle,
   type WikiPageClassification,
 } from './wikiPageClassifier.ts';
-import { isCardArtworkFile } from './wikiCardLookup.ts';
+import { doesFileCardNumberConflict, isCardArtworkFile } from './wikiCardLookup.ts';
 import {
   batchFetchWikiPages,
   cleanWikitextInline,
@@ -2979,12 +2979,18 @@ export async function scanWikiSetByCode(
 
       if (!rawArtFile && hydrated.artworkImage && !isPlaceholderArtworkUrl(hydrated.artworkImage)) {
         const artParam = extractArtworkFileParam(hydrated.artworkImage);
-        if (artParam && isCardArtworkFile(artParam)) {
+        if (artParam && isCardArtworkFile(artParam) && !doesFileCardNumberConflict(artParam, hydrated.cardNumber)) {
           rawArtFile = artParam;
         }
       }
       if (!rawArtFile && bundle?.pageImages && bundle.pageImages.length > 0) {
-        const usablePageImg = bundle.pageImages.find((f) => isCardArtworkFile(f));
+        const compactSyncNum = normalizeCardNumForCompare(hydrated.cardNumber).replace(/[^A-Z0-9]/g, '');
+        const usablePageImg = bundle.pageImages.find(
+          (f) =>
+            isCardArtworkFile(f) &&
+            !doesFileCardNumberConflict(f, hydrated.cardNumber) &&
+            (!compactSyncNum || f.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactSyncNum))
+        );
         if (usablePageImg) rawArtFile = usablePageImg;
       }
       if (!rawArtFile && hydrated.galleryImages && hydrated.galleryImages.length > 0) {
@@ -3687,12 +3693,31 @@ export function executeCatalogImport(
         const existingArtUsable =
           Boolean(targetExisting.artworkImage?.trim()) &&
           !isPlaceholderArtworkUrl(targetExisting.artworkImage) &&
+          !doesFileCardNumberConflict(
+            extractArtworkFileParam(targetExisting.artworkImage),
+            targetExisting.cardNumber
+          ) &&
           targetExisting.artworkStatus !== 'broken';
+        const incomingArtUsable =
+          Boolean(entry.card.artworkImage?.trim()) &&
+          !isPlaceholderArtworkUrl(entry.card.artworkImage) &&
+          !doesFileCardNumberConflict(
+            extractArtworkFileParam(entry.card.artworkImage),
+            entry.card.cardNumber
+          );
         const nextArt = manual
           ? targetExisting.artworkImage
           : existingArtUsable
           ? targetExisting.artworkImage
-          : entry.card.artworkImage || targetExisting.artworkImage || '';
+          : incomingArtUsable
+          ? entry.card.artworkImage
+          : '';
+        const nextGallery = (
+          entry.card.galleryImages?.length
+            ? entry.card.galleryImages
+            : targetExisting.galleryImages || []
+        ).filter((g) => g?.url && !isPlaceholderArtworkUrl(g.url));
+        const artReplaced = nextArt !== targetExisting.artworkImage;
         const enrichedBase: BattleSpiritsCard = {
           ...targetExisting,
           jpName: targetExisting.jpName || entry.card.jpName || '',
@@ -3704,6 +3729,17 @@ export function executeCatalogImport(
           cost: targetExisting.cost > 0 ? targetExisting.cost : entry.card.cost ?? 0,
           // Always preserve manual mapping artwork or existing verified artwork
           artworkImage: nextArt,
+          galleryImages: nextGallery.length > 0 ? nextGallery : undefined,
+          artworkVerified: manual
+            ? targetExisting.artworkVerified
+            : artReplaced
+            ? Boolean(nextArt && entry.card.artworkVerified)
+            : targetExisting.artworkVerified,
+          artworkStatus: manual
+            ? targetExisting.artworkStatus
+            : artReplaced
+            ? entry.card.artworkStatus || (nextArt ? 'missing' : 'unavailable')
+            : targetExisting.artworkStatus,
           wikiTitle: manual?.wikiTitle || targetExisting.wikiTitle || entry.card.wikiTitle,
           isWikiLoaded: Boolean(targetExisting.isWikiLoaded || entry.card.isWikiLoaded),
           recordSaved: true,
@@ -5594,10 +5630,19 @@ export async function discoverAllWikiCardsGlobal(
       let rawArtFile = cleanWikitextInline(fields.image || '').trim();
       if (!rawArtFile && hydrated.artworkImage && !isPlaceholderArtworkUrl(hydrated.artworkImage)) {
         const artParam = extractArtworkFileParam(hydrated.artworkImage);
-        if (artParam && isCardArtworkFile(artParam)) rawArtFile = artParam;
+        if (artParam && isCardArtworkFile(artParam) && !doesFileCardNumberConflict(artParam, hydrated.cardNumber)) {
+          rawArtFile = artParam;
+        }
       }
       if (!rawArtFile && bundle.pageImages.length > 0) {
-        rawArtFile = bundle.pageImages.find((img) => isCardArtworkFile(img)) || '';
+        const compactNum = normalizeCardNumForCompare(hydrated.cardNumber).replace(/[^A-Z0-9]/g, '');
+        rawArtFile =
+          bundle.pageImages.find(
+            (img) =>
+              isCardArtworkFile(img) &&
+              !doesFileCardNumberConflict(img, hydrated.cardNumber) &&
+              (!compactNum || img.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactNum))
+          ) || '';
       }
 
       const finalCard: BattleSpiritsCard = {

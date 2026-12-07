@@ -57,21 +57,32 @@ const LEGACY_PLACEHOLDER_RE =
   /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
 
 const NON_CARD_ART_FILE_RE =
-  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|flash\d*|bursticon|burst_?mark|mirage\d*|contract\d*|flag\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$/i;
+  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$/i;
+
+function extractWikiAssetTarget(fileTitleOrUrl: string): string {
+  const raw = (fileTitleOrUrl || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
+    const fileMatch = raw.match(/[?&]file=([^&]+)/i);
+    if (!fileMatch) return '';
+    const queryNormalized = fileMatch[1].replace(/\+/g, ' ');
+    try {
+      return decodeURIComponent(queryNormalized).trim();
+    } catch {
+      return queryNormalized.trim();
+    }
+  }
+  const withoutRevision = raw.split('/revision/')[0].split(/[?#]/)[0];
+  const lastSeg = withoutRevision.split('/').pop() || withoutRevision;
+  try {
+    return decodeURIComponent(lastSeg).trim();
+  } catch {
+    return lastSeg.trim();
+  }
+}
 
 export function isNonCardWikiIcon(fileTitleOrUrl: string): boolean {
-  const clean = fileTitleOrUrl
-    .replace(/^https?:\/\/[^/]+\/[^?]*\/revision\/.*$/i, (m) => m)
-    .split('/revision/')[0]
-    .split('/')
-    .pop() || fileTitleOrUrl;
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(clean);
-    } catch {
-      return clean;
-    }
-  })()
+  const decoded = extractWikiAssetTarget(fileTitleOrUrl)
     .replace(/^(?:File|Image):/i, '')
     .replace(/\u00A0/g, ' ')
     .trim();

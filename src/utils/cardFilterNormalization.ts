@@ -22,6 +22,9 @@ import {
 import { buildCompositeCardIdentityKey } from './cardIdentity.ts';
 import { computeCanonicalSetReleaseRank } from './setChronology.ts';
 import type { TenseiSide } from './cardRules.ts';
+import { extractArtworkFileParam, isPlaceholderArtworkUrl } from './cardCompletion.ts';
+import { getManualWikiMapping } from './ManualWikiMapping.ts';
+import { doesFileCardNumberConflict, isNonCardArtworkUrlOrFile } from './wikiImageClient.ts';
 import type {
   CardPrintingOption,
   ConsolidatedCardGroup,
@@ -492,6 +495,29 @@ export function normalizeCardForCatalog(card: BattleSpiritsCard): BattleSpiritsC
   const secondaryColor =
     normalizedColors.length >= 2 ? normalizedColors[1] : undefined;
 
+  const hasManual = Boolean(getManualWikiMapping(card));
+  const rawArt = (card.artworkImage || '').trim();
+  const artFileParam = extractArtworkFileParam(rawArt);
+  const isInvalidArt =
+    Boolean(rawArt) &&
+    !hasManual &&
+    (isPlaceholderArtworkUrl(rawArt) ||
+      ((rawArt.startsWith('http') || rawArt.startsWith('/images/') || /[?&]file=/i.test(rawArt)) &&
+        isNonCardArtworkUrlOrFile(rawArt)) ||
+      (artFileParam && doesFileCardNumberConflict(artFileParam, card.cardNumber)));
+
+  const sanitizedGallery = Array.isArray(card.galleryImages)
+    ? card.galleryImages.filter((g) => {
+        const u = (g?.url || '').trim();
+        if (!u) return false;
+        if (isPlaceholderArtworkUrl(u)) return false;
+        if ((u.startsWith('http') || u.startsWith('/images/') || /[?&]file=/i.test(u)) && isNonCardArtworkUrlOrFile(u)) {
+          return false;
+        }
+        return true;
+      })
+    : undefined;
+
   return {
     ...card,
     color: primaryColor,
@@ -505,6 +531,16 @@ export function normalizeCardForCatalog(card: BattleSpiritsCard): BattleSpiritsC
           new Set(card.keywords.map((k) => (typeof k === 'string' ? k.trim() : '')).filter(Boolean))
         )
       : [],
+    ...(isInvalidArt
+      ? {
+          artworkImage: '',
+          artworkVerified: false,
+          artworkStatus: card.artworkStatus === 'verified' ? 'missing' : (card.artworkStatus || 'missing'),
+        }
+      : {}),
+    ...(Array.isArray(card.galleryImages)
+      ? { galleryImages: sanitizedGallery && sanitizedGallery.length > 0 ? sanitizedGallery : undefined }
+      : {}),
   };
 }
 

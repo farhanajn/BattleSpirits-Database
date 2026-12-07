@@ -22,8 +22,10 @@ import {
   type WikiPageBundle,
 } from './wikiService.ts';
 import {
+  doesFileCardNumberConflict,
   expandWikiFileCandidates,
   isCardArtworkFile,
+  isNonCardWikiIcon,
   scoreWikiCandidatePage,
 } from './wikiCardLookup.ts';
 import { findManualCardMapping } from './manualCardMappings.ts';
@@ -400,8 +402,10 @@ function isCardEligibleForRepairMode(
 
   if (mode === 'artwork_only') {
     return (
-      (missingOrBrokenArt || unverifiedLocalArt) &&
-      card.artworkStatus !== 'unavailable'
+      missingOrBrokenArt ||
+      unverifiedLocalArt ||
+      card.artworkStatus === 'unavailable' ||
+      !card.artworkVerified
     );
   }
   if (mode === 'effects_only') {
@@ -952,6 +956,7 @@ function collectCandidateArtworkFilesForCard(
   const push = (val?: string) => {
     const clean = (val || '').replace(/^File:/i, '').trim();
     if (!clean || !isCardArtworkFile(clean)) return;
+    if (doesFileCardNumberConflict(clean, card.cardNumber)) return;
     if (!candidates.some((c) => c.toLowerCase() === clean.toLowerCase())) {
       candidates.push(clean);
     }
@@ -963,7 +968,16 @@ function collectCandidateArtworkFilesForCard(
   }
 
   const existingParam = extractArtworkFileParam(card.artworkImage);
-  if (existingParam && !isPlaceholderArtworkUrl(card.artworkImage)) {
+  const existingParamUsable = Boolean(
+    existingParam &&
+      !isPlaceholderArtworkUrl(card.artworkImage) &&
+      !isNonCardWikiIcon(existingParam) &&
+      isCardArtworkFile(existingParam) &&
+      !doesFileCardNumberConflict(existingParam, card.cardNumber)
+  );
+
+  // If artwork was already verified with a valid non-conflicting file, check it first
+  if (card.artworkVerified && existingParamUsable) {
     for (const expanded of expandWikiFileCandidates(existingParam, card.cardNumber, {
       isSideB: /\(B\)$/i.test(card.cardNumber || ''),
       isRevival: card.isRevival,
@@ -972,6 +986,7 @@ function collectCandidateArtworkFilesForCard(
     }
   }
 
+  // Verified CardTable |image= takes priority over unverified legacy hints
   if (bundle?.wikitext) {
     const blocks = extractTaggedCardTableBlocks(bundle.wikitext);
     const chosen =
@@ -982,7 +997,7 @@ function collectCandidateArtworkFilesForCard(
       const rawImg = cleanWikitextInline(
         fields.image || fields.image1 || fields.aimage || fields.altimage || fields.secretimage || ''
       ).trim();
-      if (rawImg) {
+      if (rawImg && isCardArtworkFile(rawImg)) {
         for (const expanded of expandWikiFileCandidates(rawImg, card.cardNumber, {
           isSideB: /\(B\)$/i.test(card.cardNumber || ''),
           isRevival: card.isRevival,
@@ -993,7 +1008,7 @@ function collectCandidateArtworkFilesForCard(
     }
   }
 
-  // Also examine pageImages on the verified card page matching cardNumber
+  // Card-number-matched pageImages on the verified card page
   const compactNum = (card.cardNumber || '')
     .trim()
     .toUpperCase()
@@ -1001,17 +1016,30 @@ function collectCandidateArtworkFilesForCard(
     .replace(/[^A-Z0-9]/g, '');
   if (bundle?.pageImages && bundle.pageImages.length > 0) {
     const numMatchedImages = compactNum
-      ? bundle.pageImages.filter((f) =>
-          f.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactNum)
+      ? bundle.pageImages.filter(
+          (f) =>
+            isCardArtworkFile(f) &&
+            !doesFileCardNumberConflict(f, card.cardNumber) &&
+            f.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(compactNum)
         )
       : [];
-    for (const f of [...numMatchedImages, ...bundle.pageImages]) {
+    for (const f of numMatchedImages) {
       for (const expanded of expandWikiFileCandidates(f, card.cardNumber, {
         isSideB: /\(B\)$/i.test(card.cardNumber || ''),
         isRevival: card.isRevival,
       })) {
         push(expanded);
       }
+    }
+  }
+
+  // Unverified existing file= hint only after CardTable & card-number pageImages
+  if (!card.artworkVerified && existingParamUsable) {
+    for (const expanded of expandWikiFileCandidates(existingParam, card.cardNumber, {
+      isSideB: /\(B\)$/i.test(card.cardNumber || ''),
+      isRevival: card.isRevival,
+    })) {
+      push(expanded);
     }
   }
 
@@ -1283,18 +1311,36 @@ export async function runCatalogRepairBatch(
             ? hydrated.families
             : working.families || [];
 
-        // Keep manual artwork untouched; otherwise upgrade missing/placeholder/broken artwork
+        // Keep manual artwork untouched; otherwise upgrade missing/placeholder/icon/conflicting/broken artwork
+        const workingFile = extractArtworkFileParam(working.artworkImage);
         const existingArtUsable =
           Boolean(working.artworkImage?.trim()) &&
           !isPlaceholderArtworkUrl(working.artworkImage) &&
+          !isNonCardWikiIcon(working.artworkImage) &&
+          !doesFileCardNumberConflict(workingFile, working.cardNumber) &&
           working.artworkStatus !== 'broken';
+        const hydratedFile = extractArtworkFileParam(hydrated.artworkImage);
+        const hydratedArtUsable =
+          Boolean(hydrated.artworkImage?.trim()) &&
+          !isPlaceholderArtworkUrl(hydrated.artworkImage) &&
+          !isNonCardWikiIcon(hydrated.artworkImage) &&
+          !doesFileCardNumberConflict(hydratedFile, working.cardNumber);
         const nextArt = manual
           ? card.artworkImage
           : existingArtUsable
           ? working.artworkImage
-          : hydrated.artworkImage && !isPlaceholderArtworkUrl(hydrated.artworkImage)
+          : hydratedArtUsable
           ? hydrated.artworkImage
           : '';
+
+        const rawGallery = hydrated.galleryImages?.length
+          ? hydrated.galleryImages
+          : working.galleryImages;
+        const cleanedGallery = Array.isArray(rawGallery)
+          ? rawGallery.filter(
+              (g) => g?.url && !isPlaceholderArtworkUrl(g.url) && !isNonCardWikiIcon(g.url)
+            )
+          : undefined;
 
         working = {
           ...working,
@@ -1319,11 +1365,20 @@ export async function runCatalogRepairBatch(
               ? working.cost
               : hydrated.cost,
           keywords: hydrated.keywords?.length ? hydrated.keywords : working.keywords,
-          galleryImages:
-            hydrated.galleryImages?.length
-              ? hydrated.galleryImages
-              : working.galleryImages,
+          galleryImages: cleanedGallery && cleanedGallery.length > 0 ? cleanedGallery : undefined,
           artworkImage: nextArt,
+          artworkVerified: manual
+            ? Boolean(working.artworkVerified)
+            : nextArt !== card.artworkImage
+            ? false
+            : working.artworkVerified,
+          artworkStatus: manual
+            ? working.artworkStatus
+            : nextArt !== card.artworkImage
+            ? nextArt
+              ? 'missing'
+              : 'unavailable'
+            : working.artworkStatus,
           wikiTitle: manual?.wikiTitle || hydrated.wikiTitle || working.wikiTitle,
           isWikiLoaded: true,
           effectStatus: hydrated.effectStatus,
@@ -1385,33 +1440,40 @@ export async function runCatalogRepairBatch(
       );
       if (hitFile) {
         const nextUrl = `/api/wiki/image?file=${encodeURIComponent(hitFile)}`;
+        const updatedFileParam = extractArtworkFileParam(updated.artworkImage);
         if (
           !manual &&
           (!updated.artworkImage ||
             isPlaceholderArtworkUrl(updated.artworkImage) ||
+            isNonCardWikiIcon(updated.artworkImage) ||
+            doesFileCardNumberConflict(updatedFileParam, updated.cardNumber) ||
             updated.artworkStatus === 'broken' ||
             updated.artworkStatus !== 'verified' ||
-            extractArtworkFileParam(updated.artworkImage).toLowerCase() !==
-              hitFile.toLowerCase())
+            updatedFileParam.toLowerCase() !== hitFile.toLowerCase())
         ) {
           updated.artworkImage = nextUrl;
         }
         hints.artworkFileExists = true;
       } else {
         hints.artworkFileExists = false;
-        const hadExistingFileParam = Boolean(extractArtworkFileParam(original.artworkImage));
+        const origFileParam = extractArtworkFileParam(original.artworkImage);
+        const hadUsableExistingFileParam = Boolean(
+          origFileParam &&
+            !isPlaceholderArtworkUrl(original.artworkImage) &&
+            !isNonCardWikiIcon(origFileParam)
+        );
         hints.artworkFailureReason =
-          !bundle?.wikitext || !hadExistingFileParam
+          !bundle?.wikitext || !hadUsableExistingFileParam
             ? 'unavailable_on_wiki'
             : 'broken_url';
-        if (!manual && isPlaceholderArtworkUrl(updated.artworkImage)) {
+        if (!manual && (isPlaceholderArtworkUrl(updated.artworkImage) || isNonCardWikiIcon(updated.artworkImage))) {
           updated.artworkImage = '';
         }
       }
     } else {
       hints.artworkFileExists = false;
       hints.artworkFailureReason = 'unavailable_on_wiki';
-      if (!manual && isPlaceholderArtworkUrl(updated.artworkImage)) {
+      if (!manual && (isPlaceholderArtworkUrl(updated.artworkImage) || isNonCardWikiIcon(updated.artworkImage))) {
         updated.artworkImage = '';
       }
     }
@@ -1469,7 +1531,11 @@ export async function runCatalogRepairBatch(
           flavorText: updated.flavorText || d.card.flavorText,
           families: updated.families?.length ? updated.families : d.card.families,
           effects: updated.effects?.length ? updated.effects : d.card.effects,
-          artworkImage: updated.artworkImage || d.card.artworkImage,
+          artworkImage:
+            updated.artworkImage ||
+            (isPlaceholderArtworkUrl(d.card.artworkImage) || isNonCardWikiIcon(d.card.artworkImage)
+              ? ''
+              : d.card.artworkImage),
           wikiTitle: updated.wikiTitle || d.card.wikiTitle,
           isWikiLoaded: updated.isWikiLoaded,
           artworkVerified: updated.artworkVerified,
@@ -1482,9 +1548,12 @@ export async function runCatalogRepairBatch(
           lastRepairedAt: nowIso,
         };
         const fileParam = extractArtworkFileParam(d.card.artworkImage);
-        if (fileParam) {
+        if (fileParam && !isPlaceholderArtworkUrl(d.card.artworkImage) && !isNonCardWikiIcon(fileParam)) {
           d.rawArtworkFile = fileParam;
           d.hasArtworkHint = true;
+        } else {
+          d.rawArtworkFile = '';
+          d.hasArtworkHint = false;
         }
         syncStateDirty = true;
       }

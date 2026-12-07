@@ -1,6 +1,7 @@
 import type { BattleSpiritsCard, Deck, GameFormat } from '../types/card.ts';
 import { isRevivalCard } from './cardRules.ts';
 import {
+  normalizeDeckFormatForExport,
   resolveDeckSummaryForExport,
   type DeckExportOptions,
 } from './deckDataExporter.ts';
@@ -74,9 +75,9 @@ export function serializeSharedDeckPayload(
 
   return {
     v: 1,
-    name: deck.name,
-    format: deck.format,
-    archetype: deck.archetype,
+    name: typeof deck?.name === 'string' ? deck.name : 'Shared Deck',
+    format: normalizeDeckFormatForExport(deck?.format),
+    archetype: typeof deck?.archetype === 'string' ? deck.archetype : 'Shared Deck',
     entries,
   };
 }

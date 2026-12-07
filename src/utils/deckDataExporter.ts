@@ -5,8 +5,16 @@ import type {
   DeckEntry,
   GameFormat,
 } from '../types/card.ts';
-import { extractCardTenseiSideHint } from './cardIdentity.ts';
-import { getMaxCardCopies, isRevivalCard, isTokenCard } from './cardRules.ts';
+import {
+  extractCardTenseiSideHint,
+  resolveCanonicalIdentitySetCode,
+} from './cardIdentity.ts';
+import {
+  getMaxCardCopies,
+  isPlaceholderSetCode,
+  isRevivalCard,
+  isTokenCard,
+} from './cardRules.ts';
 import {
   aggregateDeckEntries,
   getCardFormatLegality,
@@ -17,7 +25,16 @@ import {
   type DeckCardResolutionCatalog,
   type ResolvedDeckSummary,
 } from './deckCardResolution.ts';
-import { parseDecklistText } from './decklistImport.ts';
+import {
+  encodeTextMetaValue,
+  parseDeckMetadataLine,
+  parseDecklistText,
+  parsePreservedTextMetadataLine,
+  parseResolvedTextMetadataLine,
+  verifyResolvedTextMetadataCard,
+  type PreservedTextMetadata,
+  type ResolvedTextMetadata,
+} from './decklistImport.ts';
 
 export interface ExportableDeckEntry {
   card: BattleSpiritsCard;
@@ -92,6 +109,10 @@ const TYPE_ORDER: Record<CardType, number> = {
   Nexus: 3,
   Magic: 4,
 };
+
+export function normalizeDeckFormatForExport(rawFormat?: unknown): GameFormat {
+  return rawFormat === 'Standard' ? 'Standard' : 'Eternal';
+}
 
 function sanitizePositiveQuantity(rawQty: number): number {
   const num = Number(rawQty);
@@ -278,7 +299,7 @@ export function buildDeckImageExportModel(
   options?: DeckExportOptions
 ): DeckImageExportModel {
   const summary = resolveDeckSummaryForExport(deck, resolvedEntries, options);
-  const deckFormat: GameFormat = deck.format === 'Standard' ? 'Standard' : 'Eternal';
+  const deckFormat: GameFormat = normalizeDeckFormatForExport(deck?.format);
 
   const rows: DeckImageExportModelRow[] = summary.rows.map((row) => {
     const formatLegality = getCardFormatLegality(row.card, deckFormat);
@@ -329,12 +350,12 @@ export function buildDeckImageExportModel(
 }
 
 function buildSafeFilenameBase(deck: Deck): string {
-  const slug = (deck.name || '')
+  const slug = (deck?.name || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  const fmt = (deck.format || 'Eternal') === 'Standard' ? 'std' : 'etn';
+  const fmt = normalizeDeckFormatForExport(deck?.format) === 'Standard' ? 'std' : 'etn';
   const dateStamp = new Date().toISOString().slice(0, 10);
   return `${slug || 'battle-spirits-deck'}-${fmt}-${dateStamp}`;
 }
@@ -346,6 +367,7 @@ export function buildDeckJsonString(
 ): string {
   const summary = resolveDeckSummaryForExport(deck, resolvedEntries, options);
   const sortedRows = summary.rows;
+  const deckFormat = normalizeDeckFormatForExport(deck?.format);
 
   const payload = {
     schemaVersion: 1,
@@ -353,7 +375,7 @@ export function buildDeckJsonString(
     deck: {
       id: deck.id,
       name: deck.name,
-      format: deck.format || 'Eternal',
+      format: deckFormat,
       archetype: deck.archetype,
       ...(deck.category ? { category: deck.category } : {}),
       updatedAt: deck.updatedAt,
@@ -436,7 +458,7 @@ export function buildDeckCsvString(
 ): string {
   const summary = resolveDeckSummaryForExport(deck, resolvedEntries, options);
   const sortedRows = summary.rows;
-  const deckFormat = deck.format || 'Eternal';
+  const deckFormat = normalizeDeckFormatForExport(deck?.format);
 
   const headers = [
     'Deck Name',
@@ -555,11 +577,36 @@ export function buildDeckCsvString(
 }
 
 function formatCardNameForTextExport(card: BattleSpiritsCard): string {
+  const normName = (card.name || '').normalize('NFKC');
+  const normNumber = (card.cardNumber || '').normalize('NFKC').trim().toUpperCase();
+  const hasRecognizedNameMarker = /[\[(]\s*(?:revival|rv)\s*[\])]/i.test(normName);
+  const hasRecognizedNumberMarker = /-RV(?:$|[A-Z0-9])/i.test(normNumber);
   const needsExplicitRevivalTag =
-    isRevivalCard(card) &&
-    !/(?:revival|\brv\b)/i.test(card.name || '') &&
-    !/-RV(?:$|[A-Z0-9])/i.test(card.cardNumber || '');
+    isRevivalCard(card) && !hasRecognizedNameMarker && !hasRecognizedNumberMarker;
   return needsExplicitRevivalTag ? `${card.name} (Revival)` : card.name;
+}
+
+function sanitizeTextExportLineText(value: string): string {
+  return String(value ?? '')
+    .replace(/\r\n?/g, ' ')
+    .replace(/[\n\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatVisibleDeckHeaderName(rawName: string): {
+  visibleName: string;
+  needsDeckMetaComment: boolean;
+} {
+  const raw = String(rawName ?? '');
+  const singleLine = sanitizeTextExportLineText(raw);
+  const startsWithRecoveryMarker = /^\s*\[(AMBIGUOUS|UNRESOLVED|RESOLVED|DECK)\]/i.test(
+    singleLine
+  );
+  const visibleBase = singleLine || 'Untitled Deck';
+  const visibleName = startsWithRecoveryMarker ? `Deck: ${visibleBase}` : visibleBase;
+  const needsDeckMetaComment = raw !== visibleName || startsWithRecoveryMarker;
+  return { visibleName, needsDeckMetaComment };
 }
 
 export function buildDeckTextString(
@@ -569,25 +616,29 @@ export function buildDeckTextString(
 ): string {
   const mode = options?.mode || 'grouped';
   const summary = resolveDeckSummaryForExport(deck, resolvedEntries, options);
-  const activeFormat: GameFormat = deck.format === 'Standard' ? 'Standard' : 'Eternal';
+  const activeFormat: GameFormat = normalizeDeckFormatForExport(deck?.format);
   const hasPreserved =
     summary.ambiguousEntries.length > 0 || summary.unresolvedEntries.length > 0;
+  const rawDeckName = typeof deck?.name === 'string' ? deck.name : '';
+  const { visibleName: safeHeaderName, needsDeckMetaComment } =
+    formatVisibleDeckHeaderName(rawDeckName);
 
   const lines: string[] = [];
 
   if (mode === 'compact') {
-    lines.push(`// ${deck.name} (${activeFormat} · ${summary.rawTotalCards} cards)`);
+    lines.push(`// ${safeHeaderName} (${activeFormat} · ${summary.rawTotalCards} cards)`);
     if (hasPreserved) {
       lines.push(
         `// Breakdown: ${summary.resolvedTotalCards} resolved · ${summary.ambiguousTotalCards} ambiguous · ${summary.unresolvedTotalCards} unresolved (preserved)`
       );
     }
     for (const row of summary.rows) {
-      const displayName = formatCardNameForTextExport(row.card);
-      lines.push(`${row.quantity} ${row.card.cardNumber} ${displayName}`);
+      const displayName = sanitizeTextExportLineText(formatCardNameForTextExport(row.card));
+      const safeCardNumber = sanitizeTextExportLineText(row.card.cardNumber || '');
+      lines.push(`${row.quantity} ${safeCardNumber} ${displayName}`);
     }
   } else {
-    lines.push(`// ${deck.name} [${activeFormat}] (${summary.rawTotalCards} cards)`);
+    lines.push(`// ${safeHeaderName} [${activeFormat}] (${summary.rawTotalCards} cards)`);
     if (hasPreserved) {
       lines.push(
         `// Breakdown: ${summary.resolvedTotalCards} resolved · ${summary.ambiguousTotalCards} ambiguous · ${summary.unresolvedTotalCards} unresolved (preserved)`
@@ -600,8 +651,9 @@ export function buildDeckTextString(
       lines.push('');
       lines.push(`// ${type} (${typeQty})`);
       for (const { card, quantity } of items) {
-        const displayName = formatCardNameForTextExport(card);
-        lines.push(`${quantity}x ${displayName} [${card.cardNumber}]`);
+        const displayName = sanitizeTextExportLineText(formatCardNameForTextExport(card));
+        const safeCardNumber = sanitizeTextExportLineText(card.cardNumber || '');
+        lines.push(`${quantity}x ${displayName} [${safeCardNumber}]`);
       }
     }
   }
@@ -610,9 +662,9 @@ export function buildDeckTextString(
     lines.push('');
     lines.push(`// Ambiguous (Preserved — Requires Disambiguation) (${summary.ambiguousTotalCards})`);
     for (const entry of summary.ambiguousEntries) {
-      const candidateList = entry.candidates.map((c) => c.id).join(', ');
+      const candidateList = entry.candidates.map((c) => encodeTextMetaValue(c.id)).join(', ');
       lines.push(
-        `// [AMBIGUOUS] ${entry.quantity}x cardId=${entry.rawCardId}${
+        `// [AMBIGUOUS] ${entry.quantity}x cardId=${encodeTextMetaValue(entry.rawCardId)}${
           candidateList ? ` (candidates: ${candidateList})` : ''
         }`
       );
@@ -624,11 +676,49 @@ export function buildDeckTextString(
     lines.push(`// Unresolved (Preserved) (${summary.unresolvedTotalCards})`);
     for (const entry of summary.unresolvedEntries) {
       lines.push(
-        `// [UNRESOLVED] ${entry.quantity}x cardId=${entry.rawCardId}${
-          entry.attemptedAliasTargetId ? ` (aliasTarget: ${entry.attemptedAliasTargetId})` : ''
+        `// [UNRESOLVED] ${entry.quantity}x cardId=${encodeTextMetaValue(entry.rawCardId)}${
+          entry.attemptedAliasTargetId
+            ? ` (aliasTarget: ${encodeTextMetaValue(entry.attemptedAliasTargetId)})`
+            : ''
         }`
       );
     }
+  }
+
+  const shouldEmitDeckMeta =
+    needsDeckMetaComment || summary.rows.length > 0 || hasPreserved;
+
+  if (summary.rows.length > 0) {
+    lines.push('');
+    lines.push('// Canonical Recovery Metadata');
+    if (shouldEmitDeckMeta) {
+      lines.push(
+        `// [DECK] name=${encodeTextMetaValue(rawDeckName)} format=${activeFormat}`
+      );
+    }
+    for (const { canonicalCardId, card, quantity } of summary.rows) {
+      const tenseiSide = extractCardTenseiSideHint(card);
+      const tokenFlag = isTokenCard(card);
+      const exportSetCode = !isPlaceholderSetCode(card.setCode)
+        ? (card.setCode || '').trim()
+        : resolveCanonicalIdentitySetCode(card) || (card.setCode || '').trim();
+      const parts = [
+        `// [RESOLVED] ${quantity}x`,
+        `cardId=${encodeTextMetaValue(canonicalCardId)}`,
+        `cardNumber=${encodeTextMetaValue(card.cardNumber || '')}`,
+        `setCode=${encodeTextMetaValue(exportSetCode)}`,
+        `version=${isRevivalCard(card) ? 'Revival' : 'Original'}`,
+        ...(tenseiSide ? [`tenseiSide=${tenseiSide}`] : []),
+        ...(tokenFlag ? ['isToken=true'] : []),
+        `name=${encodeTextMetaValue(card.name || '')}`,
+      ];
+      lines.push(parts.join(' '));
+    }
+  } else if (shouldEmitDeckMeta) {
+    lines.push('');
+    lines.push(
+      `// [DECK] name=${encodeTextMetaValue(rawDeckName)} format=${activeFormat}`
+    );
   }
 
   return lines.join('\n');
@@ -739,7 +829,7 @@ export function recoverDeckFromJsonString(
 
     const { entries, cappedCards } = finalizeRecoveredDeckEntries(rawItems, catalog);
     const summary = aggregateDeckEntries(entries, catalog);
-    const format: GameFormat = parsed.deck?.format === 'Standard' ? 'Standard' : 'Eternal';
+    const format: GameFormat = normalizeDeckFormatForExport(parsed.deck?.format);
 
     return {
       name: String(parsed.deck?.name || 'Recovered Deck'),
@@ -864,6 +954,35 @@ export function recoverDeckFromCsvString(
   };
 }
 
+function buildDeterministicMismatchCardId(
+  rawCardId: string,
+  catalog: DeckCardResolutionCatalog
+): string {
+  const clean = (rawCardId || '').trim() || 'unknown';
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const suffix = (hash >>> 0).toString(16).padStart(8, '0');
+  const maxPrefixLen = Math.max(8, 128 - 'unverified:'.length - 1 - suffix.length);
+  const safeSlug = clean.replace(/[^a-zA-Z0-9:_-]+/g, '_').slice(0, maxPrefixLen);
+  let candidate = `unverified:${safeSlug}-${suffix}`.slice(0, 128);
+  let salt = 1;
+  while (
+    catalog.cardsById?.[candidate] ||
+    catalog.legacyIdAliases?.[candidate] ||
+    catalog.collidingDirectIds?.[candidate]
+  ) {
+    const saltSuffix = `-${salt++}`;
+    candidate = `unverified:${safeSlug.slice(0, Math.max(4, maxPrefixLen - saltSuffix.length))}-${suffix}${saltSuffix}`.slice(
+      0,
+      128
+    );
+  }
+  return candidate;
+}
+
 export function recoverDeckFromTextExport(
   text: string,
   catalog: DeckCardResolutionCatalog
@@ -871,34 +990,110 @@ export function recoverDeckFromTextExport(
   const allCards = Array.isArray(catalog.allCards)
     ? catalog.allCards
     : Object.values(catalog.cardsById || {});
-  const parsed = parseDecklistText(text, allCards);
+  const rawLines = String(text ?? '').split(/\r\n|\r|\n|\u2028|\u2029/);
 
-  const rawItems: { cardId: string; quantity: number; isPreservedRaw?: boolean }[] =
-    parsed.aggregatedEntries.map((item) => ({
-      cardId: item.card.id,
-      quantity: item.quantity,
-    }));
+  const resolvedMetas: ResolvedTextMetadata[] = [];
+  const preservedMetas: PreservedTextMetadata[] = [];
+  let explicitDeckName: string | undefined;
+  let explicitDeckFormat: GameFormat | undefined;
 
-  for (const rawLine of text.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    const preservedMatch = trimmed.match(
-      /^\/\/\s*\[(AMBIGUOUS|UNRESOLVED)\]\s*(\d+)\s*x\s+cardId=(.+?)(?:\s+\((?:candidates|aliasTarget):[^)]*\))?$/i
-    );
-    if (preservedMatch) {
-      const qty = sanitizePositiveQuantity(Number(preservedMatch[2]));
-      const cardId = preservedMatch[3];
-      if (cardId.trim() && qty > 0) {
-        rawItems.push({ cardId, quantity: qty, isPreservedRaw: true });
+  for (const rawLine of rawLines) {
+    const deckMeta = parseDeckMetadataLine(rawLine);
+    if (deckMeta) {
+      if (typeof deckMeta.name === 'string' && deckMeta.name.length > 0) {
+        explicitDeckName = deckMeta.name;
       }
+      if (deckMeta.format) {
+        explicitDeckFormat = deckMeta.format;
+      }
+      continue;
+    }
+
+    const resolvedMeta = parseResolvedTextMetadataLine(rawLine);
+    if (resolvedMeta) {
+      resolvedMetas.push(resolvedMeta);
+      continue;
+    }
+
+    const preservedMeta = parsePreservedTextMetadataLine(rawLine);
+    if (preservedMeta) {
+      preservedMetas.push(preservedMeta);
+    }
+  }
+
+  const parsed = parseDecklistText(text, allCards);
+  const rawItems: { cardId: string; quantity: number; isPreservedRaw?: boolean }[] = [];
+
+  if (resolvedMetas.length > 0) {
+    const idCounts = new Map<string, number>();
+    for (const card of allCards) {
+      if (!card || !card.id) continue;
+      idCounts.set(card.id, (idCounts.get(card.id) || 0) + 1);
+    }
+
+    for (const meta of resolvedMetas) {
+      const cleanId = meta.cardId.trim();
+      const idOccurrences = idCounts.get(cleanId) || 0;
+      const resolution = resolveDeckEntryCard(
+        { cardId: meta.cardId, quantity: meta.quantity },
+        catalog
+      );
+
+      if (resolution.status !== 'resolved') {
+        rawItems.push({
+          cardId: meta.cardId,
+          quantity: meta.quantity,
+          isPreservedRaw: true,
+        });
+        continue;
+      }
+
+      const canonicalOccurrences = idCounts.get(resolution.canonicalCardId) || 0;
+      if (
+        idOccurrences > 1 ||
+        canonicalOccurrences > 1 ||
+        !verifyResolvedTextMetadataCard(resolution.card, meta)
+      ) {
+        rawItems.push({
+          cardId: buildDeterministicMismatchCardId(meta.cardId, catalog),
+          quantity: meta.quantity,
+          isPreservedRaw: true,
+        });
+        continue;
+      }
+
+      rawItems.push({
+        cardId: resolution.canonicalCardId,
+        quantity: meta.quantity,
+      });
+    }
+  } else {
+    for (const item of parsed.aggregatedEntries) {
+      rawItems.push({
+        cardId: item.card.id,
+        quantity: item.quantity,
+      });
+    }
+  }
+
+  for (const preserved of preservedMetas) {
+    if (preserved.cardId.trim() && preserved.quantity > 0) {
+      rawItems.push({
+        cardId: preserved.cardId,
+        quantity: preserved.quantity,
+        isPreservedRaw: true,
+      });
     }
   }
 
   const { entries, cappedCards } = finalizeRecoveredDeckEntries(rawItems, catalog);
   const summary = aggregateDeckEntries(entries, catalog);
-  const format: GameFormat = parsed.detectedFormat === 'Standard' ? 'Standard' : 'Eternal';
+  const format: GameFormat = normalizeDeckFormatForExport(
+    explicitDeckFormat ?? parsed.detectedFormat
+  );
 
   return {
-    name: parsed.detectedDeckName || 'Recovered Deck',
+    name: explicitDeckName || parsed.detectedDeckName || 'Recovered Deck',
     format,
     archetype: `${format} Build`,
     entries,

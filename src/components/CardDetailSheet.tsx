@@ -41,6 +41,8 @@ import {
   isTokenCard,
   type TenseiSide,
 } from '../utils/cardRules';
+import { isPlaceholderArtworkUrl } from '../utils/cardCompletion';
+import { isNonCardArtworkUrlOrFile } from '../utils/wikiImageClient';
 import {
   CardShareImageResult,
   generateCardShareImage,
@@ -496,9 +498,18 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
     Boolean(card.subtypeLabel && /contract/i.test(card.subtypeLabel)) ||
     card.effects.some((e) => /Summon\/Advent Condition|Contract Advent|\bAdvent\b/i.test(`${e.timing} ${e.text}`));
 
+  const validGalleryImages = (card.galleryImages || []).filter((g) => {
+    const u = (g?.url || '').trim();
+    if (!u) return false;
+    if (isPlaceholderArtworkUrl(u)) return false;
+    if ((u.startsWith('http') || u.startsWith('/images/') || /[?&]file=/i.test(u)) && isNonCardArtworkUrlOrFile(u)) {
+      return false;
+    }
+    return true;
+  });
   const gallery =
-    card.galleryImages && card.galleryImages.length > 0
-      ? card.galleryImages
+    validGalleryImages.length > 0
+      ? validGalleryImages
       : [{ url: card.artworkImage, caption: `${card.name} — Card Art` }];
   const activeArt = gallery[selectedArtIdx] || gallery[0];
 
@@ -1774,7 +1785,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
                   {!card.artworkVerified &&
                     (card.artworkStatus === 'unavailable' || card.artworkStatus === 'broken') && (
                       <p className="text-[11px] text-slate-500 text-center px-1">
-                        Artwork unavailable on Battle Spirits Wiki — displaying elemental emblem.
+                        Artwork unavailable on Battle Spirits Wiki.
                       </p>
                     )}
 

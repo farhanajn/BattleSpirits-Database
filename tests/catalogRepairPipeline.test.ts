@@ -792,3 +792,98 @@ test('10. extractCardTableMetaFromWikitext parses releasedJP/releasedEN set code
   assert.equal(meta.sets.includes('26RCB02'), false);
 });
 
+test('11. Catalog repair strips persisted Six-color core.png/Main1.png icons and recovers artwork_only unavailable cards when Wiki art is uploaded', async () => {
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+
+  const cards: BattleSpiritsCard[] = [
+    makeBaseCard({
+      id: '26rcb02-063',
+      cardNumber: '26RCB02-063',
+      setCode: '26RCB02',
+      setName: '26RCB02',
+      type: 'Magic',
+      name: 'Triangle Shiny Light',
+      wikiTitle: 'Triangle Shiny Light',
+      artworkImage: '/api/wiki/image?file=Six-color+core.png',
+      artworkVerified: true,
+      artworkStatus: 'verified',
+      galleryImages: [{ url: '/api/wiki/image?file=Main1.png', caption: 'Icon' }],
+      effects: [{ timing: 'Flash', text: 'Existing valid effect.' }],
+      families: [],
+      isWikiLoaded: true,
+    }),
+  ];
+  writeTestPublicCards(env.publicCardsJsonPath, cards);
+
+  let wikiUploaded = false;
+
+  const deps: RepairDependencies = {
+    publicCardsJsonPath: env.publicCardsJsonPath,
+    stateFilePath: env.stateFilePath,
+    repairStatePath: env.repairStatePath,
+    batchFetchPagesFn: async (titles) => {
+      const m = new Map();
+      if (titles.includes('Triangle Shiny Light')) {
+        m.set('Triangle Shiny Light', {
+          wikitext: `{{CardTable3
+|name=Triangle Shiny Light
+|cardnum=26RCB02-063
+|set1=26RCB02
+|type=Magic
+|color=Yellow
+|image=${wikiUploaded ? '26RCB02-063.png' : ''}
+|effect=[[File:Six-color core.png]] [[File:Main1.png]] Existing valid effect.
+}}`,
+          pageImages: wikiUploaded
+            ? ['File:Six-color core.png', 'File:Main1.png', 'File:26RCB02-063.png']
+            : ['File:Six-color core.png', 'File:Main1.png'],
+        });
+      }
+      return m;
+    },
+    batchVerifyFilesFn: async (files) => {
+      const m = new Map<string, string | null>();
+      for (const f of files) {
+        if (wikiUploaded && f.toLowerCase() === '26rcb02-063.png') {
+          m.set(f.toLowerCase(), 'https://static.wikia.nocookie.net/battle-spirits/images/26RCB02-063.png');
+        } else {
+          m.set(f.toLowerCase(), null);
+        }
+      }
+      return m;
+    },
+    fetchWikiJsonFn: async () => ({ query: { search: [] } }),
+  };
+
+  // Pass 1: Wiki has not uploaded the image yet; poisoned Six-color core.png + Main1.png gallery must be stripped -> unavailable
+  const pass1 = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 10 }, deps);
+  assert.equal(pass1.jobStatus, 'completed');
+
+  const afterPass1 = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
+    cards: BattleSpiritsCard[];
+  };
+  const cardPass1 = afterPass1.cards[0];
+  assert.equal(cardPass1.artworkImage, '');
+  assert.equal(cardPass1.artworkVerified, false);
+  assert.equal(cardPass1.artworkStatus, 'unavailable');
+  assert.equal(cardPass1.galleryImages?.length || 0, 0);
+
+  // Pass 2: Wiki later uploads 26RCB02-063.png; artwork_only mode includes 'unavailable' and repairs it cleanly
+  wikiUploaded = true;
+  resetCatalogRepairStateForTests(env.repairStatePath);
+  const pass2 = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 10 }, deps);
+  assert.equal(pass2.jobStatus, 'completed');
+  assert.equal(pass2.stats.repairedArtwork, 1);
+
+  const afterPass2 = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
+    cards: BattleSpiritsCard[];
+  };
+  const cardPass2 = afterPass2.cards[0];
+  assert.equal(cardPass2.artworkImage, '/api/wiki/image?file=26RCB02-063.png');
+  assert.equal(cardPass2.artworkVerified, true);
+  assert.equal(cardPass2.artworkStatus, 'verified');
+});
+
+

@@ -58,6 +58,19 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   const transientRetriedRef = useRef<boolean>(false);
   const sequentialAttemptedRef = useRef<boolean>(false);
 
+  const hasManual = Boolean(getManualWikiMapping(card));
+  const initialSessionFailed = !imageUrl && !hasManual && isCardSessionLookupFailed(card);
+  const initialPrimaryStatus = primarySrc ? getCachedWikiImageStatus(primarySrc) : 'error';
+  const hasInitialDistinctFallback = Boolean(fallbackSrc && fallbackSrc !== primarySrc);
+  const initialFallbackStatus = hasInitialDistinctFallback
+    ? getCachedWikiImageStatus(fallbackSrc)
+    : 'error';
+  const initialFinalError =
+    initialSessionFailed ||
+    (!initialResolvedSrc &&
+      (initialPrimaryStatus === 'error' || !primarySrc) &&
+      (!hasInitialDistinctFallback || initialFallbackStatus === 'error'));
+
   const [syncedKey, setSyncedKey] = useState<string>(targetKey);
   const [inView, setInView] = useState<boolean>(
     () =>
@@ -68,21 +81,32 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   const [useFallback, setUseFallback] = useState<boolean>(false);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(initialResolvedSrc);
   const [loaded, setLoaded] = useState<boolean>(
-    () => getCachedWikiImageStatus(initialResolvedSrc || primarySrc) === 'loaded'
+    () =>
+      !initialSessionFailed &&
+      getCachedWikiImageStatus(initialResolvedSrc || primarySrc) === 'loaded'
   );
-  const [finalError, setFinalError] = useState<boolean>(false);
+  const [finalError, setFinalError] = useState<boolean>(initialFinalError);
 
   if (syncedKey !== targetKey) {
     setSyncedKey(targetKey);
-    const hasManual = Boolean(getManualWikiMapping(card));
+    const hasManualNow = Boolean(getManualWikiMapping(card));
+    const immediateSessionFail =
+      !imageUrl && !hasManualNow && isCardSessionLookupFailed(card);
+    const nextPrimaryStatus = primarySrc ? getCachedWikiImageStatus(primarySrc) : 'error';
+    const hasDistinctFb = Boolean(fallbackSrc && fallbackSrc !== primarySrc);
+    const nextFallbackStatus = hasDistinctFb
+      ? getCachedWikiImageStatus(fallbackSrc)
+      : 'error';
     const immediateFail =
-      !imageUrl &&
-      !hasManual &&
-      (isCardSessionLookupFailed(card) || card.artworkStatus === 'unavailable');
-    const nextLoaded = !immediateFail &&
+      immediateSessionFail ||
+      (!initialResolvedSrc &&
+        (nextPrimaryStatus === 'error' || !primarySrc) &&
+        (!hasDistinctFb || nextFallbackStatus === 'error'));
+    const nextLoaded =
+      !immediateFail &&
       (initialResolvedSrc
         ? getCachedWikiImageStatus(initialResolvedSrc) === 'loaded'
-        : Boolean(primarySrc && getCachedWikiImageStatus(primarySrc) === 'loaded'));
+        : Boolean(primarySrc && nextPrimaryStatus === 'loaded'));
     setResolvedSrc(immediateFail ? null : initialResolvedSrc);
     setUseFallback(false);
     setFinalError(immediateFail);
@@ -115,7 +139,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
     transientRetriedRef.current = false;
 
     const hasManual = Boolean(getManualWikiMapping(card));
-    if (!imageUrl && !hasManual && (isCardSessionLookupFailed(card) || card.artworkStatus === 'unavailable')) {
+    if (!imageUrl && !hasManual && isCardSessionLookupFailed(card)) {
       setResolvedSrc(null);
       setUseFallback(false);
       setFinalError(true);
@@ -391,6 +415,17 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
 
       {fit === 'cover' && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/55 to-transparent" />
+      )}
+
+      {finalError && !loaded && (
+        <div
+          data-testid="artwork-unavailable-indicator"
+          className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-start"
+        >
+          <span className="max-w-full truncate inline-flex items-center px-2 py-0.5 rounded-md bg-slate-950/85 text-white/95 text-[10px] font-semibold tracking-wide ring-1 ring-white/25 shadow-sm">
+            Artwork Unavailable
+          </span>
+        </div>
       )}
     </div>
   );

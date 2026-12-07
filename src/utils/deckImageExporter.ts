@@ -1,6 +1,10 @@
 import { ALL_COLORS, ALL_SYMBOLS, ALL_TYPES, COLOR_META, SYMBOL_META } from '../data/theme';
 import { BattleSpiritsCard, BattleSymbolKind, Deck } from '../types/card';
-import { buildDeckImageExportModel, type DeckExportOptions } from './deckDataExporter';
+import {
+  buildDeckImageExportModel,
+  normalizeDeckFormatForExport,
+  type DeckExportOptions,
+} from './deckDataExporter';
 import { buildWikiImageUrl } from './wikiImageClient';
 
 export interface ResolvedDeckEntry {
@@ -115,6 +119,16 @@ function drawElementSymbol(
   ctx.restore();
 }
 
+export function buildDeckImageFilename(deck: Pick<Deck, 'name' | 'format'>): string {
+  const safeSlug =
+    (deck?.name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'battle-spirits-deck';
+  const safeFormat = normalizeDeckFormatForExport(deck?.format).toLowerCase();
+  return `${safeSlug}-${safeFormat}-decklist.png`;
+}
+
 export async function exportDecklistImage(
   deck: Deck,
   resolvedEntries: ResolvedDeckEntry[] = [],
@@ -206,7 +220,7 @@ export async function exportDecklistImage(
   // Deck Title
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 34px system-ui, -apple-system, sans-serif';
-  ctx.fillText(fitText(ctx, deck.name, contentW - 220), padX, 90);
+  ctx.fillText(fitText(ctx, deck.name || 'Untitled Deck', contentW - 220), padX, 90);
 
   // Deck Meta Subtitle
   ctx.fillStyle = '#CBD5E1';
@@ -221,7 +235,7 @@ export async function exportDecklistImage(
       : `Legal (${isStandard ? 'STD' : 'ETN'})`
     : `Need ${40 - model.rawTotalCards} more for 40`;
   ctx.fillText(
-    `${deck.archetype || `${model.deckFormat} Build`}  ·  ${sortedEntries.length} Unique  ·  ${statusStr}  ·  Updated ${deck.updatedAt}`,
+    `${deck.archetype || `${model.deckFormat} Build`}  ·  ${sortedEntries.length} Unique  ·  ${statusStr}  ·  Updated ${deck.updatedAt || ''}`,
     padX,
     122
   );
@@ -583,7 +597,7 @@ export async function exportDecklistImage(
   );
 
   ctx.textAlign = 'right';
-  ctx.fillText(deck.updatedAt, width - padX, footerY + 14);
+  ctx.fillText(deck.updatedAt || '', width - padX, footerY + 14);
   ctx.textAlign = 'left';
 
   const blob = await new Promise<Blob>((resolve, reject) => {
@@ -593,12 +607,7 @@ export async function exportDecklistImage(
     );
   });
 
-  const safeSlug =
-    deck.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'battle-spirits-deck';
-  const filename = `${safeSlug}-${deck.format.toLowerCase()}-decklist.png`;
+  const filename = buildDeckImageFilename(deck);
 
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');

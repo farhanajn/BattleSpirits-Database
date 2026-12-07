@@ -1,11 +1,23 @@
 import type { BattleSpiritsCard, DeckEntry, GameFormat } from '../types/card.ts';
-import { getMaxCardCopies, isRevivalCard, isTokenCard } from './cardRules.ts';
+import {
+  areSameCardIdentity,
+  extractCardTenseiSideHint,
+  isSyntheticCardNumber,
+} from './cardIdentity.ts';
+import {
+  getMaxCardCopies,
+  isPlaceholderSetCode,
+  isRevivalCard,
+  isTokenCard,
+} from './cardRules.ts';
 import {
   isVerifiedPersistableSharedResult,
   resolveDeckEntries,
   resolveDeckEntryCard,
+  verifyCardMatchesExpectedIdentity,
   type DeckCardResolutionCatalog,
   type DeckEntryResolution,
+  type ExpectedCardIdentity,
   type PersistableSharedDeckResult,
 } from './deckCardResolution.ts';
 
@@ -36,6 +48,194 @@ export interface DecklistImportResult {
   aggregatedEntries: { card: BattleSpiritsCard; quantity: number }[];
   totalMatchedCards: number;
   totalParsedLines: number;
+}
+
+export interface DeckHeaderTextMetadata {
+  name?: string;
+  format?: GameFormat;
+}
+
+export type ResolvedTextMetadataVersion = 'Original' | 'Revival';
+
+export interface ResolvedTextMetadata {
+  quantity: number;
+  cardId: string;
+  cardNumber: string;
+  setCode: string;
+  version?: ResolvedTextMetadataVersion;
+  isRevival?: boolean;
+  tenseiSide?: 'A' | 'B';
+  isToken?: boolean;
+  name: string;
+}
+
+export interface PreservedTextMetadata {
+  status: 'ambiguous' | 'unresolved';
+  quantity: number;
+  cardId: string;
+}
+
+export function encodeTextMetaValue(value: string): string {
+  return encodeURIComponent(String(value ?? '')).replace(
+    /[()]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+export function decodeTextMetaValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseMetaKeyValues(tail: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const parts = tail.trim().split(/\s+/);
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1);
+    if (!key) continue;
+    fields[key] = decodeTextMetaValue(rawVal);
+  }
+  return fields;
+}
+
+export function parseDeckMetadataLine(rawLine: string): DeckHeaderTextMetadata | null {
+  const trimmed = (rawLine || '').trim();
+  const match = trimmed.match(/^\/\/\s*\[DECK\]\s+(.+)$/i);
+  if (!match) return null;
+  const fields = parseMetaKeyValues(match[1]);
+  const format: GameFormat | undefined =
+    fields.format === 'Standard' ? 'Standard' : fields.format === 'Eternal' ? 'Eternal' : undefined;
+  return {
+    ...(typeof fields.name === 'string' && fields.name.length > 0 ? { name: fields.name } : {}),
+    ...(format ? { format } : {}),
+  };
+}
+
+export function parseResolvedTextMetadataLine(rawLine: string): ResolvedTextMetadata | null {
+  const trimmed = (rawLine || '').trim();
+  const match = trimmed.match(/^\/\/\s*\[RESOLVED\]\s*(\d+)\s*x\s+(.+)$/i);
+  if (!match) return null;
+  const quantity = Math.max(0, Math.round(Number(match[1]) || 0));
+  if (quantity <= 0) return null;
+
+  const fields = parseMetaKeyValues(match[2]);
+  const cardId = fields.cardId ?? '';
+  if (!cardId.trim()) return null;
+
+  const rawSide = (fields.tenseiSide || '').trim().toUpperCase();
+  const tenseiSide: 'A' | 'B' | undefined =
+    rawSide === 'A' || rawSide === 'B' ? rawSide : undefined;
+  const rawVersion = (fields.version || '').trim();
+  const version: ResolvedTextMetadataVersion | undefined =
+    rawVersion === 'Original'
+      ? 'Original'
+      : rawVersion === 'Revival'
+      ? 'Revival'
+      : undefined;
+  const isToken = (fields.isToken || '').trim().toLowerCase() === 'true';
+
+  return {
+    quantity,
+    cardId,
+    cardNumber: fields.cardNumber ?? '',
+    setCode: fields.setCode ?? '',
+    ...(version ? { version, isRevival: version === 'Revival' } : {}),
+    ...(tenseiSide ? { tenseiSide } : {}),
+    ...(isToken ? { isToken: true } : {}),
+    name: fields.name ?? '',
+  };
+}
+
+export function parsePreservedTextMetadataLine(rawLine: string): PreservedTextMetadata | null {
+  const trimmed = (rawLine || '').trim();
+  const match = trimmed.match(
+    /^\/\/\s*\[(AMBIGUOUS|UNRESOLVED)\]\s*(\d+)\s*x\s+cardId=(.+?)(?:\s+\((?:candidates|aliasTarget):[^)]*\))?$/i
+  );
+  if (!match) return null;
+  const quantity = Math.max(0, Math.round(Number(match[2]) || 0));
+  const decodedId = decodeTextMetaValue(match[3]);
+  if (!decodedId.trim() || quantity <= 0) return null;
+  return {
+    status: match[1].toUpperCase() === 'AMBIGUOUS' ? 'ambiguous' : 'unresolved',
+    quantity,
+    cardId: decodedId,
+  };
+}
+
+export function verifyResolvedTextMetadataCard(
+  card: BattleSpiritsCard | undefined,
+  meta: ResolvedTextMetadata
+): boolean {
+  if (!card || !card.id) return false;
+
+  const expectedSide = meta.tenseiSide ?? null;
+  if (extractCardTenseiSideHint(card) !== expectedSide) {
+    return false;
+  }
+
+  const expectedToken = Boolean(meta.isToken);
+  if (isTokenCard(card) !== expectedToken) {
+    return false;
+  }
+
+  if (meta.version !== 'Original' && meta.version !== 'Revival') {
+    return false;
+  }
+  const expectedIsRevival = meta.version === 'Revival';
+  if (isRevivalCard(card) !== expectedIsRevival) {
+    return false;
+  }
+
+  if (card.cardNumber?.trim() && !isSyntheticCardNumber(card.cardNumber) && !meta.cardNumber) {
+    return false;
+  }
+
+  if (card.name?.trim() && !meta.name) {
+    return false;
+  }
+
+  if (meta.cardNumber) {
+    const expectedSynth = isSyntheticCardNumber(meta.cardNumber);
+    const actualSynth = isSyntheticCardNumber(card.cardNumber);
+    if (expectedSynth !== actualSynth) {
+      return false;
+    }
+    if (!expectedSynth && compactCardNumber(card.cardNumber || '') !== compactCardNumber(meta.cardNumber)) {
+      return false;
+    }
+  }
+
+  const hasExplicitExpectedSet = Boolean(meta.setCode && !isPlaceholderSetCode(meta.setCode));
+  if (!isPlaceholderSetCode(card.setCode) && !hasExplicitExpectedSet) {
+    return false;
+  }
+
+  const expectedIdentity: ExpectedCardIdentity = {
+    id: card.id,
+    cardNumber: meta.cardNumber,
+    name: meta.name,
+    ...(hasExplicitExpectedSet ? { setCode: meta.setCode } : {}),
+    isRevival: expectedIsRevival,
+    isToken: expectedToken,
+    ...(meta.tenseiSide ? { tenseiSide: meta.tenseiSide } : {}),
+  };
+
+  if (!verifyCardMatchesExpectedIdentity(card, expectedIdentity)) {
+    return false;
+  }
+
+  // If metadata explicitly carried a non-placeholder setCode, card must match it via areSameCardIdentity
+  if (hasExplicitExpectedSet && !areSameCardIdentity(card, expectedIdentity)) {
+    return false;
+  }
+
+  return true;
 }
 
 const CARD_CODE_CORE_REGEX =
@@ -284,8 +484,130 @@ export function parseDecklistText(
   let detectedDeckName: string | undefined;
   let detectedFormat: GameFormat | undefined;
 
-  const rawLines = rawText.split(/\r?\n/);
+  const rawLines = String(rawText ?? '').split(/\r\n|\r|\n|\u2028|\u2029/);
+
+  // Scan for canonical recovery metadata emitted by buildDeckTextString
+  let hasResolvedMetadata = false;
+  for (const rawLine of rawLines) {
+    const deckMeta = parseDeckMetadataLine(rawLine);
+    if (deckMeta) {
+      if (deckMeta.name) detectedDeckName = deckMeta.name;
+      if (deckMeta.format) detectedFormat = deckMeta.format;
+    }
+    if (!hasResolvedMetadata && parseResolvedTextMetadataLine(rawLine)) {
+      hasResolvedMetadata = true;
+    }
+  }
+
   const parsedLines: ParsedImportLine[] = [];
+
+  if (hasResolvedMetadata) {
+    const cardsById = new Map<string, BattleSpiritsCard>();
+    const idCounts = new Map<string, number>();
+    for (const card of allCards) {
+      if (!card || !card.id) continue;
+      idCounts.set(card.id, (idCounts.get(card.id) || 0) + 1);
+      if (!cardsById.has(card.id)) {
+        cardsById.set(card.id, card);
+      }
+    }
+
+    for (let idx = 0; idx < rawLines.length; idx++) {
+      const lineNumber = idx + 1;
+      const trimmed = rawLines[idx].trim();
+      if (!trimmed) continue;
+
+      if (/^(?:\/\/|#|===|---)/.test(trimmed)) {
+        const deckMeta = parseDeckMetadataLine(trimmed);
+        if (deckMeta) {
+          if (deckMeta.name) detectedDeckName = deckMeta.name;
+          if (deckMeta.format) detectedFormat = deckMeta.format;
+          continue;
+        }
+
+        const resolvedMeta = parseResolvedTextMetadataLine(trimmed);
+        if (resolvedMeta) {
+          const cleanId = resolvedMeta.cardId.trim();
+          const idOccurrences = idCounts.get(cleanId) || 0;
+          const candidate = idOccurrences === 1 ? cardsById.get(cleanId) : undefined;
+          const verified = Boolean(
+            candidate && verifyResolvedTextMetadataCard(candidate, resolvedMeta)
+          );
+
+          parsedLines.push({
+            lineNumber,
+            rawText: trimmed,
+            quantity: resolvedMeta.quantity,
+            parsedCardNumber: resolvedMeta.cardNumber || undefined,
+            parsedName: resolvedMeta.name || cleanId,
+            isRevivalHint: resolvedMeta.version === 'Revival',
+            matchedCard: verified ? candidate : undefined,
+            confidence: verified ? 'exact-number' : 'unmatched',
+            reason: verified
+              ? undefined
+              : idOccurrences > 1
+              ? `Ambiguous canonical ID "${cleanId}" in loaded database`
+              : candidate
+              ? `Identity mismatch for canonical ID "${cleanId}"`
+              : `No card matching canonical ID "${cleanId}" in loaded database`,
+          });
+          continue;
+        }
+
+        if (!detectedDeckName) {
+          const headerMatch = trimmed
+            .replace(/^(?:\/\/|#)\s*/, '')
+            .match(/^(.+?)\s*(?:\[(Standard|Eternal)\]|\((Standard|Eternal)[^)]*\))\s*(?:\(\d+\s*cards?\))?$/i);
+          if (headerMatch) {
+            const candidateName = headerMatch[1].trim();
+            const fmtRaw = (headerMatch[2] || headerMatch[3] || '').toLowerCase();
+            if (
+              candidateName &&
+              !/^(?:spirit|ultimate|brave|nexus|magic|token)s?$/i.test(candidateName)
+            ) {
+              detectedDeckName = candidateName;
+            }
+            if (fmtRaw === 'standard') detectedFormat = 'Standard';
+            else if (fmtRaw === 'eternal') detectedFormat = 'Eternal';
+          }
+        }
+        continue;
+      }
+      // Visible card lines in canonical-annotated exports are human-readable projections of // [RESOLVED] lines;
+      // skipping them avoids duplicate additions or false duplicate-number rejections.
+    }
+
+    const matchedLines = parsedLines.filter((l) => Boolean(l.matchedCard));
+    const unmatchedLines = parsedLines.filter((l) => !l.matchedCard);
+
+    const aggregatedMap = new Map<string, { card: BattleSpiritsCard; quantity: number }>();
+    for (const line of matchedLines) {
+      if (!line.matchedCard) continue;
+      const existing = aggregatedMap.get(line.matchedCard.id);
+      if (existing) {
+        existing.quantity += line.quantity;
+      } else {
+        aggregatedMap.set(line.matchedCard.id, {
+          card: line.matchedCard,
+          quantity: line.quantity,
+        });
+      }
+    }
+
+    const aggregatedEntries = Array.from(aggregatedMap.values());
+    const totalMatchedCards = aggregatedEntries.reduce((sum, e) => sum + e.quantity, 0);
+
+    return {
+      detectedDeckName,
+      detectedFormat,
+      lines: parsedLines,
+      matchedLines,
+      unmatchedLines,
+      aggregatedEntries,
+      totalMatchedCards,
+      totalParsedLines: parsedLines.length,
+    };
+  }
 
   for (let idx = 0; idx < rawLines.length; idx++) {
     const lineNumber = idx + 1;
