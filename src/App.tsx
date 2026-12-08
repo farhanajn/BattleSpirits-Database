@@ -126,7 +126,10 @@ import {
   DEFAULT_FEATURED_MODE,
   FeaturedCardsMode,
 } from './utils/featuredCards';
-import { readCachedSharedFeaturedConfig } from './utils/featuredConfigCache';
+import {
+  readCachedSharedFeaturedConfig,
+  subscribeToLocalSharedFeaturedConfig,
+} from './utils/featuredConfigCache';
 import {
   loadFastCachedSets,
   normalizeSetIdentifier,
@@ -2296,23 +2299,9 @@ export default function App({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    let unsub: (() => void) | null = null;
-    const timer = window.setTimeout(() => {
-      void import('./utils/featuredConfigSync')
-        .then(({ subscribeToSharedFeaturedConfig }) => {
-          if (cancelled) return;
-          unsub = subscribeToSharedFeaturedConfig((cfg) => {
-            setSharedFeaturedMode(cfg.mode);
-          });
-        })
-        .catch(() => {});
-    }, 200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (unsub) unsub();
-    };
+    return subscribeToLocalSharedFeaturedConfig((cfg) => {
+      setSharedFeaturedMode(cfg.mode);
+    });
   }, []);
 
   const handleChangeSharedFeaturedMode = useCallback(

@@ -11,12 +11,18 @@ import { BATTLE_SPIRITS_CARDS, PRODUCT_SETS } from '../src/data/cards';
 import type { BattleSpiritsCard } from '../src/types/card';
 import { CatalogMenuView } from '../src/components/CatalogMenuView';
 import {
-  getWibRotationWindow,
+  getDailyRotationWindow,
+  getLocalCalendarDateKey,
+  getMillisecondsUntilNextDailyRotation,
+  isEligibleFeaturedCard,
   selectFeaturedCards,
   selectLatestFeaturedCards,
   selectRandomFeaturedCards,
 } from '../src/utils/featuredCards';
-import { updateSharedFeaturedMode } from '../src/utils/featuredConfigSync';
+import {
+  subscribeToSharedFeaturedConfig,
+  updateSharedFeaturedMode,
+} from '../src/utils/featuredConfigSync';
 
 function makeMockUser(overrides: {
   uid?: string;
@@ -79,179 +85,146 @@ function makeCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
   };
 }
 
-describe('Featured Cards Shared 6-Hour WIB Rotation', () => {
+describe('Featured Cards Daily Local Rotation & Zero-Firestore Read/Listener Architecture', () => {
   after(async () => {
     await terminate(db).catch(() => {});
   });
 
-  test('WIB rotation windows strictly align to 00:00, 06:00, 12:00, and 18:00 Asia/Jakarta', () => {
-    const cases = [
-      {
-        iso: '2026-11-24T00:00:00+07:00',
-        expectedHour: 0,
-        expectedStart: '00:00 WIB',
-        expectedNext: '06:00 WIB',
-        expectedKey: '2026-11-24T00:00+07:00',
-      },
-      {
-        iso: '2026-11-24T05:59:59+07:00',
-        expectedHour: 0,
-        expectedStart: '00:00 WIB',
-        expectedNext: '06:00 WIB',
-        expectedKey: '2026-11-24T00:00+07:00',
-      },
-      {
-        iso: '2026-11-24T06:00:00+07:00',
-        expectedHour: 6,
-        expectedStart: '06:00 WIB',
-        expectedNext: '12:00 WIB',
-        expectedKey: '2026-11-24T06:00+07:00',
-      },
-      {
-        iso: '2026-11-24T11:45:00+07:00',
-        expectedHour: 6,
-        expectedStart: '06:00 WIB',
-        expectedNext: '12:00 WIB',
-        expectedKey: '2026-11-24T06:00+07:00',
-      },
-      {
-        iso: '2026-11-24T12:00:00+07:00',
-        expectedHour: 12,
-        expectedStart: '12:00 WIB',
-        expectedNext: '18:00 WIB',
-        expectedKey: '2026-11-24T12:00+07:00',
-      },
-      {
-        iso: '2026-11-24T17:59:59+07:00',
-        expectedHour: 12,
-        expectedStart: '12:00 WIB',
-        expectedNext: '18:00 WIB',
-        expectedKey: '2026-11-24T12:00+07:00',
-      },
-      {
-        iso: '2026-11-24T18:00:00+07:00',
-        expectedHour: 18,
-        expectedStart: '18:00 WIB',
-        expectedNext: '00:00 WIB',
-        expectedKey: '2026-11-24T18:00+07:00',
-      },
-      {
-        iso: '2026-11-24T23:59:59+07:00',
-        expectedHour: 18,
-        expectedStart: '18:00 WIB',
-        expectedNext: '00:00 WIB',
-        expectedKey: '2026-11-24T18:00+07:00',
-      },
-    ];
+  test('Daily rotation windows align strictly to the user local calendar day (00:00:00 to next local midnight)', () => {
+    const startOfDay = new Date(2026, 10, 24, 0, 0, 0, 0).getTime();
+    const midday = new Date(2026, 10, 24, 14, 30, 15, 0).getTime();
+    const endOfDay = new Date(2026, 10, 24, 23, 59, 59, 999).getTime();
+    const nextDay = new Date(2026, 10, 25, 0, 0, 0, 0).getTime();
 
-    for (const tc of cases) {
-      const w = getWibRotationWindow(Date.parse(tc.iso));
-      assert.equal(w.windowHourWib, tc.expectedHour, `Failed hour for ${tc.iso}`);
-      assert.equal(w.windowStartLabel, tc.expectedStart, `Failed start label for ${tc.iso}`);
-      assert.equal(w.nextRotationLabel, tc.expectedNext, `Failed next label for ${tc.iso}`);
-      assert.equal(w.windowKey, tc.expectedKey, `Failed windowKey for ${tc.iso}`);
-    }
+    const wStart = getDailyRotationWindow(startOfDay);
+    const wMid = getDailyRotationWindow(midday);
+    const wEnd = getDailyRotationWindow(endOfDay);
+    const wNext = getDailyRotationWindow(nextDay);
+
+    assert.equal(wStart.dateKey, '2026-11-24');
+    assert.equal(wMid.dateKey, '2026-11-24');
+    assert.equal(wEnd.dateKey, '2026-11-24');
+    assert.equal(wNext.dateKey, '2026-11-25');
+
+    assert.equal(wStart.dateLabel, 'Nov 24, 2026');
+    assert.equal(wNext.dateLabel, 'Nov 25, 2026');
+    assert.equal(wStart.nextRotationMs, nextDay);
+    assert.equal(getLocalCalendarDateKey(endOfDay), '2026-11-24');
+    assert.equal(getLocalCalendarDateKey(nextDay), '2026-11-25');
+
+    const msLeft = getMillisecondsUntilNextDailyRotation(endOfDay);
+    assert.ok(msLeft >= 1000 && msLeft <= 2000);
   });
 
-  test('Random mode stays identical across reloads and different clients within a 6-hour window, never duplicates, and rotates every 6 hours', () => {
+  test('Random mode stays deterministic all day, ignores input array ordering, excludes unavailable/icon cards, and rotates on the next local calendar day without Firestore', () => {
     const clientCatalogA = BATTLE_SPIRITS_CARDS.slice(0, 60);
-    // Reverse order simulates another client loading cached/Firestore cards in a different order
     const clientCatalogB = [...clientCatalogA].reverse();
 
-    const t1 = Date.parse('2026-11-24T06:05:00+07:00');
-    const t2SameWindow = Date.parse('2026-11-24T11:55:00+07:00');
-    const tNextWindow = Date.parse('2026-11-24T12:00:00+07:00');
+    const morningMs = new Date(2026, 10, 24, 7, 15, 0).getTime();
+    const lateNightMs = new Date(2026, 10, 24, 23, 50, 0).getTime();
+    const nextLocalDayMs = new Date(2026, 10, 25, 0, 1, 0).getTime();
 
-    const user1Draw = selectRandomFeaturedCards(clientCatalogA, {
+    const drawMorning = selectRandomFeaturedCards(clientCatalogA, {
       format: 'All',
       count: 8,
-      nowMs: t1,
+      nowMs: morningMs,
     });
-    const user2DrawDifferentOrder = selectRandomFeaturedCards(clientCatalogB, {
+    const drawLateNightReordered = selectRandomFeaturedCards(clientCatalogB, {
       format: 'All',
       count: 8,
-      nowMs: t2SameWindow,
+      nowMs: lateNightMs,
     });
 
-    assert.equal(user1Draw.length, 8);
-    assert.equal(new Set(user1Draw.map((c) => c.id)).size, 8, 'No duplicate cards allowed');
+    assert.equal(drawMorning.length, 8);
+    assert.equal(new Set(drawMorning.map((c) => c.id)).size, 8, 'No duplicate cards allowed');
     assert.deepEqual(
-      user1Draw.map((c) => c.id),
-      user2DrawDifferentOrder.map((c) => c.id),
-      'All users and page reloads inside the same 6-hour WIB window must see the exact same selection'
+      drawMorning.map((c) => c.id),
+      drawLateNightReordered.map((c) => c.id),
+      'Selection must stay identical throughout the entire same local calendar day'
     );
 
-    const nextWindowDraw = selectRandomFeaturedCards(clientCatalogA, {
+    const nextDayDraw = selectRandomFeaturedCards(clientCatalogA, {
       format: 'All',
       count: 8,
-      nowMs: tNextWindow,
+      nowMs: nextLocalDayMs,
     });
-    assert.equal(nextWindowDraw.length, 8);
-    assert.equal(new Set(nextWindowDraw.map((c) => c.id)).size, 8);
+    assert.equal(nextDayDraw.length, 8);
+    assert.equal(new Set(nextDayDraw.map((c) => c.id)).size, 8);
     assert.notDeepEqual(
-      user1Draw.map((c) => c.id),
-      nextWindowDraw.map((c) => c.id),
-      'Crossing the 6-hour WIB boundary must generate a new shared selection'
+      drawMorning.map((c) => c.id),
+      nextDayDraw.map((c) => c.id),
+      'Advancing to the next local calendar day must rotate to a new deterministic selection'
     );
+
+    // Unavailable/broken artwork and Wiki UI icons must never be selected; empty catalog degrades cleanly
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-unavail', artworkStatus: 'unavailable' })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(
+        makeCard({ id: 'bad-icon', artworkImage: '/api/wiki/image?file=Main1.png' })
+      ),
+      false
+    );
+    assert.deepEqual(selectFeaturedCards([], { mode: 'random', nowMs: morningMs }), []);
   });
 
-  test('Latest mode sorts by real import/creation timestamp and queues cards imported mid-window for the next 6-hour rotation', () => {
-    const cardBeforeWindow = makeCard({
-      id: 'imported-before-1200',
+  test('Latest mode sorts by real import/creation timestamp and queues mid-day imports for the next local day rotation', () => {
+    const cardBeforeDay = makeCard({
+      id: 'imported-before-midnight',
       cardNumber: 'BS01-002',
       setCode: 'BS01',
-      importedAt: '2026-11-24T11:30:00+07:00',
+      importedAt: new Date(2026, 10, 23, 22, 30, 0).toISOString(),
     });
     const olderHighCardNumber = makeCard({
       id: 'imported-earlier-bs77',
       cardNumber: 'BS77-088',
       setCode: 'BS77',
-      importedAt: '2026-11-24T05:00:00+07:00',
+      importedAt: new Date(2026, 10, 23, 10, 0, 0).toISOString(),
     });
-    const cardImportedDuringWindow = makeCard({
-      id: 'imported-during-1200-window',
+    const cardImportedMidDay = makeCard({
+      id: 'imported-during-nov24',
       cardNumber: '26RBS01-010',
       setCode: '26RBS01',
       formats: ['Standard', 'Eternal'],
-      createdAt: '2026-11-24T14:20:00+07:00',
+      createdAt: new Date(2026, 10, 24, 14, 20, 0).toISOString(),
     });
 
-    const pool = [olderHighCardNumber, cardBeforeWindow, cardImportedDuringWindow];
+    const pool = [olderHighCardNumber, cardBeforeDay, cardImportedMidDay];
 
-    // Inside the 12:00–18:00 WIB window (e.g. 15:00 WIB): mid-window import waits for 18:00 WIB rotation
-    const midWindowResults = selectLatestFeaturedCards(pool, {
+    const sameDayResults = selectLatestFeaturedCards(pool, {
       format: 'All',
       count: 8,
-      nowMs: Date.parse('2026-11-24T15:00:00+07:00'),
+      nowMs: new Date(2026, 10, 24, 18, 0, 0).getTime(),
       productSets: PRODUCT_SETS,
     });
     assert.deepEqual(
-      midWindowResults.map((c) => c.id),
-      ['imported-before-1200', 'imported-earlier-bs77'],
-      'Cards imported during the current window must wait until the next 6-hour rotation boundary'
+      sameDayResults.map((c) => c.id),
+      ['imported-before-midnight', 'imported-earlier-bs77'],
+      'Cards imported mid-day wait until the next local calendar day boundary'
     );
 
-    // At the 18:00 WIB rotation boundary: newly imported card automatically surfaces first
-    const nextRotationResults = selectLatestFeaturedCards(pool, {
+    const nextDayResults = selectLatestFeaturedCards(pool, {
       format: 'All',
       count: 8,
-      nowMs: Date.parse('2026-11-24T18:00:00+07:00'),
+      nowMs: new Date(2026, 10, 25, 0, 0, 0).getTime(),
       productSets: PRODUCT_SETS,
     });
     assert.deepEqual(
-      nextRotationResults.map((c) => c.id),
-      ['imported-during-1200-window', 'imported-before-1200', 'imported-earlier-bs77'],
-      'Newly imported card must automatically become eligible on the next scheduled 6-hour rotation'
+      nextDayResults.map((c) => c.id),
+      ['imported-during-nov24', 'imported-before-midnight', 'imported-earlier-bs77'],
+      'Newly imported card surfaces automatically on the next local calendar day'
     );
   });
 
-  test('CatalogMenuView keeps Featured Cards identical across repeated renders for same window and switches smoothly between Random and Latest shared modes', () => {
+  test('CatalogMenuView keeps Featured Cards identical across repeated renders on the same local day and switches smoothly between Random and Latest', () => {
     const cardsById: Record<string, BattleSpiritsCard> = {};
     for (const c of BATTLE_SPIRITS_CARDS) {
       cardsById[c.id] = c;
     }
 
-    const renderWithMode = (mode: 'random' | 'latest', nowIso: string, spoofAdminProp = false) =>
+    const renderWithMode = (mode: 'random' | 'latest', nowMs: number, spoofAdminProp = false) =>
       renderToStaticMarkup(
         React.createElement(CatalogMenuView, {
           productSets: PRODUCT_SETS,
@@ -266,7 +239,7 @@ describe('Featured Cards Shared 6-Hour WIB Rotation', () => {
           isAdmin: spoofAdminProp, // verifies fail-closed useAdmin rejects prop spoofing
           adminLoading: false,
           sharedFeaturedMode: mode,
-          rotationNowMs: Date.parse(nowIso),
+          rotationNowMs: nowMs,
           onChangeFormat: () => {},
           onOpenSetInSearch: () => {},
           onOpenSearch: () => {},
@@ -275,9 +248,11 @@ describe('Featured Cards Shared 6-Hour WIB Rotation', () => {
         })
       );
 
-    const randomHtml1 = renderWithMode('random', '2026-11-24T12:10:00+07:00', false);
-    const randomHtml2 = renderWithMode('random', '2026-11-24T17:45:00+07:00', true);
-    assert.ok(randomHtml1.includes('Random Rotation · Next 18:00 WIB'));
+    const morningMs = new Date(2026, 10, 24, 8, 10, 0).getTime();
+    const eveningMs = new Date(2026, 10, 24, 21, 45, 0).getTime();
+    const randomHtml1 = renderWithMode('random', morningMs, false);
+    const randomHtml2 = renderWithMode('random', eveningMs, true);
+    assert.ok(randomHtml1.includes('Daily Rotation · Nov 24, 2026'));
     assert.equal(
       randomHtml1.includes('aria-label="Featured cards display mode"'),
       false,
@@ -288,20 +263,54 @@ describe('Featured Cards Shared 6-Hour WIB Rotation', () => {
       false
     );
 
-    // Extract rendered featured card titles/links order — must be identical inside 12:00..18:00 WIB
     const expectedRandom = selectFeaturedCards(BATTLE_SPIRITS_CARDS, {
       mode: 'random',
       format: 'All',
       count: 8,
-      nowMs: Date.parse('2026-11-24T12:10:00+07:00'),
+      nowMs: morningMs,
     });
     for (const card of expectedRandom) {
       assert.ok(randomHtml1.includes(card.cardNumber), `Missing expected card ${card.cardNumber}`);
-      assert.ok(randomHtml2.includes(card.cardNumber), `Selection drifted inside same 6h window`);
+      assert.ok(randomHtml2.includes(card.cardNumber), `Selection drifted inside same local day`);
     }
 
-    const latestHtml = renderWithMode('latest', '2026-11-24T12:10:00+07:00', false);
-    assert.ok(latestHtml.includes('Latest Mode · Next 18:00 WIB'));
+    const latestHtml = renderWithMode('latest', morningMs, false);
+    assert.ok(latestHtml.includes('Latest Mode · Nov 24, 2026'));
+  });
+
+  test('Featured Cards subscription and startup trigger ZERO Firestore listeners or reads', () => {
+    const syncSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src', 'utils', 'featuredConfigSync.ts'),
+      'utf8'
+    );
+    const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const menuSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src', 'components', 'CatalogMenuView.tsx'),
+      'utf8'
+    );
+
+    assert.equal(
+      /\bonSnapshot\b/.test(syncSource),
+      false,
+      'featuredConfigSync.ts must never attach Firestore onSnapshot listeners'
+    );
+    assert.equal(
+      /featuredConfigSync/.test(appSource.slice(0, appSource.indexOf('handleChangeSharedFeaturedMode'))),
+      false,
+      'App.tsx startup must not import featuredConfigSync or hit Firestore for Featured Cards'
+    );
+    assert.equal(
+      /subscribeToSharedFeaturedConfig/.test(menuSource),
+      false,
+      'CatalogMenuView.tsx must use local-only featured config subscription'
+    );
+
+    let receivedMode: string | null = null;
+    const unsub = subscribeToSharedFeaturedConfig((cfg) => {
+      receivedMode = cfg.mode;
+    });
+    assert.ok(receivedMode === 'random' || receivedMode === 'latest');
+    unsub();
   });
 
   test('updateSharedFeaturedMode enforces admin-only authorization (rejects guests and non-admins) and persists globally for admins', async () => {

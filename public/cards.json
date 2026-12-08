@@ -19179,10 +19179,6 @@
         {
           "url": "/api/wiki/image?file=26RBS01-121-Skii.png&fallback=26RBS01-121&title=Life%20Link",
           "caption": "June 2026 Standard Battle Skii Event Promo (feat. The SedutiveFury Randarisa)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=26RBS01-121&title=Life%20Link",
-          "caption": "Life Link — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -19431,10 +19427,6 @@
         {
           "url": "/api/wiki/image?file=Titus%20FT%20FA.jpg&fallback=26RBS01-124&title=Find%20Treasure",
           "caption": "Full Secret Art by Studio Vigor (https://x.com/0609Hien/status/2050903004493283710?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=26RBS01-124&title=Find%20Treasure",
-          "caption": "Find Treasure — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -32162,10 +32154,6 @@
         {
           "url": "/api/wiki/image?file=DD%20rv%20BT.jpg&fallback=BS01-117&title=Double%20Draw",
           "caption": "Double Draw — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-117&title=Double%20Draw",
-          "caption": "Double Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -32242,10 +32230,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-118.jpg&fallback=BS01-118&title=Call%20of%20Lost",
-          "caption": "Call of Lost — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-118&title=Call%20of%20Lost",
           "caption": "Call of Lost — Alternate Art"
         }
       ],
@@ -32399,10 +32383,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-120.jpg&fallback=BS01-120&title=Buster%20Phalanx",
-          "caption": "Buster Phalanx — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-120&title=Buster%20Phalanx",
           "caption": "Buster Phalanx — Alternate Art"
         }
       ],
@@ -32624,10 +32604,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-123.jpg&fallback=BS01-123&title=Return%20Draw",
-          "caption": "Return Draw — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-123&title=Return%20Draw",
           "caption": "Return Draw — Alternate Art"
         }
       ],
@@ -32966,10 +32942,6 @@
         {
           "url": "/api/wiki/image?file=BSC22-126.jpg&fallback=BS01-127&title=Killer%20Telescope",
           "caption": "Killer Telescope — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-127&title=Killer%20Telescope",
-          "caption": "Killer Telescope — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -33054,10 +33026,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-127.jpg&fallback=BS01-128&title=Chaos%20Draw",
-          "caption": "Chaos Draw — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-128&title=Chaos%20Draw",
           "caption": "Chaos Draw — Alternate Art"
         }
       ],
@@ -33208,10 +33176,6 @@
         {
           "url": "/api/wiki/image?file=BSC22-129.jpg&fallback=BS01-130&title=Changing%20Cores",
           "caption": "Changing Cores — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-130&title=Changing%20Cores",
-          "caption": "Changing Cores — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -33289,10 +33253,6 @@
         {
           "url": "/api/wiki/image?file=BSC22-130.jpg&fallback=BS01-131&title=Dark%20Coffin",
           "caption": "Dark Coffin — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-131&title=Dark%20Coffin",
-          "caption": "Dark Coffin — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -33369,10 +33329,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-CP02.jpg&fallback=BS01-132&title=Storm%20Draw",
-          "caption": "Storm Draw — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-132&title=Storm%20Draw",
           "caption": "Storm Draw — Alternate Art"
         }
       ],
@@ -33662,10 +33618,6 @@
         {
           "url": "/api/wiki/image?file=BSC22-134.jpg&fallback=BS01-136&title=Gather%20Forces",
           "caption": "Gather Forces — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-136&title=Gather%20Forces",
-          "caption": "Gather Forces — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -33841,10 +33793,6 @@
         {
           "url": "/api/wiki/image?file=BSC22-136.jpg&fallback=BS01-138&title=Hand%20Reverse",
           "caption": "Hand Reverse — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-138&title=Hand%20Reverse",
-          "caption": "Hand Reverse — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -33990,10 +33938,6 @@
         },
         {
           "url": "/api/wiki/image?file=BSC22-138.jpg&fallback=BS01-140&title=Binding%20Woods",
-          "caption": "Binding Woods — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS01-140&title=Binding%20Woods",
           "caption": "Binding Woods — Alternate Art"
         }
       ],
@@ -40680,10 +40624,6 @@
         {
           "url": "/api/wiki/image?file=BS09-067-worldtour2324.png&fallback=BS09-067&title=Big%20Bang%20Energy",
           "caption": "BANDAI CARD GAMES Fest23-24 World Tour Souvenir"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS09-067&title=Big%20Bang%20Energy",
-          "caption": "Big Bang Energy — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -40947,10 +40887,6 @@
         {
           "url": "/api/wiki/image?file=BS09-071.jpg&fallback=BS09-071&title=Immortal%20Draw",
           "caption": "Immortal Draw — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS09-071&title=Immortal%20Draw",
-          "caption": "Immortal Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -41469,10 +41405,6 @@
         {
           "url": "/api/wiki/image?file=BS09-079.jpg&fallback=BS09-079&title=Character%20Lost",
           "caption": "Character Lost — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS09-079&title=Character%20Lost",
-          "caption": "Character Lost — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -42207,10 +42139,6 @@
         {
           "url": "/api/wiki/image?file=Odin%20Type%20X%20FA.jpg&fallback=BS09-X38&title=The%20ImpregnableKnightLord%20Odin%20Type-X",
           "caption": "Full Art by Takayama Toshiaki"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS09-X38&title=The%20ImpregnableKnightLord%20Odin%20Type-X",
-          "caption": "The ImpregnableKnightLord Odin Type-X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -48479,10 +48407,6 @@
         {
           "url": "/api/wiki/image?file=BS12-073.jpg&fallback=BS12-073&title=Nexus%20Collapse",
           "caption": "Nexus Collapse — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-073&title=Nexus%20Collapse",
-          "caption": "Nexus Collapse — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -48568,10 +48492,6 @@
         {
           "url": "/api/wiki/image?file=Starry%20Draw%202019.jpg&fallback=BS12-074&title=Starry%20Draw",
           "caption": "Shop Battle Promo 2019"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-074&title=Starry%20Draw",
-          "caption": "Starry Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -48769,10 +48689,6 @@
         {
           "url": "/api/wiki/image?file=BS12-077.jpg&fallback=BS12-077&title=Insect%20Aura",
           "caption": "Insect Aura — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-077&title=Insect%20Aura",
-          "caption": "Insect Aura — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -48846,10 +48762,6 @@
         {
           "url": "/api/wiki/image?file=BS12-078.jpg&fallback=BS12-078&title=Cassiopeia%20Seal",
           "caption": "Cassiopeia Seal — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-078&title=Cassiopeia%20Seal",
-          "caption": "Cassiopeia Seal — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -49115,10 +49027,6 @@
         {
           "url": "/api/wiki/image?file=BS12-082.jpg&fallback=BS12-082&title=Seventh%20Heaven",
           "caption": "Seventh Heaven — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-082&title=Seventh%20Heaven",
-          "caption": "Seventh Heaven — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -49188,10 +49096,6 @@
         {
           "url": "/api/wiki/image?file=BS12-083.jpg&fallback=BS12-083&title=Magic%20Lamp",
           "caption": "Magic Lamp — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS12-083&title=Magic%20Lamp",
-          "caption": "Magic Lamp — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -49890,10 +49794,6 @@
         {
           "url": "/api/wiki/image?file=BS12-X06.jpg&fallback=BS12-X06&title=The%20PirateKing%20Leviadan",
           "caption": "The PirateKing Leviadan — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS12-X06&title=The%20PirateKing%20Leviadan",
-          "caption": "The PirateKing Leviadan — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58059,10 +57959,6 @@
         {
           "url": "/api/wiki/image?file=BS19-099-15th%20anni.png&fallback=BS19-099&title=Flame%20Field",
           "caption": "15th anniversary pack"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-099&title=Flame%20Field",
-          "caption": "Flame Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58136,10 +58032,6 @@
         {
           "url": "/api/wiki/image?file=Dead%20end%20field%20PB16.jpg&fallback=BS19-100&title=Dead%20End%20Field",
           "caption": "PB16 Version (Shishi Art)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-100&title=Dead%20End%20Field",
-          "caption": "Dead End Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58339,10 +58231,6 @@
         {
           "url": "/api/wiki/image?file=BS19-103.jpg&fallback=BS19-103&title=Emerald%20Field",
           "caption": "Emerald Field — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-103&title=Emerald%20Field",
-          "caption": "Emerald Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58412,10 +58300,6 @@
         {
           "url": "/api/wiki/image?file=BS19-104.jpg&fallback=BS19-104&title=Turbulence",
           "caption": "Turbulence — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-104&title=Turbulence",
-          "caption": "Turbulence — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58816,10 +58700,6 @@
         {
           "url": "/api/wiki/image?file=BS19-110.jpg&fallback=BS19-110&title=Divine%20Field",
           "caption": "Divine Field — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-110&title=Divine%20Field",
-          "caption": "Divine Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -58954,10 +58834,6 @@
         {
           "url": "/api/wiki/image?file=BS19-112.jpg&fallback=BS19-112&title=Ocean%20Field",
           "caption": "Ocean Field — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS19-112&title=Ocean%20Field",
-          "caption": "Ocean Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -65926,10 +65802,6 @@
         {
           "url": "/api/wiki/image?file=BS43-069.jpg&fallback=BS43-069&title=The%20RoaringAzurePirateGang%20FirstSquadCommander%20Bobonoa",
           "caption": "The RoaringAzurePirateGang FirstSquadCommander Bobonoa — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS43-069&title=The%20RoaringAzurePirateGang%20FirstSquadCommander%20Bobonoa",
-          "caption": "The RoaringAzurePirateGang FirstSquadCommander Bobonoa — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -66150,10 +66022,6 @@
           "caption": "The ChosenSearcher Alex — Full Art"
         },
         {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS43-071&title=The%20ChosenSearcher%20Alex",
-          "caption": "The ChosenSearcher Alex — Alternate Art"
-        },
-        {
           "url": "/api/wiki/image?file=V%20Jump%20RV%20Alex%20FA.jpg&fallback=BS43-071&title=The%20ChosenSearcher%20Alex",
           "caption": "The ChosenSearcher Alex — Full Art"
         }
@@ -66341,10 +66209,6 @@
         {
           "url": "/api/wiki/image?file=Wurmshooter%20FA.jpg&fallback=BS43-073&title=The%20TwinkleStarGun%20Wurmshooter",
           "caption": "Full Art by Mutou Tatsuki (https://www.pixiv.net/en/artworks/66880161)"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS43-073&title=The%20TwinkleStarGun%20Wurmshooter",
-          "caption": "The TwinkleStarGun Wurmshooter — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -67828,10 +67692,6 @@
         {
           "url": "/api/wiki/image?file=BS43-091-PB34.png&fallback=BS43-091&title=Leading%20Sieg",
           "caption": "PB34 Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS43-091&title=Leading%20Sieg",
-          "caption": "Leading Sieg — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -67901,10 +67761,6 @@
         {
           "url": "/api/wiki/image?file=BS43-092.jpg&fallback=BS43-092&title=Akashic%20Break",
           "caption": "Akashic Break — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS43-092&title=Akashic%20Break",
-          "caption": "Akashic Break — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -68047,10 +67903,6 @@
         {
           "url": "/api/wiki/image?file=BS43-094.jpg&fallback=BS43-094&title=Full%20House",
           "caption": "Full House — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS43-094&title=Full%20House",
-          "caption": "Full House — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -72344,10 +72196,6 @@
         {
           "url": "/api/wiki/image?file=BS43-X04.jpg&fallback=BS43-X04&title=The%20DarkStones%20MachineBeastDeity%20Fenrig",
           "caption": "The DarkStones MachineBeastDeity Fenrig — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS43-X04&title=The%20DarkStones%20MachineBeastDeity%20Fenrig",
-          "caption": "The DarkStones MachineBeastDeity Fenrig — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -73134,10 +72982,6 @@
         {
           "url": "/api/wiki/image?file=BS44-X06-SD69.png&fallback=BS44-X06&title=The%20DarkStones%20SandseaPirateDeity%20Pharaom",
           "caption": "SD69 Version (Block 11)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS44-X06&title=The%20DarkStones%20SandseaPirateDeity%20Pharaom",
-          "caption": "The DarkStones SandseaPirateDeity Pharaom — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -73664,10 +73508,6 @@
         {
           "url": "/api/wiki/image?file=drisar.png&fallback=BS45-006&title=Einio-Drisaura",
           "caption": "Einio-Drisaura — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-006&title=Einio-Drisaura",
-          "caption": "Einio-Drisaura — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -76855,10 +76695,6 @@
         {
           "url": "/api/wiki/image?file=BS45-042-BS60.png&fallback=BS45-042&title=Nemean-Leo%20SVL-00",
           "caption": "BS60 Version (Block 9)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-042&title=Nemean-Leo%20SVL-00",
-          "caption": "Nemean-Leo SVL-00 — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -77924,10 +77760,6 @@
         {
           "url": "/api/wiki/image?file=anal.png&fallback=BS45-054&title=The%20EgytianAngelia%20Anael",
           "caption": "The EgytianAngelia Anael — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-054&title=The%20EgytianAngelia%20Anael",
-          "caption": "The EgytianAngelia Anael — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -78035,10 +77867,6 @@
         {
           "url": "/api/wiki/image?file=Monifarel-BSC38Alt-FA.jpg&fallback=BS45-055&title=The%20EgytianAngelia%20Monifarel",
           "caption": "BSC38 Alt Art's Full Art by Nakashima Tai (https://twitter.com/nakashimatai_pr/status/1408827032872439808)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-055&title=The%20EgytianAngelia%20Monifarel",
-          "caption": "The EgytianAngelia Monifarel — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -79092,10 +78920,6 @@
         {
           "url": "/api/wiki/image?file=hydra.png&fallback=BS45-067&title=Nairaka-Hydra",
           "caption": "Nairaka-Hydra — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-067&title=Nairaka-Hydra",
-          "caption": "Nairaka-Hydra — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -81257,10 +81081,6 @@
         {
           "url": "/api/wiki/image?file=tempest.png&fallback=BS45-091&title=Thunder%20Tempest",
           "caption": "Thunder Tempest — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS45-091&title=Thunder%20Tempest",
-          "caption": "Thunder Tempest — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -85503,10 +85323,6 @@
         {
           "url": "/api/wiki/image?file=BS52-010.png&fallback=BS52-010&title=Ancient%20Dragon%20Febrani",
           "caption": "Ancient Dragon Febrani — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-010&title=Ancient%20Dragon%20Febrani",
-          "caption": "Ancient Dragon Febrani — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -86378,10 +86194,6 @@
         {
           "url": "/api/wiki/image?file=BS52-019.png&fallback=BS52-019&title=The%20VampireCount%20El-Salvatore",
           "caption": "The VampireCount El-Salvatore — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-019&title=The%20VampireCount%20El-Salvatore",
-          "caption": "The VampireCount El-Salvatore — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -87262,10 +87074,6 @@
         {
           "url": "/api/wiki/image?file=Crowneagle%20FA.jpg&fallback=BS52-028&title=The%20WingKing%20Crowneagle",
           "caption": "Full Art by Kouichi (https://www.pixiv.net/artworks/85628674)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-028&title=The%20WingKing%20Crowneagle",
-          "caption": "The WingKing Crowneagle — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -88267,10 +88075,6 @@
         {
           "url": "/api/wiki/image?file=BS52-038.png&fallback=BS52-038&title=The%20FloatingFortress%20Sulphur-Bottom",
           "caption": "The FloatingFortress Sulphur-Bottom — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-038&title=The%20FloatingFortress%20Sulphur-Bottom",
-          "caption": "The FloatingFortress Sulphur-Bottom — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -89155,10 +88959,6 @@
         {
           "url": "/api/wiki/image?file=BS52-047.png&fallback=BS52-047&title=The%20DruidMage%20Kythera",
           "caption": "The DruidMage Kythera — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-047&title=The%20DruidMage%20Kythera",
-          "caption": "The DruidMage Kythera — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -90310,10 +90110,6 @@
         {
           "url": "/api/wiki/image?file=BS52-059.png&fallback=BS52-059&title=Fossil-Golem",
           "caption": "Fossil-Golem — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS52-059&title=Fossil-Golem",
-          "caption": "Fossil-Golem — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -91489,10 +91285,6 @@
         {
           "url": "/api/wiki/image?file=BS52-066-PB14.png&fallback=BS52-066&title=Red%20Field",
           "caption": "PB14 Version (Feat. Morgan Baxter)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-066&title=Red%20Field",
-          "caption": "Red Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -91656,10 +91448,6 @@
         {
           "url": "/api/wiki/image?file=BS52-068%20(Alternative%20Art).png&fallback=BS52-068&title=Violet%20Field",
           "caption": "PB13 alternative artwork"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-068&title=Violet%20Field",
-          "caption": "Violet Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -91831,10 +91619,6 @@
         {
           "url": "/api/wiki/image?file=BS52-070.png&fallback=BS52-070&title=Viridian%20Field",
           "caption": "Viridian Field — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-070&title=Viridian%20Field",
-          "caption": "Viridian Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -91984,10 +91768,6 @@
         {
           "url": "/api/wiki/image?file=BS52-072%20(Alternative%20Art).png&fallback=BS52-072&title=White%20Field",
           "caption": "PB12 Ver."
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-072&title=White%20Field",
-          "caption": "White Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -92061,10 +91841,6 @@
         {
           "url": "/api/wiki/image?file=BS52-073.png&fallback=BS52-073&title=Yellow%20Field",
           "caption": "Yellow Field — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-073&title=Yellow%20Field",
-          "caption": "Yellow Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -92218,10 +91994,6 @@
         {
           "url": "/api/wiki/image?file=BS52-075-ASM.png&fallback=BS52-075&title=Blue%20Field",
           "caption": "Battle Spirits Wafers ~Assault of the Snake Master~"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-075&title=Blue%20Field",
-          "caption": "Blue Field — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -93037,10 +92809,6 @@
         {
           "url": "/api/wiki/image?file=BS52-CP09.png&fallback=BS52-CP09&title=His%20Return",
           "caption": "His Return — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-CP09&title=His%20Return",
-          "caption": "His Return — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -93118,10 +92886,6 @@
         {
           "url": "/api/wiki/image?file=BS52-CP10-C50S.png&fallback=BS52-CP10&title=Promise%20Draw",
           "caption": "BSC50 Secret"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-CP10&title=Promise%20Draw",
-          "caption": "Promise Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -93191,10 +92955,6 @@
         {
           "url": "/api/wiki/image?file=BS52-CP11.png&fallback=BS52-CP11&title=The%20Battle%20Never%20Ends",
           "caption": "The Battle Never Ends — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-CP11&title=The%20Battle%20Never%20Ends",
-          "caption": "The Battle Never Ends — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -93412,10 +93172,6 @@
         {
           "url": "/api/wiki/image?file=BS52-CP14.png&fallback=BS52-CP14&title=The%20Last%20Card",
           "caption": "The Last Card — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS52-CP14&title=The%20Last%20Card",
-          "caption": "The Last Card — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -97473,10 +97229,6 @@
         {
           "url": "/api/wiki/image?file=BS60-085-Apollon.png&fallback=BS60-085&title=Count%20Draw",
           "caption": "BS68 Secret Version (ft. Grandwalker Apollon)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS60-085&title=Count%20Draw",
-          "caption": "Count Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -99725,10 +99477,6 @@
         {
           "url": "/api/wiki/image?file=BS62-025.png&fallback=BS62-025&title=The%20RedWingedSerpent%20Tlate-Lolco",
           "caption": "The RedWingedSerpent Tlate-Lolco — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-025&title=The%20RedWingedSerpent%20Tlate-Lolco",
-          "caption": "The RedWingedSerpent Tlate-Lolco — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -100010,10 +99758,6 @@
         {
           "url": "/api/wiki/image?file=BS62-028.png&fallback=BS62-028&title=The%20CorpseAsura%20Garyo",
           "caption": "The CorpseAsura Garyo — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-028&title=The%20CorpseAsura%20Garyo",
-          "caption": "The CorpseAsura Garyo — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -100358,10 +100102,6 @@
         {
           "url": "/api/wiki/image?file=BS62-032.png&fallback=BS62-032&title=The%20TreeSpirit%20Pistail",
           "caption": "The TreeSpirit Pistail — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-032&title=The%20TreeSpirit%20Pistail",
-          "caption": "The TreeSpirit Pistail — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -100740,10 +100480,6 @@
         {
           "url": "/api/wiki/image?file=BS62-036.png&fallback=BS62-036&title=The%20Gr%C3%BCn%E2%88%B4Baum%20Queen%20Frell-Meir",
           "caption": "The Grün∴Baum Queen Frell-Meir — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-036&title=The%20Gr%C3%BCn%E2%88%B4Baum%20Queen%20Frell-Meir",
-          "caption": "The Grün∴Baum Queen Frell-Meir — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -101364,10 +101100,6 @@
         {
           "url": "/api/wiki/image?file=BS62-043.png&fallback=BS62-043&title=The%20RockDrillerGuidingMachine%20Great-Destructor",
           "caption": "The RockDrillerGuidingMachine Great-Destructor — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-043&title=The%20RockDrillerGuidingMachine%20Great-Destructor",
-          "caption": "The RockDrillerGuidingMachine Great-Destructor — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -101462,10 +101194,6 @@
         {
           "url": "/api/wiki/image?file=BS62-044.png&fallback=BS62-044&title=The%20ObsidianBladeArmoredBeast%20Itztli",
           "caption": "The ObsidianBladeArmoredBeast Itztli — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-044&title=The%20ObsidianBladeArmoredBeast%20Itztli",
-          "caption": "The ObsidianBladeArmoredBeast Itztli — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -102711,10 +102439,6 @@
         {
           "url": "/api/wiki/image?file=BS62-058.png&fallback=BS62-058&title=The%20ImperialLionGuard%20Hippopotame",
           "caption": "The ImperialLionGuard Hippopotame — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-058&title=The%20ImperialLionGuard%20Hippopotame",
-          "caption": "The ImperialLionGuard Hippopotame — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -102898,10 +102622,6 @@
         {
           "url": "/api/wiki/image?file=BS62-060.png&fallback=BS62-060&title=The%20ImperialLionGuard%20Corporal%20Gustave",
           "caption": "The ImperialLionGuard Corporal Gustave — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-060&title=The%20ImperialLionGuard%20Corporal%20Gustave",
-          "caption": "The ImperialLionGuard Corporal Gustave — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -104976,10 +104696,6 @@
         {
           "url": "/api/wiki/image?file=Omega-Dragonis_FA.jpg&fallback=BS62-X01&title=The%20AnnihilationDragonArmor%20Omega-Dragonis",
           "caption": "Full Art by yuukoo009 (https://x.com/yuukoo009/status/1588488493243990019)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS62-X01&title=The%20AnnihilationDragonArmor%20Omega-Dragonis",
-          "caption": "The AnnihilationDragonArmor Omega-Dragonis — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -107117,10 +106833,6 @@
         {
           "url": "/api/wiki/image?file=Mega%20Star%20Dragon%20FA.jpg&fallback=BS68-010&title=Mega-StarDragon",
           "caption": "Full Art by Banira (https://x.com/D716E/status/1784056128772751713)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-010&title=Mega-StarDragon",
-          "caption": "Mega-StarDragon — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -108227,10 +107939,6 @@
         {
           "url": "/api/wiki/image?file=Gardirac%20FA.jpg&fallback=BS68-022&title=The%20SorcererWarrior%20Gadirac",
           "caption": "Full Art by Nekobayashi (https://x.com/BeginningEgg/status/1784045505934393401)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-022&title=The%20SorcererWarrior%20Gadirac",
-          "caption": "The SorcererWarrior Gadirac — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -109128,10 +108836,6 @@
         {
           "url": "/api/wiki/image?file=Toutaku%20FA.png&fallback=BS68-032&title=The%20ShellGrandPreceptor%20Goliath-Toutaku",
           "caption": "Full Art by Mutou Tatsuki (https://twitter.com/tatsukimutou/status/1783038359453278395)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-032&title=The%20ShellGrandPreceptor%20Goliath-Toutaku",
-          "caption": "The ShellGrandPreceptor Goliath-Toutaku — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -110201,10 +109905,6 @@
         {
           "url": "/api/wiki/image?file=Mithridates%20FA.jpg&fallback=BS68-044&title=The%20VeteranSteelKnight%20Mithridates",
           "caption": "Full Art by K2 Shoukai (https://x.com/K2_oshirase/status/1785263736225419358)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-044&title=The%20VeteranSteelKnight%20Mithridates",
-          "caption": "The VeteranSteelKnight Mithridates — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -111222,10 +110922,6 @@
         {
           "url": "/api/wiki/image?file=Another_Sage_Pentan_FA.jpg&fallback=BS68-055&title=Another%20SagePentan",
           "caption": "Full Art by Poporucha (https://twitter.com/poporucha_info/status/1781477718691127713)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-055&title=Another%20SagePentan",
-          "caption": "Another SagePentan — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -111515,10 +111211,6 @@
         {
           "url": "/api/wiki/image?file=BS68-058.png&fallback=BS68-058&title=Gigant%20Hammer",
           "caption": "Gigant Hammer — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-058&title=Gigant%20Hammer",
-          "caption": "Gigant Hammer — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -111957,10 +111649,6 @@
         {
           "url": "/api/wiki/image?file=Daiou-Manticore%20FA.jpg&fallback=BS68-063&title=The%20GrandseaBeast%20Daiou-Manticore",
           "caption": "Full Art by Haishiro (https://x.com/_hati_/status/1784037496449532248)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-063&title=The%20GrandseaBeast%20Daiou-Manticore",
-          "caption": "The GrandseaBeast Daiou-Manticore — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -112331,10 +112019,6 @@
         {
           "url": "/api/wiki/image?file=Winchelsea%20FA.jpg&fallback=BS68-067&title=The%20SteamNobleThief%20Winchelsea",
           "caption": "Full Art by Yamaguchi Biru (https://twitter.com/ikuyoan/status/1782378829186793621)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-067&title=The%20SteamNobleThief%20Winchelsea",
-          "caption": "The SteamNobleThief Winchelsea — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -112425,10 +112109,6 @@
         {
           "url": "/api/wiki/image?file=BS68-068.png&fallback=BS68-068&title=The%20SpacePirate%20Captain-Gorgordes",
           "caption": "The SpacePirate Captain-Gorgordes — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-068&title=The%20SpacePirate%20Captain-Gorgordes",
-          "caption": "The SpacePirate Captain-Gorgordes — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -113007,14 +112687,6 @@
         {
           "url": "/api/wiki/image?file=BS68-075.png&fallback=BS68-075&title=Blade%20Burst",
           "caption": "Blade Burst — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-075&title=Blade%20Burst",
-          "caption": "Blade Burst — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS68-075&title=Blade%20Burst",
-          "caption": "Blade Burst — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -113397,10 +113069,6 @@
         {
           "url": "/api/wiki/image?file=BS68-080.png&fallback=BS68-080&title=Steel%20Creation",
           "caption": "Steel Creation — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS68-080&title=Steel%20Creation",
-          "caption": "Steel Creation — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -113552,10 +113220,6 @@
         {
           "url": "/api/wiki/image?file=Tooled_Piercer_FA.jpg&fallback=BS68-082&title=Tooled%20Piercer",
           "caption": "Full Art by Nekobayashi (https://x.com/BeginningEgg/status/1784045505934393401)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-082&title=Tooled%20Piercer",
-          "caption": "Tooled Piercer — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -113843,10 +113507,6 @@
         {
           "url": "/api/wiki/image?file=Contractor%20Athena%20FA.jpg&fallback=BS68-CX02&title=The%20SteelContractor%20Athena",
           "caption": "Full Art by Adachi Yosuke (https://twitter.com/Yosuke_Adachi/status/1783783159793930668)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS68-CX02&title=The%20SteelContractor%20Athena",
-          "caption": "The SteelContractor Athena — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -114272,10 +113932,6 @@
         {
           "url": "/api/wiki/image?file=gigo%20pen%20FA.jpg&fallback=BS68-NX03&title=The%20DaikouguDragon%20Gigo-Tool",
           "caption": "PB39 Ver. Full Art by Poporucha (https://x.com/poporucha_info/status/1898876739683840111)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS68-NX03&title=The%20DaikouguDragon%20Gigo-Tool",
-          "caption": "The DaikouguDragon Gigo-Tool — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -115281,10 +114937,6 @@
         {
           "url": "/api/wiki/image?file=BS69-079-Gaia.png&fallback=BS69-079&title=Gaia%20Draw",
           "caption": "Full Art Secret Version featuring Gaia (BS71)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS69-079&title=Gaia%20Draw",
-          "caption": "Gaia Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -115372,10 +115024,6 @@
         {
           "url": "/api/wiki/image?file=Hermes%20Folk%20FA.jpg&fallback=BS69-084&title=Folk%20Reverse",
           "caption": "Full Art of BS71 Full Art Magic Version by BISAI (https://x.com/bisaiiiii/status/1884580603192049930)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS69-084&title=Folk%20Reverse",
-          "caption": "Folk Reverse — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -115467,10 +115115,6 @@
         {
           "url": "/api/wiki/image?file=bakuon%20draw%20alt%20fa.jpg&fallback=BS69-089&title=Bakuon%20Draw",
           "caption": "Full BS71 Alt Art by Moreshan (https://x.com/morechand/status/1884914280098836931)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS69-089&title=Bakuon%20Draw",
-          "caption": "Bakuon Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -116359,10 +116003,6 @@
         {
           "url": "/api/wiki/image?file=BS70-010.png&fallback=BS70-010&title=The%20PrimordialWings%20Genocondor",
           "caption": "The PrimordialWings Genocondor — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-010&title=The%20PrimordialWings%20Genocondor",
-          "caption": "The PrimordialWings Genocondor — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -116561,10 +116201,6 @@
         {
           "url": "/api/wiki/image?file=BS70-012-SCR.png&fallback=BS70-012&title=Komodo%20Geozard",
           "caption": "BS70 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-012&title=Komodo%20Geozard",
-          "caption": "Komodo Geozard — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -119518,10 +119154,6 @@
         {
           "url": "/api/wiki/image?file=Lemusir%20FA.jpg&fallback=BS70-045&title=The%20FrostyHeavenFairy%20Lemusir",
           "caption": "Full Art by Kousaka Takumi (https://x.com/23Crimson/status/1852863266655002952)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-045&title=The%20FrostyHeavenFairy%20Lemusir",
-          "caption": "The FrostyHeavenFairy Lemusir — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -119813,10 +119445,6 @@
         {
           "url": "/api/wiki/image?file=BS70-048-LM2025.png&fallback=BS70-048&title=HighEvo-Frost",
           "caption": "Limited Pack 2025 Contract Saga: True Vol.2"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-048&title=HighEvo-Frost",
-          "caption": "HighEvo-Frost — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -119906,10 +119534,6 @@
         {
           "url": "/api/wiki/image?file=BS70-049-LM2025.png&fallback=BS70-049&title=HighEvo-Bunkle",
           "caption": "Limited Pack 2025 Contract Saga: True Vol.2"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-049&title=HighEvo-Bunkle",
-          "caption": "HighEvo-Bunkle — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -120183,10 +119807,6 @@
         {
           "url": "/api/wiki/image?file=BS70-052.png&fallback=BS70-052&title=HighEvo-Peryton",
           "caption": "HighEvo-Peryton — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-052&title=HighEvo-Peryton",
-          "caption": "HighEvo-Peryton — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -120471,10 +120091,6 @@
         {
           "url": "/api/wiki/image?file=Evo%20Pega%20FA.jpg&fallback=BS70-055&title=HighEvo-Pegasus",
           "caption": "Full Art by Haishiro (https://x.com/_hati_/status/1850108220146331976)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-055&title=HighEvo-Pegasus",
-          "caption": "HighEvo-Pegasus — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -120668,10 +120284,6 @@
         {
           "url": "/api/wiki/image?file=Evo%20Ladon%20FA.jpg&fallback=BS70-057&title=HighEvo-Ladon",
           "caption": "Full Art by K2 Shoukai (https://x.com/K2_oshirase/status/1851226280790016251)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-057&title=HighEvo-Ladon",
-          "caption": "HighEvo-Ladon — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -121488,10 +121100,6 @@
         {
           "url": "/api/wiki/image?file=BS70-066.png&fallback=BS70-066&title=The%20GiantEmpress%20Alexander%20CXV",
           "caption": "The GiantEmpress Alexander CXV — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-066&title=The%20GiantEmpress%20Alexander%20CXV",
-          "caption": "The GiantEmpress Alexander CXV — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -121691,10 +121299,6 @@
         {
           "url": "/api/wiki/image?file=BS70-068-LM2025.png&fallback=BS70-068&title=Bakuon%20Tusker",
           "caption": "Limited Pack 2025 Contract Saga: True Vol.2"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-068&title=Bakuon%20Tusker",
-          "caption": "Bakuon Tusker — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -122615,10 +122219,6 @@
         {
           "url": "/api/wiki/image?file=BS70-079.png&fallback=BS70-079&title=Stella%20Edge",
           "caption": "Stella Edge — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS70-079&title=Stella%20Edge",
-          "caption": "Stella Edge — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -122975,10 +122575,6 @@
         {
           "url": "/api/wiki/image?file=BS70-084.png&fallback=BS70-084&title=Wheel%20Barrier",
           "caption": "Wheel Barrier — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-084&title=Wheel%20Barrier",
-          "caption": "Wheel Barrier — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -123067,10 +122663,6 @@
         {
           "url": "/api/wiki/image?file=Missing%20Link%20FA.jpg&fallback=BS70-085&title=Missing%20Link",
           "caption": "Full Art by Kousaka Takumi (https://x.com/23Crimson/status/1852863266655002952)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS70-085&title=Missing%20Link",
-          "caption": "Missing Link — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -123159,10 +122751,6 @@
         {
           "url": "/api/wiki/image?file=gravity%20alt%20FA.jpg&fallback=BS70-086&title=Gravity%20Sphere",
           "caption": "Full Art by Moreshan (https://x.com/morechand/status/1884915108813648237)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-086&title=Gravity%20Sphere",
-          "caption": "Gravity Sphere — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -123384,10 +122972,6 @@
         {
           "url": "/api/wiki/image?file=BS70-089-sbc.png&fallback=BS70-089&title=Royal%20Draw",
           "caption": "Super Battlers' Cup 2024 3rd Season Participation Promo"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS70-089&title=Royal%20Draw",
-          "caption": "Royal Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -124052,10 +123636,6 @@
         {
           "url": "/api/wiki/image?file=BS70-NX01-SCR.png&fallback=BS70-NX01&title=The%20MakaiSwordDeityDoll%20%E2%80%A0Enchante%E2%80%A0",
           "caption": "BS70 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-NX01&title=The%20MakaiSwordDeityDoll%20%E2%80%A0Enchante%E2%80%A0",
-          "caption": "The MakaiSwordDeityDoll †Enchante† — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -124163,10 +123743,6 @@
         {
           "url": "/api/wiki/image?file=Forst%20Star%20FA.jpg&fallback=BS70-NX02&title=The%20FrostStar%20Easurtr",
           "caption": "Full Art by Banira (https://x.com/D716E/status/1849752768434798799)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-NX02&title=The%20FrostStar%20Easurtr",
-          "caption": "The FrostStar Easurtr — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -124782,10 +124358,6 @@
         {
           "url": "/api/wiki/image?file=Winner%20Caelus%20FA.jpg&fallback=BS70-X05&title=The%20PinnacleDivineEmperor%20Caelus-Griffon",
           "caption": "BSCS 2024 Japan Final Winning Prize Full Art by Adachi Yosuke (https://www.pixiv.net/en/artworks/127014785)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-X05&title=The%20PinnacleDivineEmperor%20Caelus-Griffon",
-          "caption": "The PinnacleDivineEmperor Caelus-Griffon — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -125076,10 +124648,6 @@
         {
           "url": "/api/wiki/image?file=BS70-X08-SCR.png&fallback=BS70-X08&title=The%20HeavenEarthCreationStaff%20Diastima",
           "caption": "BS70 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS70-X08&title=The%20HeavenEarthCreationStaff%20Diastima",
-          "caption": "The HeavenEarthCreationStaff Diastima — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -126482,10 +126050,6 @@
         {
           "url": "/api/wiki/image?file=Basishtha%20FA.jpg&fallback=BS71-010&title=The%20RishiDragon%20Ma-Basishtha%20-Humanoid%20Form-",
           "caption": "Full Art by Ishibashi Yosuke (https://x.com/ishibashiyosuke/status/1883471469847703934)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-010&title=The%20RishiDragon%20Ma-Basishtha%20-Humanoid%20Form-",
-          "caption": "The RishiDragon Ma-Basishtha -Humanoid Form- — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -126585,10 +126149,6 @@
         {
           "url": "/api/wiki/image?file=Z%20Leopard%20FA.jpg&fallback=BS71-011&title=Thunder-Z-Black%20Leopard",
           "caption": "Full Art by Hachi (https://www.pixiv.net/artworks/131094183)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-011&title=Thunder-Z-Black%20Leopard",
-          "caption": "Thunder-Z-Black Leopard — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -127563,10 +127123,6 @@
         {
           "url": "/api/wiki/image?file=Judd%20FA.jpg&fallback=BS71-022&title=The%20BloodAllianceThirteenMarquess%20Sierra%20Judd",
           "caption": "Full Art by ikuyoan (https://x.com/ikuyoan/status/1883016949866606919)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-022&title=The%20BloodAllianceThirteenMarquess%20Sierra%20Judd",
-          "caption": "The BloodAllianceThirteenMarquess Sierra Judd — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -128443,10 +127999,6 @@
         {
           "url": "/api/wiki/image?file=BS71-032.png&fallback=BS71-032&title=Scorpion-Tank",
           "caption": "Scorpion-Tank — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-032&title=Scorpion-Tank",
-          "caption": "Scorpion-Tank — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -128821,10 +128373,6 @@
         {
           "url": "/api/wiki/image?file=Parvia%20FA.jpg&fallback=BS71-036&title=The%20SteelMaiden013%20Parvia",
           "caption": "Full Art by Kousaka Takumi (https://x.com/23Crimson/status/1884738292425572511)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-036&title=The%20SteelMaiden013%20Parvia",
-          "caption": "The SteelMaiden013 Parvia — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -129450,10 +128998,6 @@
         {
           "url": "/api/wiki/image?file=BS71-043.png&fallback=BS71-043&title=RoboCity%2C%20Metropolitan",
           "caption": "RoboCity, Metropolitan — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-043&title=RoboCity%2C%20Metropolitan",
-          "caption": "RoboCity, Metropolitan — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -129537,10 +129081,6 @@
         {
           "url": "/api/wiki/image?file=BS71-044.png&fallback=BS71-044&title=HighEvo-Stymphalides",
           "caption": "HighEvo-Stymphalides — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-044&title=HighEvo-Stymphalides",
-          "caption": "HighEvo-Stymphalides — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -129896,10 +129436,6 @@
         {
           "url": "/api/wiki/image?file=BS71-048.png&fallback=BS71-048&title=HighEvo-Siren",
           "caption": "HighEvo-Siren — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-048&title=HighEvo-Siren",
-          "caption": "HighEvo-Siren — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -130265,10 +129801,6 @@
         {
           "url": "/api/wiki/image?file=BS71-052-SCR.png&fallback=BS71-052&title=HighEvo-Leviathan",
           "caption": "BS71 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-052&title=HighEvo-Leviathan",
-          "caption": "HighEvo-Leviathan — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -131065,10 +130597,6 @@
         {
           "url": "/api/wiki/image?file=BS71-061.png&fallback=BS71-061&title=The%20DanaCommando%20Gaulesser",
           "caption": "The DanaCommando Gaulesser — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-061&title=The%20DanaCommando%20Gaulesser",
-          "caption": "The DanaCommando Gaulesser — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -131915,10 +131443,6 @@
         {
           "url": "/api/wiki/image?file=BS71-071-LM2025v2.png&fallback=BS71-071&title=Scrap%20Beach",
           "caption": "Limited Pack 2025 Contract Saga: True Vol.2"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-071&title=Scrap%20Beach",
-          "caption": "Scrap Beach — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -132076,10 +131600,6 @@
         {
           "url": "/api/wiki/image?file=Thunder%20draw%20FA.jpg&fallback=BS71-073&title=Thunder%20Draw",
           "caption": "Full Art by Banira (https://x.com/D716E/status/1882961585162879075)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS71-073&title=Thunder%20Draw",
-          "caption": "Thunder Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -132674,10 +132194,6 @@
         {
           "url": "/api/wiki/image?file=BS71-081.png&fallback=BS71-081&title=Scrap%20Flap",
           "caption": "Scrap Flap — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-081&title=Scrap%20Flap",
-          "caption": "Scrap Flap — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -132834,14 +132350,6 @@
         {
           "url": "/api/wiki/image?file=BS71-083-Nuadha.png&fallback=BS71-083&title=Dana%20Draw",
           "caption": "Shop Battle Promo (feat. SD Nuadha)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-083&title=Dana%20Draw",
-          "caption": "Dana Draw — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS71-083&title=Dana%20Draw",
-          "caption": "Dana Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -135501,10 +135009,6 @@
         {
           "url": "/api/wiki/image?file=Gorgon%20FA.jpg&fallback=BS71-X07&title=The%20AnnihilationDemonBeast%20Gorgon",
           "caption": "Full Art by K2 Shoukai (https://x.com/K2_oshirase/status/1883815171673763887)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS71-X07&title=The%20AnnihilationDemonBeast%20Gorgon",
-          "caption": "The AnnihilationDemonBeast Gorgon — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -136818,10 +136322,6 @@
         {
           "url": "/api/wiki/image?file=BS72-012.png&fallback=BS72-012&title=The%20LongBowMartialArtist%20Pegasios",
           "caption": "The LongBowMartialArtist Pegasios — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-012&title=The%20LongBowMartialArtist%20Pegasios",
-          "caption": "The LongBowMartialArtist Pegasios — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -137807,10 +137307,6 @@
         {
           "url": "/api/wiki/image?file=BS72-023.png&fallback=BS72-023&title=The%20PhantomBowViscount%20Diltos",
           "caption": "The PhantomBowViscount Diltos — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-023&title=The%20PhantomBowViscount%20Diltos",
-          "caption": "The PhantomBowViscount Diltos — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -138549,10 +138045,6 @@
         {
           "url": "/api/wiki/image?file=BS72-031.png&fallback=BS72-031&title=ElephantBeetle-Sniper",
           "caption": "ElephantBeetle-Sniper — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-031&title=ElephantBeetle-Sniper",
-          "caption": "ElephantBeetle-Sniper — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -139091,10 +138583,6 @@
         {
           "url": "/api/wiki/image?file=Moon%20Fennec%20FA.jpg&fallback=BS72-037&title=Moonlite%20Fennec",
           "caption": "Full Art by Kouichi (https://www.pixiv.net/en/artworks/143294488)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-037&title=Moonlite%20Fennec",
-          "caption": "Moonlite Fennec — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -139480,10 +138968,6 @@
         {
           "url": "/api/wiki/image?file=Senzanko%20FA.jpg&fallback=BS72-041&title=Moonlite%20Senzanko",
           "caption": "Full Art by K2 Shoukai (https://x.com/K2_oshirase/status/1924421728530575589)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-041&title=Moonlite%20Senzanko",
-          "caption": "Moonlite Senzanko — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -140570,10 +140054,6 @@
         {
           "url": "/api/wiki/image?file=BS72-053.png&fallback=BS72-053&title=The%20ImperialLionGuard%20Boarstian",
           "caption": "The ImperialLionGuard Boarstian — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-053&title=The%20ImperialLionGuard%20Boarstian",
-          "caption": "The ImperialLionGuard Boarstian — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -142502,10 +141982,6 @@
         {
           "url": "/api/wiki/image?file=Javelin%20Draw%20FA.jpg&fallback=BS72-075&title=Javelin%20Draw",
           "caption": "Full Art by Takanashi Karita (https://www.pixiv.net/artworks/130673376)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS72-075&title=Javelin%20Draw",
-          "caption": "Javelin Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -143038,10 +142514,6 @@
         {
           "url": "/api/wiki/image?file=Slp%20Shield%20FA.jpg&fallback=BS72-082&title=Sleeping%20Shield",
           "caption": "Full Art by Tutui Misa (https://x.com/MisaTutui/status/1926487109776347155)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-082&title=Sleeping%20Shield",
-          "caption": "Sleeping Shield — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -144591,10 +144063,6 @@
         {
           "url": "/api/wiki/image?file=BS72-X07-SCR.png&fallback=BS72-X07&title=The%20GodEmperor%20Dagda",
           "caption": "Secret Version (BS72)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS72-X07&title=The%20GodEmperor%20Dagda",
-          "caption": "The GodEmperor Dagda — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -144865,10 +144333,6 @@
         {
           "url": "/api/wiki/image?file=Fluffy%20Kukulkan%20FA.jpg&fallback=BS73-076&title=Fluffy%20Reverse",
           "caption": "BS76 Ver. Full Art by Moreshan (https://x.com/morechand/status/2062743467940343903?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS73-076&title=Fluffy%20Reverse",
-          "caption": "Fluffy Reverse — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -145037,10 +144501,6 @@
         {
           "url": "/api/wiki/image?file=BS74-076-76S.png&fallback=BS74-076&title=Magma%20Draw",
           "caption": "BS76 Full Art SCR CP (feat. Ometeotl)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS74-076&title=Magma%20Draw",
-          "caption": "Magma Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -146092,10 +145552,6 @@
         {
           "url": "/api/wiki/image?file=C%20Balmung%20FA.jpg&fallback=BS75-011&title=The%20CrimsonDragonStar%20Balmung",
           "caption": "Full Art by K2 Shoukai (https://x.com/K2_oshirase/status/2022509957174956417?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-011&title=The%20CrimsonDragonStar%20Balmung",
-          "caption": "The CrimsonDragonStar Balmung — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -146673,10 +146129,6 @@
         {
           "url": "/api/wiki/image?file=Vendimia%20FA.jpg&fallback=BS75-017&title=The%20NetherHeadhuntingBaron%20Vendimia",
           "caption": "Full Art by Nekobayashi (https://x.com/BeginningEgg/status/2027959916795990228?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-017&title=The%20NetherHeadhuntingBaron%20Vendimia",
-          "caption": "The NetherHeadhuntingBaron Vendimia — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -147618,10 +147070,6 @@
         {
           "url": "/api/wiki/image?file=BS75-027.png&fallback=BS75-027&title=The%20ArgentProvidence%20Hououga",
           "caption": "The ArgentProvidence Hououga — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-027&title=The%20ArgentProvidence%20Hououga",
-          "caption": "The ArgentProvidence Hououga — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -149465,10 +148913,6 @@
         {
           "url": "/api/wiki/image?file=Magj%20FA.jpg&fallback=BS75-047&title=The%20ElectromagneticDragon%20Magjvern",
           "caption": "Full Art by Hachi (https://x.com/_hati_/status/2023388851432227065?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-047&title=The%20ElectromagneticDragon%20Magjvern",
-          "caption": "The ElectromagneticDragon Magjvern — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -149855,10 +149299,6 @@
         {
           "url": "/api/wiki/image?file=BS75-051.png&fallback=BS75-051&title=The%20CannonThunderDragon%20Canonvajdra",
           "caption": "The CannonThunderDragon Canonvajdra — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-051&title=The%20CannonThunderDragon%20Canonvajdra",
-          "caption": "The CannonThunderDragon Canonvajdra — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -151126,10 +150566,6 @@
         {
           "url": "/api/wiki/image?file=BS75-065.png&fallback=BS75-065&title=The%20Gushing%20Whirlwind%20Hermitage",
           "caption": "The Gushing Whirlwind Hermitage — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS75-065&title=The%20Gushing%20Whirlwind%20Hermitage",
-          "caption": "The Gushing Whirlwind Hermitage — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -151803,10 +151239,6 @@
         {
           "url": "/api/wiki/image?file=BS75-073.png&fallback=BS75-073&title=Crimson%20Meteor%20Defense",
           "caption": "Crimson Meteor Defense — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-073&title=Crimson%20Meteor%20Defense",
-          "caption": "Crimson Meteor Defense — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -151886,10 +151318,6 @@
         {
           "url": "/api/wiki/image?file=BS75-074-Skii.png&fallback=BS75-074&title=Wurm%20Draw",
           "caption": "June 2026 Battle Skii Event Promo (feat. The StarMedium Kushina)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS75-074&title=Wurm%20Draw",
-          "caption": "Wurm Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -152048,10 +151476,6 @@
         {
           "url": "/api/wiki/image?file=BS75-076.png&fallback=BS75-076&title=Magma%20Call",
           "caption": "Magma Call — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-076&title=Magma%20Call",
-          "caption": "Magma Call — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -152267,10 +151691,6 @@
         {
           "url": "/api/wiki/image?file=BS75-079.png&fallback=BS75-079&title=Argent%20Shield%20Curtain",
           "caption": "Argent Shield Curtain — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS75-079&title=Argent%20Shield%20Curtain",
-          "caption": "Argent Shield Curtain — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -152682,10 +152102,6 @@
         {
           "url": "/api/wiki/image?file=Nova%20K%20Draw%20FA.jpg&fallback=BS75-084&title=Khaos%20Draw",
           "caption": "Full Secret Art by K2 Shoukai (https://x.com/K2_oshirase/status/2022513950907417052?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS75-084&title=Khaos%20Draw",
-          "caption": "Khaos Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -155180,10 +154596,6 @@
         {
           "url": "/api/wiki/image?file=BS75-X06-SCR.png&fallback=BS75-X06&title=The%20HornetKing%20Fong-Need%20X",
           "caption": "BS75 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS75-X06&title=The%20HornetKing%20Fong-Need%20X",
-          "caption": "The HornetKing Fong-Need X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -156330,10 +155742,6 @@
         {
           "url": "/api/wiki/image?file=BS76-007.png&fallback=BS76-007&title=The%20CrimsonTwinkleDragon%20Siegwurm-Altair",
           "caption": "The CrimsonTwinkleDragon Siegwurm-Altair — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-007&title=The%20CrimsonTwinkleDragon%20Siegwurm-Altair",
-          "caption": "The CrimsonTwinkleDragon Siegwurm-Altair — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -157344,10 +156752,6 @@
         {
           "url": "/api/wiki/image?file=Sallos%20FA.jpg&fallback=BS76-018&title=The%20HellWarrior%20Sallos",
           "caption": "Full Art by ikuyoan (https://x.com/ikuyoan/status/2059998125608325462?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-018&title=The%20HellWarrior%20Sallos",
-          "caption": "The HellWarrior Sallos — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -158065,10 +157469,6 @@
         {
           "url": "/api/wiki/image?file=BS76-026.png&fallback=BS76-026&title=The%20ArgentTwinkleTree%20Gabunohashi",
           "caption": "The ArgentTwinkleTree Gabunohashi — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-026&title=The%20ArgentTwinkleTree%20Gabunohashi",
-          "caption": "The ArgentTwinkleTree Gabunohashi — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -158421,10 +157821,6 @@
         {
           "url": "/api/wiki/image?file=BS76-030.png&fallback=BS76-030&title=Airs-Panther",
           "caption": "Airs-Panther — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-030&title=Airs-Panther",
-          "caption": "Airs-Panther — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -159540,10 +158936,6 @@
         {
           "url": "/api/wiki/image?file=BS76-042-SCR.png&fallback=BS76-042&title=Platinum%20Jinbe",
           "caption": "BS76 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-042&title=Platinum%20Jinbe",
-          "caption": "Platinum Jinbe — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -160071,10 +159463,6 @@
         {
           "url": "/api/wiki/image?file=BS76-048.png&fallback=BS76-048&title=The%20ThunderDragonLady%20Vajreine",
           "caption": "The ThunderDragonLady Vajreine — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-048&title=The%20ThunderDragonLady%20Vajreine",
-          "caption": "The ThunderDragonLady Vajreine — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -160918,10 +160306,6 @@
         {
           "url": "/api/wiki/image?file=BS76-057-SCR.png&fallback=BS76-057&title=The%20TraitorHero%20Alter-Aion",
           "caption": "BS76 Secret Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-057&title=The%20TraitorHero%20Alter-Aion",
-          "caption": "The TraitorHero Alter-Aion — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -162820,10 +162204,6 @@
         {
           "url": "/api/wiki/image?file=Crimson%20HE%20FA.jpg&fallback=BS76-079&title=Crimson%20Howling%20Effect",
           "caption": "Full Art by KIYA (https://x.com/kiya_9/status/2063583500603953352?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS76-079&title=Crimson%20Howling%20Effect",
-          "caption": "Crimson Howling Effect — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -163110,10 +162490,6 @@
         {
           "url": "/api/wiki/image?file=BS76-083.png&fallback=BS76-083&title=Wind%20Summoning",
           "caption": "Wind Summoning — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS76-083&title=Wind%20Summoning",
-          "caption": "Wind Summoning — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -163403,14 +162779,6 @@
         {
           "url": "/api/wiki/image?file=BS76-087.png&fallback=BS76-087&title=Argent%20Diamond%20Gathering",
           "caption": "Argent Diamond Gathering — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-087&title=Argent%20Diamond%20Gathering",
-          "caption": "Argent Diamond Gathering — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS76-087&title=Argent%20Diamond%20Gathering",
-          "caption": "Argent Diamond Gathering — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -163551,10 +162919,6 @@
         {
           "url": "/api/wiki/image?file=BS76-089.png&fallback=BS76-089&title=Collapse%20Hammer",
           "caption": "Collapse Hammer — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-089&title=Collapse%20Hammer",
-          "caption": "Collapse Hammer — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -165699,10 +165063,6 @@
         {
           "url": "/api/wiki/image?file=Bison%20X%20FA.jpg&fallback=BS76-X08&title=The%20OxTwelveGodKing%20Avalanche-Bison%20X",
           "caption": "Full Art by Haishiro (https://x.com/_hati_/status/2063633210341494823?s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS76-X08&title=The%20OxTwelveGodKing%20Avalanche-Bison%20X",
-          "caption": "The OxTwelveGodKing Avalanche-Bison X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -167151,10 +166511,6 @@
         {
           "url": "/api/wiki/image?file=BS77-008.png&fallback=BS77-008&title=The%20FlameBladeDragon%20Kamunavisca",
           "caption": "The FlameBladeDragon Kamunavisca — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-008&title=The%20FlameBladeDragon%20Kamunavisca",
-          "caption": "The FlameBladeDragon Kamunavisca — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -167862,10 +167218,6 @@
         {
           "url": "/api/wiki/image?file=Roshni%20FA.jpg&fallback=BS77-016&title=The%20FestivalDragon%20Roshni%20Dragon",
           "caption": "Full Art by Ishida Val (https://x.com/ishidaval/status/2124334928011948473?a=jrAD18e_ru-sLYPFEwI&s=20)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-016&title=The%20FestivalDragon%20Roshni%20Dragon",
-          "caption": "The FestivalDragon Roshni Dragon — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -167955,10 +167307,6 @@
         {
           "url": "/api/wiki/image?file=BS77-017.png&fallback=BS77-017&title=The%20HellGuardianGeneral%20Purson",
           "caption": "The HellGuardianGeneral Purson — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-017&title=The%20HellGuardianGeneral%20Purson",
-          "caption": "The HellGuardianGeneral Purson — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -168487,10 +167835,6 @@
         {
           "url": "/api/wiki/image?file=BS77-023.png&fallback=BS77-023&title=The%20StaccatoSoundBeast%20Notestag",
           "caption": "The StaccatoSoundBeast Notestag — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-023&title=The%20StaccatoSoundBeast%20Notestag",
-          "caption": "The StaccatoSoundBeast Notestag — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -168674,10 +168018,6 @@
         {
           "url": "/api/wiki/image?file=BS77-025.png&fallback=BS77-025&title=The%20Adventuring%20Nijiguyver",
           "caption": "The Adventuring Nijiguyver — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-025&title=The%20Adventuring%20Nijiguyver",
-          "caption": "The Adventuring Nijiguyver — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -169246,10 +168586,6 @@
         {
           "url": "/api/wiki/image?file=BS77-031.png&fallback=BS77-031&title=Vishnaga-Alvar",
           "caption": "Vishnaga-Alvar — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-031&title=Vishnaga-Alvar",
-          "caption": "Vishnaga-Alvar — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -169999,10 +169335,6 @@
         {
           "url": "/api/wiki/image?file=BS77-039.png&fallback=BS77-039&title=The%20FallenCourtPrincess%20Shueri",
           "caption": "The FallenCourtPrincess Shueri — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-039&title=The%20FallenCourtPrincess%20Shueri",
-          "caption": "The FallenCourtPrincess Shueri — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -170905,10 +170237,6 @@
         {
           "url": "/api/wiki/image?file=BS77-049.png&fallback=BS77-049&title=Takaashi%20Hyde%20Crab",
           "caption": "Takaashi Hyde Crab — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS77-049&title=Takaashi%20Hyde%20Crab",
-          "caption": "Takaashi Hyde Crab — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -173431,10 +172759,6 @@
         {
           "url": "/api/wiki/image?file=BS77-080-FSCR.png&fallback=BS77-080&title=Handshake",
           "caption": "BS77 Full Art Secret (feat. Calamity-Boar & Greedog)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS77-080&title=Handshake",
-          "caption": "Handshake — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -188900,10 +188224,6 @@
         {
           "url": "/api/wiki/image?file=BSC42-082%20(BS72%20Full).png&fallback=BSC42-082&title=Reanimate%20LT",
           "caption": "BS72 Full Art Ver. (Block 12)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BSC42-082&title=Reanimate%20LT",
-          "caption": "Reanimate LT — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -188999,10 +188319,6 @@
         {
           "url": "/api/wiki/image?file=Extra%20Draw%20Mugen%20FA.jpg&fallback=BSC45-094&title=Extra%20Draw%20LT",
           "caption": "BSCS25-26 Special Set Memorial Spirit Full Art by ikuyoan (https://www.pixiv.net/en/artworks/144669251)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BSC45-094&title=Extra%20Draw%20LT",
-          "caption": "Extra Draw LT — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -190006,7 +189322,7 @@
       ],
       "flavorText": "The lone wolf king of the dragons that keeps others away. And now....it appears here.",
       "illustrator": "Fujii Eisyun",
-      "artworkImage": "/api/wiki/image?fallback=RPX26-01&title=The+LeoDragon+Lion-Howl+%28RPX26-01%29",
+      "artworkImage": "/api/wiki/image?file=RPX26-01.png",
       "artVariant": "dragon",
       "wikiTitle": "The LeoDragon Lion-Howl (RPX26-01)",
       "wikiUrl": "https://battle-spirits.fandom.com/wiki/The_LeoDragon_Lion-Howl_(RPX26-01)",
@@ -190032,11 +189348,11 @@
       ],
       "effectStatus": "verified",
       "effectVerified": true,
-      "artworkVerified": false,
-      "artworkStatus": "unavailable",
+      "artworkVerified": true,
+      "artworkStatus": "verified",
       "metadataVerified": true,
       "metadataStatus": "verified",
-      "completionStatus": "partial",
+      "completionStatus": "complete",
       "unavailableFields": [
         "artwork"
       ],
@@ -192965,10 +192281,6 @@
         {
           "url": "/api/wiki/image?file=Extra%20Draw%202019.jpg&fallback=SD01-034&title=Extra%20Draw",
           "caption": "Shop Battles Promo 2019"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=SD01-034&title=Extra%20Draw",
-          "caption": "Extra Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -193115,10 +192427,6 @@
         {
           "url": "/api/wiki/image?file=Curseenchant2.jpg&fallback=SD01-036&title=Curse%20Enchant",
           "caption": "English Edition"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=SD01-036&title=Curse%20Enchant",
-          "caption": "Curse Enchant — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -194346,10 +193654,6 @@
         {
           "url": "/api/wiki/image?file=Ma-Diga%20DA.jpg&fallback=SD69-004&title=The%20HermitDragon%20Ma-Diga%20-Humanoid%20Form-",
           "caption": "Full Art by Kousaka Takumi (https://x.com/23Crimson/status/1884375913087000646)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=SD69-004&title=The%20HermitDragon%20Ma-Diga%20-Humanoid%20Form-",
-          "caption": "The HermitDragon Ma-Diga -Humanoid Form- — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -194516,10 +193820,6 @@
         {
           "url": "/api/wiki/image?file=SD69-006-SCR.png&fallback=SD69-006&title=Avatar%20Create",
           "caption": "Secret Version (SD69)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=SD69-006&title=Avatar%20Create",
-          "caption": "Avatar Create — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -196442,10 +195742,6 @@
         {
           "url": "/api/wiki/image?file=BS73-010-SCR.png&fallback=BS73-010&title=The%20FlameMusha%20Pumaeda-Hidetsugu",
           "caption": "BS73 Secret"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS73-010&title=The%20FlameMusha%20Pumaeda-Hidetsugu",
-          "caption": "The FlameMusha Pumaeda-Hidetsugu — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -196733,10 +196029,6 @@
         {
           "url": "/api/wiki/image?file=BS73-013.png&fallback=BS73-013&title=The%20MushaPriest%20Suou%20X",
           "caption": "The MushaPriest Suou X — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS73-013&title=The%20MushaPriest%20Suou%20X",
-          "caption": "The MushaPriest Suou X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -196928,10 +196220,6 @@
         {
           "url": "/api/wiki/image?file=Behedarus%20FA.jpg&fallback=BS73-015&title=The%20OdachiMartialArtist%20Behedarus",
           "caption": "Full Art by Ishibashi Yosuke (https://x.com/ishibashiyosuke/status/1961610177913979127)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-015&title=The%20OdachiMartialArtist%20Behedarus",
-          "caption": "The OdachiMartialArtist Behedarus — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -198587,10 +197875,6 @@
         {
           "url": "/api/wiki/image?file=Fungal%20Elephant.jpg&fallback=BS73-031&title=The%20FungalBeast%20ZoZou",
           "caption": "Full Art by Takanashi Karita (https://www.pixiv.net/artworks/134878833)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-031&title=The%20FungalBeast%20ZoZou",
-          "caption": "The FungalBeast ZoZou — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -199030,10 +198314,6 @@
         {
           "url": "/api/wiki/image?file=BS73-036-LM26.png&fallback=BS73-036&title=The%20ForceDrivenTrain%20Hebirain",
           "caption": "Limited Pack 2026 Contract Saga: Cycle Vol.1"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-036&title=The%20ForceDrivenTrain%20Hebirain",
-          "caption": "The ForceDrivenTrain Hebirain — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -199226,10 +198506,6 @@
         {
           "url": "/api/wiki/image?file=BS73-038-LM26.png&fallback=BS73-038&title=Moonlite%20Panthiras",
           "caption": "Limited Pack 2026 Contract Saga: Cycle Vol.1"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-038&title=Moonlite%20Panthiras",
-          "caption": "Moonlite Panthiras — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -200279,10 +199555,6 @@
         {
           "url": "/api/wiki/image?file=Garneta%20FA.jpg&fallback=BS73-048(A)&title=The%20GarnetWanderwelFairy%20Garneta",
           "caption": "Full Art by Poporucha (https://x.com/poporucha_info/status/1959820065655980310)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-048(A)&title=The%20GarnetWanderwelFairy%20Garneta",
-          "caption": "The GarnetWanderwelFairy Garneta — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203092,14 +202364,6 @@
         {
           "url": "/api/wiki/image?file=BS73-072.png&fallback=BS73-072&title=Dragon%20Soul%20Draw%20X",
           "caption": "Dragon Soul Draw X — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS73-072&title=Dragon%20Soul%20Draw%20X",
-          "caption": "Dragon Soul Draw X — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS73-072&title=Dragon%20Soul%20Draw%20X",
-          "caption": "Dragon Soul Draw X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203171,10 +202435,6 @@
         {
           "url": "/api/wiki/image?file=BS73-073.png&fallback=BS73-073&title=Flame%20Slash%20X",
           "caption": "Flame Slash X — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS73-073&title=Flame%20Slash%20X",
-          "caption": "Flame Slash X — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203246,14 +202506,6 @@
         {
           "url": "/api/wiki/image?file=BS73-074.png&fallback=BS73-074&title=Pull%20Out",
           "caption": "Pull Out — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-074&title=Pull%20Out",
-          "caption": "Pull Out — Alternate Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS73-074&title=Pull%20Out",
-          "caption": "Pull Out — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203322,10 +202574,6 @@
         {
           "url": "/api/wiki/image?file=BS73-075.png&fallback=BS73-075&title=Muddy%20Swing",
           "caption": "Muddy Swing — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS73-075&title=Muddy%20Swing",
-          "caption": "Muddy Swing — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203693,10 +202941,6 @@
         {
           "url": "/api/wiki/image?file=Absorbtion%20FA.jpg&fallback=BS73-081&title=Absorption",
           "caption": "Full Art by Takanashi Karita (https://www.pixiv.net/artworks/134878833)"
-        },
-        {
-          "url": "/api/wiki/image?file=Burst1.png&fallback=BS73-081&title=Absorption",
-          "caption": "Absorption — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203774,10 +203018,6 @@
         {
           "url": "/api/wiki/image?file=BS73-082-Takeru.png&fallback=BS73-082&title=Divine%20Dance%20Draw",
           "caption": "Shop Battle Participation Promo (feat. Yamato Takeru)"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS73-082&title=Divine%20Dance%20Draw",
-          "caption": "Divine Dance Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -203880,10 +203120,6 @@
         {
           "url": "/api/wiki/image?file=BS73-083-rin.png&fallback=BS73-083&title=Kizuna%20Burst",
           "caption": "Rin Version"
-        },
-        {
-          "url": "/api/wiki/image?file=SoulBurst1.png&fallback=BS73-083&title=Kizuna%20Burst",
-          "caption": "Kizuna Burst — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -213417,10 +212653,6 @@
         {
           "url": "/api/wiki/image?file=BS23-073.jpg&fallback=BS23-073&title=Dino%20Reborn",
           "caption": "Dino Reborn — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS23-073&title=Dino%20Reborn",
-          "caption": "Dino Reborn — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -213487,10 +212719,6 @@
         {
           "url": "/api/wiki/image?file=BS23-074.jpg&fallback=BS23-074&title=Sword%20Raid",
           "caption": "Sword Raid — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS23-074&title=Sword%20Raid",
-          "caption": "Sword Raid — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -214132,10 +213360,6 @@
         {
           "url": "/api/wiki/image?file=BS23-084.jpg&fallback=BS23-084&title=Deep%20Sea%20Illusion",
           "caption": "Deep Sea Illusion — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=BS23-084&title=Deep%20Sea%20Illusion",
-          "caption": "Deep Sea Illusion — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -216135,10 +215359,6 @@
         {
           "url": "/api/wiki/image?file=26RSD01-012-mat%20set.png&fallback=26RSD01-012&title=Break%20Claw",
           "caption": "Official Playmat & Card Set Version"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=26RSD01-012&title=Break%20Claw",
-          "caption": "Break Claw — Alternate Art"
         }
       ],
       "effectStatus": "verified",
@@ -216210,10 +215430,6 @@
         {
           "url": "/api/wiki/image?file=26RSD01-013.png&fallback=26RSD01-013&title=Offering%20Draw",
           "caption": "Offering Draw — Card Art"
-        },
-        {
-          "url": "/api/wiki/image?file=Main1.png&fallback=26RSD01-013&title=Offering%20Draw",
-          "caption": "Offering Draw — Alternate Art"
         }
       ],
       "effectStatus": "verified",

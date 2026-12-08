@@ -498,19 +498,24 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
     Boolean(card.subtypeLabel && /contract/i.test(card.subtypeLabel)) ||
     card.effects.some((e) => /Summon\/Advent Condition|Contract Advent|\bAdvent\b/i.test(`${e.timing} ${e.text}`));
 
-  const validGalleryImages = (card.galleryImages || []).filter((g) => {
-    const u = (g?.url || '').trim();
+  const isUsableDetailArtworkUrl = (rawUrl?: string | null): boolean => {
+    const u = (rawUrl || '').trim();
     if (!u) return false;
-    if (isPlaceholderArtworkUrl(u)) return false;
-    if ((u.startsWith('http') || u.startsWith('/images/') || /[?&]file=/i.test(u)) && isNonCardArtworkUrlOrFile(u)) {
+    if (isPlaceholderArtworkUrl(u) || isNonCardArtworkUrlOrFile(u)) {
       return false;
     }
     return true;
-  });
+  };
+  const validGalleryImages = (card.galleryImages || []).filter((g) =>
+    isUsableDetailArtworkUrl(g?.url)
+  );
+  const normalizedPrimaryArtUrl = isUsableDetailArtworkUrl(card.artworkImage)
+    ? (card.artworkImage || '').trim()
+    : '';
   const gallery =
     validGalleryImages.length > 0
       ? validGalleryImages
-      : [{ url: card.artworkImage, caption: `${card.name} — Card Art` }];
+      : [{ url: normalizedPrimaryArtUrl, caption: `${card.name} — Card Art` }];
   const activeArt = gallery[selectedArtIdx] || gallery[0];
 
   const handleOpenShareModal = async () => {

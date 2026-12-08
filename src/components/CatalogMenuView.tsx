@@ -30,11 +30,16 @@ import {
 import {
   DEFAULT_FEATURED_MODE,
   FeaturedCardsMode,
-  getMillisecondsUntilNextWibRotation,
-  getWibRotationWindow,
+  getDailyRotationWindow,
+  getLocalCalendarDateKey,
+  getMillisecondsUntilNextDailyRotation,
+  parseLocalDateKeyStartMs,
   selectFeaturedCards,
 } from '../utils/featuredCards';
-import { readCachedSharedFeaturedConfig } from '../utils/featuredConfigCache';
+import {
+  readCachedSharedFeaturedConfig,
+  subscribeToLocalSharedFeaturedConfig,
+} from '../utils/featuredConfigCache';
 
 type SetCategoryTab =
   | 'all'
@@ -121,42 +126,48 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
     () => readCachedSharedFeaturedConfig().mode ?? DEFAULT_FEATURED_MODE
   );
   const [updatingFeaturedMode, setUpdatingFeaturedMode] = useState(false);
-  const [liveNowMs, setLiveNowMs] = useState<number>(() => rotationNowMs ?? Date.now());
+  const [liveDateKey, setLiveDateKey] = useState<string>(() =>
+    getLocalCalendarDateKey(rotationNowMs ?? Date.now())
+  );
 
   const featuredMode = controlledFeaturedMode ?? internalFeaturedMode;
-  const effectiveNowMs = rotationNowMs ?? liveNowMs;
+  const effectiveNowMs = rotationNowMs ?? parseLocalDateKeyStartMs(liveDateKey);
 
   useEffect(() => {
     if (controlledFeaturedMode !== undefined) return;
-    let cancelled = false;
-    let unsub: (() => void) | null = null;
-    void import('../utils/featuredConfigSync')
-      .then(({ subscribeToSharedFeaturedConfig }) => {
-        if (cancelled) return;
-        unsub = subscribeToSharedFeaturedConfig((cfg) => {
-          setInternalFeaturedMode(cfg.mode);
-        });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      if (unsub) unsub();
-    };
+    return subscribeToLocalSharedFeaturedConfig((cfg) => {
+      setInternalFeaturedMode(cfg.mode);
+    });
   }, [controlledFeaturedMode]);
 
   useEffect(() => {
     if (rotationNowMs !== undefined) return;
     let timerId: ReturnType<typeof setTimeout> | null = null;
-    const scheduleNextBoundary = () => {
-      const delayMs = getMillisecondsUntilNextWibRotation(Date.now());
+    const syncLocalDate = () => {
+      const nextKey = getLocalCalendarDateKey(Date.now());
+      setLiveDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    const scheduleNextMidnight = () => {
+      const delayMs = getMillisecondsUntilNextDailyRotation(Date.now());
       timerId = setTimeout(() => {
-        setLiveNowMs(Date.now());
-        scheduleNextBoundary();
+        syncLocalDate();
+        scheduleNextMidnight();
       }, delayMs);
     };
-    scheduleNextBoundary();
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncLocalDate();
+      }
+    };
+    scheduleNextMidnight();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
     return () => {
       if (timerId !== null) clearTimeout(timerId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [rotationNowMs]);
 
@@ -165,7 +176,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
     setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
   }, [activeFormat]);
 
-  const wibWindow = useMemo(() => getWibRotationWindow(effectiveNowMs), [effectiveNowMs]);
+  const dailyWindow = useMemo(() => getDailyRotationWindow(effectiveNowMs), [effectiveNowMs]);
 
   const matchesFormat = (formats: ('Standard' | 'Eternal')[]) => {
     if (activeFormat === 'All') return true;
@@ -228,11 +239,11 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
       mode: featuredMode,
       format: activeFormat,
       count: 8,
-      window: wibWindow,
+      window: dailyWindow,
       productSets,
       groupByMemberId,
     });
-  }, [cards, featuredMode, activeFormat, wibWindow, productSets, groupByMemberId]);
+  }, [cards, featuredMode, activeFormat, dailyWindow, productSets, groupByMemberId]);
 
   const catalogPrefetchList = useMemo(
     () =>
@@ -537,7 +548,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
         </div>
       </section>
 
-      {/* Shared 6-Hour Rotation Featured Cards Preview (Random or Latest) */}
+      {/* Daily Local Rotation Featured Cards Preview (Random or Latest) */}
       <section className="space-y-3.5" aria-label="Featured Cards">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
@@ -550,8 +561,8 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
             </h2>
             <p className="text-xs sm:text-sm text-slate-500">
               {featuredMode === 'random'
-                ? `Shared 6-hour random rotation (${wibWindow.windowStartLabel} – ${wibWindow.nextRotationLabel}) — tap any card for English effects, artworks, and deck controls.`
-                : `Newest imported cards on the 6-hour rotation (${wibWindow.windowStartLabel} – ${wibWindow.nextRotationLabel}) — tap any card for English effects and details.`}
+                ? `Daily local rotation (${dailyWindow.dateLabel}) — tap any card for English effects, artworks, and deck controls.`
+                : `Newest imported cards (${dailyWindow.dateLabel}) — tap any card for English effects and details.`}
             </p>
           </div>
 
@@ -566,8 +577,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 <Shuffle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               )}
               <span>
-                {featuredMode === 'latest' ? 'Latest Mode' : 'Random Rotation'} · Next{' '}
-                {wibWindow.nextRotationLabel}
+                {featuredMode === 'latest' ? 'Latest Mode' : 'Daily Rotation'} · {dailyWindow.dateLabel}
               </span>
             </span>
 

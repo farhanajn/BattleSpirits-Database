@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
@@ -11,6 +12,7 @@ import {
   sanitizeEffectsArray,
   type CardCompletenessHints,
 } from '../src/utils/cardCompletion.ts';
+import { isValidManualArtworkUrl } from '../src/utils/ManualWikiMapping.ts';
 import {
   batchFetchWikiPages,
   batchVerifyWikiFilesExist,
@@ -112,6 +114,29 @@ export interface CatalogAuditReport {
   samples: Record<keyof CatalogAuditReport['categories'], CatalogAuditSampleRecord[]>;
 }
 
+export const ARTWORK_ONLY_PERMITTED_FIELDS = [
+  'artworkImage',
+  'galleryImages',
+  'artworkVerified',
+  'artworkStatus',
+  'completionStatus',
+] as const;
+
+export interface CatalogBackupResult {
+  backupPath: string;
+  sourcePath: string;
+  byteSize: number;
+  sha256: string;
+  createdAt: string;
+}
+
+export interface CatalogRollbackResult {
+  restoredPath: string;
+  backupPath: string;
+  byteSize: number;
+  sha256: string;
+}
+
 export interface CatalogRepairState {
   jobStatus: 'idle' | 'running' | 'paused' | 'completed';
   mode: RepairMode | null;
@@ -134,6 +159,7 @@ export interface CatalogRepairState {
     stillUnresolved: number;
   };
   lastAuditReport?: CatalogAuditReport;
+  lastBackupPath?: string;
   lastErrors: Array<{ cardId: string; cardNumber: string; message: string; timestamp: string }>;
 }
 
@@ -141,6 +167,8 @@ export interface RepairDependencies {
   stateFilePath?: string;
   publicCardsJsonPath?: string;
   repairStatePath?: string;
+  backupDir?: string;
+  createBackupFn?: (sourceFilePath: string, backupDir: string) => CatalogBackupResult;
   existingCardsProvider?: () => BattleSpiritsCard[];
   batchFetchPagesFn?: (titles: string[]) => Promise<Map<string, WikiPageBundle>>;
   batchVerifyFilesFn?: (fileNames: string[]) => Promise<Map<string, string | null>>;
@@ -155,10 +183,12 @@ export interface CatalogRepairBatchResult {
   stats: CatalogRepairState['stats'];
   repairedSampleIds: string[];
   updatedCards: BattleSpiritsCard[];
+  backupResult?: CatalogBackupResult;
   reprocessResult?: {
     reprocessedCount: number;
     recoveredToReadyCount: number;
     addedCardsCount: number;
+    retrySummary?: unknown;
   };
   repairState: CatalogRepairState;
 }
@@ -267,6 +297,172 @@ function writePublicCardsFile(
   fs.renameSync(tmp, target);
 }
 
+let backupSeqCounter = 0;
+
+export function resolveCatalogBackupDir(deps?: Pick<RepairDependencies, 'backupDir' | 'repairStatePath' | 'stateFilePath'>): string {
+  if (deps?.backupDir && deps.backupDir.trim()) {
+    return path.resolve(deps.backupDir.trim());
+  }
+  const customStatePath = deps?.repairStatePath?.trim() || deps?.stateFilePath?.trim();
+  if (customStatePath) {
+    return path.join(path.dirname(path.resolve(customStatePath)), 'backups');
+  }
+  return path.join(resolveCatalogRuntimeDir(), 'backups');
+}
+
+export function createVerifiedCatalogBackup(
+  publicCardsJsonPath?: string,
+  backupDirOverride?: string
+): CatalogBackupResult {
+  const sourcePath = getDefaultPublicCardsPath(publicCardsJsonPath);
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`Catalog backup failed: source file does not exist (${sourcePath}).`);
+  }
+  const origStat = fs.statSync(sourcePath);
+  if (!origStat.isFile() || origStat.size <= 0) {
+    throw new Error(`Catalog backup failed: source file is invalid or empty (${sourcePath}).`);
+  }
+
+  const origBytes = fs.readFileSync(sourcePath);
+  if (origBytes.byteLength !== origStat.size) {
+    throw new Error(`Catalog backup failed: source byte read mismatch for ${sourcePath}.`);
+  }
+
+  let parsedSource: PublicCardsJsonFile | null = null;
+  try {
+    parsedSource = JSON.parse(origBytes.toString('utf8')) as PublicCardsJsonFile;
+  } catch (err) {
+    throw new Error(
+      `Catalog backup failed: source catalog is not valid JSON (${err instanceof Error ? err.message : 'parse error'}).`
+    );
+  }
+  if (!parsedSource || !Array.isArray(parsedSource.cards)) {
+    throw new Error('Catalog backup failed: source catalog JSON does not contain a cards array.');
+  }
+
+  const targetBackupDir = backupDirOverride
+    ? path.resolve(backupDirOverride)
+    : path.join(resolveCatalogRuntimeDir(), 'backups');
+  fs.mkdirSync(targetBackupDir, { recursive: true });
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  let backupPath = '';
+  for (let attempt = 0; attempt < 25; attempt++) {
+    backupSeqCounter = (backupSeqCounter + 1) % 1000000;
+    const uniqueSuffix = `${process.pid}-${backupSeqCounter}-${crypto.randomBytes(3).toString('hex')}`;
+    const candidate = path.join(targetBackupDir, `cards.backup.${stamp}.${uniqueSuffix}.json`);
+    if (!fs.existsSync(candidate)) {
+      backupPath = candidate;
+      break;
+    }
+  }
+  if (!backupPath) {
+    throw new Error('Catalog backup failed: could not allocate a unique backup filename.');
+  }
+
+  let createdThisCall = false;
+  try {
+    fs.writeFileSync(backupPath, origBytes, { flag: 'wx' });
+    createdThisCall = true;
+
+    if (!fs.existsSync(backupPath)) {
+      throw new Error('Backup file missing immediately after write.');
+    }
+    const backupStat = fs.statSync(backupPath);
+    if (!backupStat.isFile() || backupStat.size !== origBytes.byteLength) {
+      throw new Error(
+        `Backup byte size mismatch: expected ${origBytes.byteLength}, got ${backupStat.size}.`
+      );
+    }
+
+    const verifyBytes = fs.readFileSync(backupPath);
+    if (Buffer.compare(verifyBytes, origBytes) !== 0) {
+      throw new Error('Backup byte-for-byte verification failed.');
+    }
+
+    const parsedBackup = JSON.parse(verifyBytes.toString('utf8')) as PublicCardsJsonFile;
+    if (!parsedBackup || !Array.isArray(parsedBackup.cards)) {
+      throw new Error('Backup JSON verification failed: missing cards array.');
+    }
+
+    const sha256 = crypto.createHash('sha256').update(verifyBytes).digest('hex');
+    return {
+      backupPath,
+      sourcePath,
+      byteSize: verifyBytes.byteLength,
+      sha256,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    if (createdThisCall) {
+      try {
+        if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+export function rollbackCatalogFromBackup(
+  backupPath: string,
+  publicCardsJsonPath?: string
+): CatalogRollbackResult {
+  const resolvedBackup = path.resolve(backupPath);
+  if (!fs.existsSync(resolvedBackup)) {
+    throw new Error(`Catalog rollback failed: backup file does not exist (${resolvedBackup}).`);
+  }
+  const backupStat = fs.statSync(resolvedBackup);
+  if (!backupStat.isFile() || backupStat.size <= 0) {
+    throw new Error(`Catalog rollback failed: backup file is invalid or empty (${resolvedBackup}).`);
+  }
+
+  const backupBytes = fs.readFileSync(resolvedBackup);
+  let parsedBackup: PublicCardsJsonFile | null = null;
+  try {
+    parsedBackup = JSON.parse(backupBytes.toString('utf8')) as PublicCardsJsonFile;
+  } catch (err) {
+    throw new Error(
+      `Catalog rollback failed: backup file is not valid JSON (${err instanceof Error ? err.message : 'parse error'}).`
+    );
+  }
+  if (!parsedBackup || !Array.isArray(parsedBackup.cards)) {
+    throw new Error('Catalog rollback failed: backup JSON does not contain a cards array.');
+  }
+
+  const target = getDefaultPublicCardsPath(publicCardsJsonPath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.rollback-${process.pid}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmp, backupBytes);
+    const tmpBytes = fs.readFileSync(tmp);
+    if (Buffer.compare(tmpBytes, backupBytes) !== 0) {
+      throw new Error('Rollback staging verification failed.');
+    }
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+
+  const restoredBytes = fs.readFileSync(target);
+  if (Buffer.compare(restoredBytes, backupBytes) !== 0) {
+    throw new Error('Catalog rollback verification failed: restored file does not match backup.');
+  }
+  const sha256 = crypto.createHash('sha256').update(restoredBytes).digest('hex');
+  return {
+    restoredPath: target,
+    backupPath: resolvedBackup,
+    byteSize: restoredBytes.byteLength,
+    sha256,
+  };
+}
+
 function buildCatalogDeps(deps?: RepairDependencies): CatalogDependencies {
   const existingCardsProvider =
     deps?.existingCardsProvider ||
@@ -367,7 +563,88 @@ function isCardSuspectedMismatched(card: BattleSpiritsCard): boolean {
   return false;
 }
 
-function isCardEligibleForRepairMode(
+export function isInvalidGalleryImageEntry(entry?: { url?: string | null } | null): boolean {
+  const url = (entry?.url || '').trim();
+  if (!url) return true;
+  return isPlaceholderArtworkUrl(url) || isNonCardWikiIcon(url);
+}
+
+export function cardHasInvalidGalleryImages(card: Partial<BattleSpiritsCard>): boolean {
+  return (
+    Array.isArray(card.galleryImages) &&
+    card.galleryImages.some((g) => isInvalidGalleryImageEntry(g))
+  );
+}
+
+function doesPrimaryFileConflictWithCard(
+  fileParam: string,
+  card: Pick<BattleSpiritsCard, 'cardNumber' | 'setCode'>
+): boolean {
+  if (!fileParam) return false;
+  if (!doesFileCardNumberConflict(fileParam, card.cardNumber)) return false;
+  if (card.setCode && card.cardNumber && !card.cardNumber.includes('-')) {
+    if (!doesFileCardNumberConflict(fileParam, `${card.setCode}-${card.cardNumber}`)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPrimaryArtworkUsable(
+  card: Pick<BattleSpiritsCard, 'artworkImage' | 'cardNumber' | 'setCode'>
+): boolean {
+  const artRaw = (card.artworkImage || '').trim();
+  if (!artRaw) return false;
+  if (isPlaceholderArtworkUrl(artRaw) || isNonCardWikiIcon(artRaw)) return false;
+  const fileParam = extractArtworkFileParam(artRaw);
+  if (fileParam && doesPrimaryFileConflictWithCard(fileParam, card)) return false;
+  return true;
+}
+
+function hasValidVerifiedPrimaryArtwork(card: BattleSpiritsCard): boolean {
+  if (!isPrimaryArtworkUsable(card)) return false;
+  if (card.artworkVerified !== true || card.artworkStatus !== 'verified') return false;
+  const manual = findManualCardMapping(card);
+  if (
+    manual?.artworkUrl &&
+    /^https?:\/\//i.test(manual.artworkUrl) &&
+    isValidManualArtworkUrl(manual.artworkUrl) &&
+    card.artworkImage !== manual.artworkUrl
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function mergeArtworkOnlyCardFields(
+  original: BattleSpiritsCard,
+  updates: {
+    artworkImage: string;
+    galleryImages?: BattleSpiritsCard['galleryImages'];
+    hasGalleryChange: boolean;
+    artworkVerified: boolean;
+    artworkStatus: BattleSpiritsCard['artworkStatus'];
+    completionStatus: BattleSpiritsCard['completionStatus'];
+  }
+): BattleSpiritsCard {
+  const merged: BattleSpiritsCard = {
+    ...original,
+    artworkImage: updates.artworkImage,
+    artworkVerified: updates.artworkVerified,
+    artworkStatus: updates.artworkStatus,
+    completionStatus: updates.completionStatus,
+  };
+  if (updates.hasGalleryChange) {
+    if (updates.galleryImages && updates.galleryImages.length > 0) {
+      merged.galleryImages = updates.galleryImages;
+    } else {
+      delete merged.galleryImages;
+    }
+  }
+  return merged;
+}
+
+export function isCardEligibleForRepairMode(
   card: BattleSpiritsCard,
   mode: RepairMode
 ): boolean {
@@ -382,16 +659,27 @@ function isCardEligibleForRepairMode(
 
   const artRaw = (card.artworkImage || '').trim();
   const isPlaceholder = isPlaceholderArtworkUrl(artRaw);
+  const isDisallowedPrimary = Boolean(artRaw && isNonCardWikiIcon(artRaw));
+  const primaryFileParam = extractArtworkFileParam(artRaw);
+  const primaryNumberConflict = Boolean(
+    primaryFileParam && doesPrimaryFileConflictWithCard(primaryFileParam, card)
+  );
   const missingOrBrokenArt =
     !artRaw ||
     isPlaceholder ||
+    isDisallowedPrimary ||
+    primaryNumberConflict ||
     card.artworkStatus === 'broken' ||
     card.artworkStatus === 'placeholder' ||
     card.artworkStatus === 'missing';
   const unverifiedLocalArt =
     !card.artworkVerified &&
     card.artworkStatus !== 'unavailable' &&
-    Boolean(extractArtworkFileParam(artRaw));
+    Boolean(primaryFileParam);
+  const inconsistentVerification =
+    Boolean(card.artworkVerified) !== (card.artworkStatus === 'verified') ||
+    (card.artworkStatus === 'verified' && missingOrBrokenArt);
+  const hasInvalidGallery = cardHasInvalidGalleryImages(card);
 
   const missingFamilies =
     !card.isToken &&
@@ -404,8 +692,10 @@ function isCardEligibleForRepairMode(
     return (
       missingOrBrokenArt ||
       unverifiedLocalArt ||
+      inconsistentVerification ||
       card.artworkStatus === 'unavailable' ||
-      !card.artworkVerified
+      !card.artworkVerified ||
+      hasInvalidGallery
     );
   }
   if (mode === 'effects_only') {
@@ -1062,6 +1352,412 @@ function collectCandidateArtworkFilesForCard(
  * strips sentinel effect strings, protects ManualWikiMapping entries, flags non-card pages,
  * and persists updated records to public/cards.json & catalog-sync-state.json.
  */
+async function runStrictArtworkOnlyRepairBatch(params: {
+  requestedMode: RepairMode;
+  batchSize: number;
+  updatePublic: boolean;
+  repairState: CatalogRepairState;
+  publicPayload: PublicCardsJsonFile | null;
+  publicIndexById: Map<string, number>;
+  state: CatalogScanState;
+  poolById: Map<string, { card: BattleSpiritsCard; source: 'public_cards' | 'imported_state' }>;
+  deps?: RepairDependencies;
+}): Promise<CatalogRepairBatchResult> {
+  const {
+    requestedMode,
+    batchSize,
+    updatePublic,
+    repairState,
+    publicPayload,
+    publicIndexById,
+    state,
+    poolById,
+    deps,
+  } = params;
+
+  const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
+  const batchVerifyFn = deps?.batchVerifyFilesFn || batchVerifyWikiFilesExist;
+  const backupFn = deps?.createBackupFn || createVerifiedCatalogBackup;
+
+  // Mandatory verified backup BEFORE any queue, sync state, or public/cards.json mutation
+  let backupResult: CatalogBackupResult | undefined;
+  if (updatePublic && !deps?.existingCardsProvider) {
+    const targetPublicPath = getDefaultPublicCardsPath(deps?.publicCardsJsonPath);
+    if (fs.existsSync(targetPublicPath)) {
+      backupResult = backupFn(targetPublicPath, resolveCatalogBackupDir(deps));
+      repairState.lastBackupPath = backupResult.backupPath;
+    }
+  }
+
+  const batchIds = repairState.remainingIds.slice(0, batchSize);
+  const batchCards = batchIds
+    .map((id) => poolById.get(id)?.card)
+    .filter((c): c is BattleSpiritsCard => Boolean(c));
+
+  const repairedSampleIds: string[] = [];
+  const updatedCards: BattleSpiritsCard[] = [];
+  let publicCardsDirty = false;
+  let syncStateDirty = false;
+
+  // Step 1: Collect titles ONLY for cards whose primary artwork requires Wiki resolution/validation.
+  // NEVER run discoverMatchingWikiTitleForCard or hydrateCardFromWikitext in artwork_only mode.
+  const cardsNeedingPrimaryResolution = batchCards.filter(
+    (c) => !hasValidVerifiedPrimaryArtwork(c)
+  );
+  const titlesToFetch: string[] = [];
+  const lookupTitleByCardId = new Map<string, string>();
+  const seenTitles = new Set<string>();
+
+  for (const card of cardsNeedingPrimaryResolution) {
+    const manual = findManualCardMapping(card);
+    if (
+      manual?.artworkUrl &&
+      /^https?:\/\//i.test(manual.artworkUrl) &&
+      isValidManualArtworkUrl(manual.artworkUrl)
+    ) {
+      continue;
+    }
+    const rawTitle = (manual?.wikiTitle || card.wikiTitle || card.name || '').trim();
+    if (rawTitle && !isLikelyNonCardWikiTitle(rawTitle)) {
+      lookupTitleByCardId.set(card.id, rawTitle);
+      if (!seenTitles.has(rawTitle)) {
+        seenTitles.add(rawTitle);
+        titlesToFetch.push(rawTitle);
+      }
+    }
+  }
+
+  let fetchedBundles = new Map<string, WikiPageBundle>();
+  let wikiFetchFailed = false;
+  if (titlesToFetch.length > 0) {
+    try {
+      fetchedBundles = await batchFetchFn(titlesToFetch);
+    } catch (err) {
+      wikiFetchFailed = true;
+      repairState.lastErrors.push({
+        cardId: 'batch-fetch',
+        cardNumber: '',
+        message: err instanceof Error ? err.message : 'Wiki batch fetch failed',
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
+
+  // Step 2: Gather candidate artwork filenames using artwork-only inspection (no full hydration)
+  const stagedCards: Array<{
+    original: BattleSpiritsCard;
+    manual: ReturnType<typeof findManualCardMapping>;
+    primaryAlreadyValidAndVerified: boolean;
+    matchedBundle?: WikiPageBundle;
+    candidateArtFiles: string[];
+    hasGalleryChange: boolean;
+    cleanedGallery?: BattleSpiritsCard['galleryImages'];
+  }> = [];
+  const allFilesToVerify = new Set<string>();
+
+  for (const card of batchCards) {
+    const manual = findManualCardMapping(card);
+    if (manual) {
+      repairState.stats.manualMappingsPreserved++;
+    }
+
+    const primaryAlreadyValidAndVerified = hasValidVerifiedPrimaryArtwork(card);
+    let hasGalleryChange = false;
+    let cleanedGallery = card.galleryImages;
+    if (Array.isArray(card.galleryImages)) {
+      const filtered = card.galleryImages
+        .filter((g) => !isInvalidGalleryImageEntry(g))
+        .map((g) => ({ ...g }));
+      if (filtered.length !== card.galleryImages.length) {
+        hasGalleryChange = true;
+        cleanedGallery = filtered.length > 0 ? filtered : undefined;
+      }
+    }
+
+    let matchedBundle: WikiPageBundle | undefined;
+    let candidateArtFiles: string[] = [];
+
+    if (!primaryAlreadyValidAndVerified) {
+      const hasValidDirectManualUrl = Boolean(
+        manual?.artworkUrl &&
+          /^https?:\/\//i.test(manual.artworkUrl) &&
+          isValidManualArtworkUrl(manual.artworkUrl)
+      );
+      if (!hasValidDirectManualUrl) {
+        const lookupTitle = lookupTitleByCardId.get(card.id);
+        const candidateBundle = lookupTitle ? fetchedBundles.get(lookupTitle) : undefined;
+        if (candidateBundle?.wikitext) {
+          const check = doesWikiBundleMatchCardPrinting(
+            card,
+            lookupTitle || card.wikiTitle || card.name,
+            candidateBundle
+          );
+          if (manual || check.matched) {
+            matchedBundle = candidateBundle;
+          }
+        }
+        candidateArtFiles = collectCandidateArtworkFilesForCard(card, matchedBundle);
+        for (const f of candidateArtFiles) {
+          allFilesToVerify.add(f);
+        }
+      }
+    }
+
+    stagedCards.push({
+      original: card,
+      manual,
+      primaryAlreadyValidAndVerified,
+      matchedBundle,
+      candidateArtFiles,
+      hasGalleryChange,
+      cleanedGallery,
+    });
+  }
+
+  // Step 3: Batch verify candidate artwork files via MediaWiki imageinfo
+  let verifiedFilesMap = new Map<string, string | null>();
+  let wikiVerifyFailed = false;
+  if (allFilesToVerify.size > 0) {
+    try {
+      verifiedFilesMap = await batchVerifyFn(Array.from(allFilesToVerify));
+    } catch (err) {
+      wikiVerifyFailed = true;
+      repairState.lastErrors.push({
+        cardId: 'batch-verify',
+        cardNumber: '',
+        message: err instanceof Error ? err.message : 'Wiki artwork verification failed',
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
+
+  // Step 4: Evaluate & apply allowlisted 5-field artwork-only merge
+  for (const item of stagedCards) {
+    const {
+      original,
+      manual,
+      primaryAlreadyValidAndVerified,
+      matchedBundle,
+      candidateArtFiles,
+      hasGalleryChange,
+      cleanedGallery,
+    } = item;
+
+    const origArtUsable = isPrimaryArtworkUsable(original);
+    let nextArtworkImage = original.artworkImage;
+    const hints: CardCompletenessHints = {};
+    let preserveStatusOnLookupFailure = false;
+
+    if (primaryAlreadyValidAndVerified) {
+      nextArtworkImage = original.artworkImage;
+      hints.artworkFileExists = true;
+    } else if (
+      manual?.artworkUrl &&
+      /^https?:\/\//i.test(manual.artworkUrl) &&
+      isValidManualArtworkUrl(manual.artworkUrl)
+    ) {
+      nextArtworkImage = manual.artworkUrl;
+      hints.artworkFileExists = true;
+    } else if (wikiFetchFailed || wikiVerifyFailed) {
+      if (origArtUsable) {
+        nextArtworkImage = original.artworkImage;
+        preserveStatusOnLookupFailure = true;
+      } else {
+        nextArtworkImage = '';
+        hints.artworkFileExists = false;
+        hints.artworkFailureReason = 'unavailable_on_wiki';
+      }
+    } else if (candidateArtFiles.length > 0) {
+      const hitFile = candidateArtFiles.find((f) => {
+        if (!verifiedFilesMap.get(f.toLowerCase())) return false;
+        return (
+          !isNonCardWikiIcon(f) &&
+          !isPlaceholderArtworkUrl(f) &&
+          !doesFileCardNumberConflict(f, original.cardNumber)
+        );
+      });
+      if (hitFile) {
+        const nextUrl = `/api/wiki/image?file=${encodeURIComponent(hitFile)}`;
+        const origFileParam = extractArtworkFileParam(original.artworkImage);
+        if (
+          manual &&
+          origArtUsable
+        ) {
+          nextArtworkImage = original.artworkImage;
+        } else if (
+          !origArtUsable ||
+          original.artworkStatus === 'broken' ||
+          original.artworkStatus !== 'verified' ||
+          origFileParam.toLowerCase() !== hitFile.toLowerCase()
+        ) {
+          nextArtworkImage = nextUrl;
+        }
+        hints.artworkFileExists = true;
+      } else {
+        hints.artworkFileExists = false;
+        const origFileParam = extractArtworkFileParam(original.artworkImage);
+        const hadUsableExistingFileParam = Boolean(
+          origFileParam &&
+            !isPlaceholderArtworkUrl(original.artworkImage) &&
+            !isNonCardWikiIcon(origFileParam) &&
+            !doesFileCardNumberConflict(origFileParam, original.cardNumber)
+        );
+        if (origArtUsable) {
+          // Preserve existing valid artwork on failed/absent Wiki lookup rather than erasing it
+          nextArtworkImage = original.artworkImage;
+          hints.artworkFailureReason =
+            !matchedBundle?.wikitext || !hadUsableExistingFileParam
+              ? 'unavailable_on_wiki'
+              : 'broken_url';
+        } else {
+          nextArtworkImage = '';
+          hints.artworkFailureReason = 'unavailable_on_wiki';
+        }
+      }
+    } else {
+      if (origArtUsable) {
+        nextArtworkImage = original.artworkImage;
+        preserveStatusOnLookupFailure = true;
+      } else {
+        nextArtworkImage = '';
+        hints.artworkFileExists = false;
+        hints.artworkFailureReason = 'unavailable_on_wiki';
+      }
+    }
+
+    const previewForCompleteness: BattleSpiritsCard = {
+      ...original,
+      artworkImage: nextArtworkImage,
+      ...(hasGalleryChange ? { galleryImages: cleanedGallery } : {}),
+    };
+    const comp = evaluateCardCompleteness(previewForCompleteness, hints);
+
+    const nextArtworkVerified = preserveStatusOnLookupFailure
+      ? Boolean(original.artworkVerified)
+      : comp.artworkVerified;
+    const nextArtworkStatus = preserveStatusOnLookupFailure
+      ? original.artworkStatus || (original.artworkVerified ? 'verified' : 'missing')
+      : comp.artworkStatus;
+    const nextCompletionStatus = preserveStatusOnLookupFailure
+      ? original.completionStatus || comp.completionStatus
+      : comp.completionStatus;
+
+    const updated = mergeArtworkOnlyCardFields(original, {
+      artworkImage: nextArtworkImage,
+      galleryImages: cleanedGallery,
+      hasGalleryChange,
+      artworkVerified: nextArtworkVerified,
+      artworkStatus: nextArtworkStatus,
+      completionStatus: nextCompletionStatus,
+    });
+
+    const artRecovered =
+      (!original.artworkVerified && updated.artworkVerified) ||
+      (isPlaceholderArtworkUrl(original.artworkImage) && updated.artworkVerified) ||
+      (!original.artworkImage && Boolean(updated.artworkImage) && updated.artworkVerified);
+
+    if (artRecovered) repairState.stats.repairedArtwork++;
+    if (!matchedBundle && !origArtUsable && !updated.artworkVerified && !primaryAlreadyValidAndVerified) {
+      repairState.stats.markedUnavailable++;
+    }
+    if (artRecovered || hasGalleryChange || updated.completionStatus === 'complete') {
+      repairState.stats.repairedCards++;
+      if (repairedSampleIds.length < 30) repairedSampleIds.push(updated.id);
+    } else {
+      repairState.stats.stillUnresolved++;
+    }
+
+    updatedCards.push(updated);
+
+    const permittedFieldChanged =
+      updated.artworkImage !== original.artworkImage ||
+      hasGalleryChange ||
+      updated.artworkVerified !== original.artworkVerified ||
+      updated.artworkStatus !== original.artworkStatus ||
+      updated.completionStatus !== original.completionStatus;
+
+    if (permittedFieldChanged) {
+      const pubIdx = publicIndexById.get(updated.id);
+      if (publicPayload && pubIdx !== undefined) {
+        publicPayload.cards[pubIdx] = updated;
+        publicCardsDirty = true;
+      }
+      if (state.importedCards[updated.id]) {
+        state.importedCards[updated.id] = mergeArtworkOnlyCardFields(
+          state.importedCards[updated.id],
+          {
+            artworkImage: nextArtworkImage,
+            galleryImages: cleanedGallery,
+            hasGalleryChange,
+            artworkVerified: nextArtworkVerified,
+            artworkStatus: nextArtworkStatus,
+            completionStatus: nextCompletionStatus,
+          }
+        );
+        syncStateDirty = true;
+      }
+      for (const d of Object.values(state.discoveredCards)) {
+        if (d.matchedExistingId === updated.id || d.card.id === updated.id) {
+          d.card = mergeArtworkOnlyCardFields(d.card, {
+            artworkImage:
+              updated.artworkImage ||
+              (isPlaceholderArtworkUrl(d.card.artworkImage) || isNonCardWikiIcon(d.card.artworkImage)
+                ? ''
+                : d.card.artworkImage),
+            galleryImages: cleanedGallery,
+            hasGalleryChange,
+            artworkVerified: nextArtworkVerified,
+            artworkStatus: nextArtworkStatus,
+            completionStatus: nextCompletionStatus,
+          });
+          const fileParam = extractArtworkFileParam(d.card.artworkImage);
+          if (
+            fileParam &&
+            !isPlaceholderArtworkUrl(d.card.artworkImage) &&
+            !isNonCardWikiIcon(fileParam)
+          ) {
+            d.rawArtworkFile = fileParam;
+            d.hasArtworkHint = true;
+          } else {
+            d.rawArtworkFile = '';
+            d.hasArtworkHint = false;
+          }
+          syncStateDirty = true;
+        }
+      }
+    }
+  }
+
+  if (syncStateDirty) {
+    saveCatalogScanState(state, deps?.stateFilePath);
+  }
+  if (updatePublic && publicCardsDirty && publicPayload && !deps?.existingCardsProvider) {
+    writePublicCardsFile(publicPayload, deps?.publicCardsJsonPath);
+  }
+
+  const processedSet = new Set(batchIds);
+  repairState.remainingIds = repairState.remainingIds.filter((id) => !processedSet.has(id));
+  repairState.processedCount += batchIds.length;
+  repairState.jobStatus =
+    repairState.remainingIds.length > 0 ? 'paused' : 'completed';
+  if (repairState.jobStatus === 'completed') {
+    repairState.completedAt = new Date().toISOString();
+  }
+  saveCatalogRepairState(repairState, deps?.repairStatePath);
+
+  return {
+    mode: requestedMode,
+    batchProcessedCount: batchIds.length,
+    remainingCount: repairState.remainingIds.length,
+    jobStatus: repairState.jobStatus,
+    stats: { ...repairState.stats },
+    repairedSampleIds,
+    updatedCards,
+    backupResult,
+    repairState,
+  };
+}
+
 export async function runCatalogRepairBatch(
   options?: {
     mode?: RepairMode;
@@ -1079,16 +1775,14 @@ export async function runCatalogRepairBatch(
     ? new Set(options.setCodes.map((s) => normalizeSetCode(s)))
     : null;
 
-  const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
-  const batchVerifyFn = deps?.batchVerifyFilesFn || batchVerifyWikiFilesExist;
-  const fetchJsonFn = deps?.fetchWikiJsonFn || fetchWikiJson;
-
   const repairState = loadCatalogRepairState(deps?.repairStatePath);
   const { publicPayload, publicIndexById, state, pool } = buildInspectedCardPool(
     deps,
     setFilter
   );
   const poolById = new Map(pool.map((p) => [p.card.id, p]));
+  const effectiveMode: RepairMode =
+    mode === 'resume' && repairState.mode ? repairState.mode : mode;
 
   // Build or resume repair queue
   if (mode !== 'resume' || repairState.remainingIds.length === 0) {
@@ -1108,6 +1802,24 @@ export async function runCatalogRepairBatch(
   } else {
     repairState.jobStatus = 'running';
   }
+
+  if (effectiveMode === 'artwork_only') {
+    return runStrictArtworkOnlyRepairBatch({
+      requestedMode: mode,
+      batchSize,
+      updatePublic,
+      repairState,
+      publicPayload,
+      publicIndexById,
+      state,
+      poolById,
+      deps,
+    });
+  }
+
+  const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
+  const batchVerifyFn = deps?.batchVerifyFilesFn || batchVerifyWikiFilesExist;
+  const fetchJsonFn = deps?.fetchWikiJsonFn || fetchWikiJson;
 
   const nowIso = new Date().toISOString();
   const batchIds = repairState.remainingIds.slice(0, batchSize);
@@ -1180,7 +1892,6 @@ export async function runCatalogRepairBatch(
       (mode === 'retry_matching' ||
         mode === 'all_incomplete' ||
         mode === 'effects_only' ||
-        mode === 'artwork_only' ||
         mode === 'resume')
     ) {
       discoveryQueue.push(card);
@@ -1305,9 +2016,7 @@ export async function runCatalogRepairBatch(
             : [];
 
         const nextFamilies =
-          mode === 'artwork_only' && working.families?.length > 0
-            ? working.families
-            : hydrated.families?.length > 0
+          hydrated.families?.length > 0
             ? hydrated.families
             : working.families || [];
 

@@ -1,3 +1,9 @@
+import {
+  decodeArtworkAssetName,
+  isDisallowedArtworkFileName,
+  parseArtworkTarget,
+} from '../src/utils/ManualWikiMapping.ts';
+
 export type WikiLookupStageMode =
   | 'exact'
   | 'normalized'
@@ -53,51 +59,23 @@ export interface WikiCandidatePage {
   redirectFrom?: string;
 }
 
-const LEGACY_PLACEHOLDER_RE =
-  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
-
-const NON_CARD_ART_FILE_RE =
-  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$/i;
-
-function extractWikiAssetTarget(fileTitleOrUrl: string): string {
-  const raw = (fileTitleOrUrl || '').trim();
-  if (!raw) return '';
-  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
-    const fileMatch = raw.match(/[?&]file=([^&]+)/i);
-    if (!fileMatch) return '';
-    const queryNormalized = fileMatch[1].replace(/\+/g, ' ');
-    try {
-      return decodeURIComponent(queryNormalized).trim();
-    } catch {
-      return queryNormalized.trim();
-    }
-  }
-  const withoutRevision = raw.split('/revision/')[0].split(/[?#]/)[0];
-  const lastSeg = withoutRevision.split('/').pop() || withoutRevision;
-  try {
-    return decodeURIComponent(lastSeg).trim();
-  } catch {
-    return lastSeg.trim();
-  }
-}
-
 export function isNonCardWikiIcon(fileTitleOrUrl: string): boolean {
-  const decoded = extractWikiAssetTarget(fileTitleOrUrl)
-    .replace(/^(?:File|Image):/i, '')
-    .replace(/\u00A0/g, ' ')
-    .trim();
-
-  if (!decoded) return true;
-  if (LEGACY_PLACEHOLDER_RE.test(decoded)) return true;
-  if (NON_CARD_ART_FILE_RE.test(decoded)) return true;
-  if (
-    /(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i.test(
-      decoded
-    )
-  ) {
+  const target = parseArtworkTarget(fileTitleOrUrl);
+  if (target.kind === 'empty' || target.kind === 'data_svg' || target.kind === 'url_without_filename') {
     return true;
   }
-  return false;
+  if (target.kind === 'fallback_proxy') {
+    return false;
+  }
+  return isDisallowedArtworkFileName(target.fileName);
+}
+
+export function isCardArtworkFile(fileRaw: string): boolean {
+  const raw = (fileRaw || '').trim();
+  if (!raw || /^https?:\/\//i.test(raw) || raw.startsWith('/')) return false;
+  const clean = decodeArtworkAssetName(raw);
+  if (!clean || !/\.(png|jpe?g|webp|gif)$/i.test(clean)) return false;
+  return !isDisallowedArtworkFileName(clean);
 }
 
 function safeDecodeFilename(raw: string): string {
@@ -108,15 +86,6 @@ function safeDecodeFilename(raw: string): string {
   } catch {
     return trimmed;
   }
-}
-
-export function isCardArtworkFile(fileRaw: string): boolean {
-  const clean = safeDecodeFilename(fileRaw)
-    .replace(/^(?:File|Image):/i, '')
-    .replace(/\u00A0/g, ' ')
-    .trim();
-  if (!clean || !/\.(png|jpe?g|webp|gif)$/i.test(clean)) return false;
-  return !isNonCardWikiIcon(clean);
 }
 
 const FILE_EMBEDDED_CARD_NUMBER_RE =

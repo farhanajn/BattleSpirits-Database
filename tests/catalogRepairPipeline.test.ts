@@ -12,8 +12,13 @@ import {
   sanitizeEffectsArray,
 } from '../src/utils/cardCompletion.ts';
 import {
+  ARTWORK_ONLY_PERMITTED_FIELDS,
   auditCatalogRecords,
+  cardHasInvalidGalleryImages,
+  createVerifiedCatalogBackup,
+  isCardEligibleForRepairMode,
   resetCatalogRepairStateForTests,
+  rollbackCatalogFromBackup,
   runCatalogRepairBatch,
   type RepairDependencies,
 } from '../server/catalogRepairService.ts';
@@ -884,6 +889,584 @@ test('11. Catalog repair strips persisted Six-color core.png/Main1.png icons and
   assert.equal(cardPass2.artworkImage, '/api/wiki/image?file=26RCB02-063.png');
   assert.equal(cardPass2.artworkVerified, true);
   assert.equal(cardPass2.artworkStatus, 'verified');
+});
+
+function omitPermittedArtworkFields(card: BattleSpiritsCard): Record<string, unknown> {
+  const clone = JSON.parse(JSON.stringify(card)) as Record<string, unknown>;
+  for (const field of ARTWORK_ONLY_PERMITTED_FIELDS) {
+    delete clone[field];
+  }
+  return clone;
+}
+
+test('12. artwork_only strictly changes only the 5 permitted fields, skips full metadata hydration/discovery, and leaves all non-artwork fields deeply unchanged', async () => {
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+
+  const manualKey = { cardNumber: 'BS99-777', name: 'Manual Art Card' };
+  registerManualWikiMapping({
+    ...manualKey,
+    wikiTitle: 'Manual Art Card',
+    artworkUrl: 'https://static.wikia.nocookie.net/battle-spirits/images/VerifiedManualBS99.png',
+    notes: 'Strict artwork-only test mapping',
+  });
+
+  try {
+    const originalMissingArtCard = makeBaseCard({
+      id: 'bs99-101',
+      cardNumber: 'BS99-101',
+      setCode: 'BS99',
+      setName: 'Test Set BS99',
+      name: 'Neo Mother Core',
+      jpName: '元の日本語名',
+      color: 'Red',
+      secondaryColor: 'Blue',
+      colors: ['Red', 'Blue'],
+      cost: 7,
+      rarity: 'X',
+      formats: ['Standard', 'Eternal'],
+      blockIcon: 'BS',
+      restriction: 'Restricted <1>',
+      type: 'Spirit',
+      subtypeLabel: 'Test Subtype',
+      artVariant: 'mecha',
+      families: ['Original Family'],
+      symbols: { Red: 2, Blue: 1 },
+      reduction: { Red: 3 },
+      levels: [{ level: 1, cores: 1, bp: 5000 }],
+      effects: [{ timing: '[Lv1]', text: 'Original sacred effect text.' }],
+      keywords: ['OriginalKeyword'],
+      flavorText: 'Original flavor text.',
+      illustrator: 'Original Artist',
+      artworkImage: '',
+      artworkVerified: false,
+      artworkStatus: 'unavailable',
+      effectVerified: true,
+      effectStatus: 'verified',
+      metadataVerified: true,
+      metadataStatus: 'verified',
+      completionStatus: 'partial',
+      needsManualReview: false,
+      isWikiLoaded: true,
+      wikiTitle: 'Neo Mother Core',
+      wikiUrl: 'https://battle-spirits.fandom.com/wiki/Neo_Mother_Core',
+      rulings: [{ question: 'Q1', answer: 'A1' }],
+      aliases: ['Alias One'],
+      altNames: ['Alt One'],
+      recordSaved: true,
+      lastAuditAt: '2026-01-01T00:00:00.000Z',
+      lastRepairedAt: '2026-01-01T00:00:00.000Z',
+      unavailableFields: ['artwork'],
+      failedFields: [],
+    });
+
+    const originalVerifiedWithBadGallery = makeBaseCard({
+      id: 'bs99-102',
+      cardNumber: 'BS99-102',
+      setCode: 'BS99',
+      name: 'Button Dragon',
+      jpName: 'ボタン・ドラゴン',
+      artworkImage: '/api/wiki/image?file=Button_Dragon.png',
+      artworkVerified: true,
+      artworkStatus: 'verified',
+      completionStatus: 'complete',
+      galleryImages: [
+        { url: '/api/wiki/image?file=Button_Dragon.png', caption: 'Primary Art' },
+        { url: '/api/wiki/image?file=Main1.png', caption: 'Icon 1' },
+        { url: '/api/wiki/image?file=Burst1.png', caption: 'Icon 2' },
+        { url: '/api/wiki/image?file=SoulBurst1.png', caption: 'Icon 3' },
+        { url: '/api/wiki/image?file=Six-color+core.png', caption: 'Icon 4' },
+        { url: '/api/wiki/image?file=Set+arrow.png', caption: 'Legit Set Arrow Alt' },
+      ],
+    });
+
+    const originalManualCard = makeBaseCard({
+      id: 'bs99-777',
+      cardNumber: 'BS99-777',
+      setCode: 'BS99',
+      name: 'Manual Art Card',
+      wikiTitle: 'Manual Art Card',
+      artworkImage: 'https://static.wikia.nocookie.net/battle-spirits/images/VerifiedManualBS99.png',
+      artworkVerified: false,
+      artworkStatus: 'missing',
+      completionStatus: 'partial',
+      families: ['Ancient Family'],
+      effects: [{ timing: '[Lv1]', text: 'Manual card original effect.' }],
+    });
+
+    writeTestPublicCards(env.publicCardsJsonPath, [
+      originalMissingArtCard,
+      originalVerifiedWithBadGallery,
+      originalManualCard,
+    ]);
+
+    let searchDiscoveryCalls = 0;
+    const fetchedTitles: string[] = [];
+
+    const deps: RepairDependencies = {
+      publicCardsJsonPath: env.publicCardsJsonPath,
+      stateFilePath: env.stateFilePath,
+      repairStatePath: env.repairStatePath,
+      fetchWikiJsonFn: async () => {
+        searchDiscoveryCalls++;
+        throw new Error('discoverMatchingWikiTitleForCard must never be called in artwork_only mode');
+      },
+      batchFetchPagesFn: async (titles) => {
+        fetchedTitles.push(...titles);
+        const m = new Map();
+        // Deliberately return drastically altered metadata fields to prove hydration/merge NEVER runs
+        m.set('Neo Mother Core', {
+          wikitext: `{{CardTableV2
+|name=MUTATED NAME
+|kanji=書き換えられた名前
+|cardnum=BS99-101
+|set1=BS99
+|type=Magic
+|color=Yellow
+|cost=99
+|family=Mutated Family
+|illustrator=Mutated Artist
+|flavortext=Mutated flavor
+|image=Neo_Mother_Core.png
+|effect=[Lv1] MUTATED EFFECT FROM WIKI.
+}}`,
+          pageImages: ['File:Neo_Mother_Core.png', 'File:Main1.png'],
+        });
+        return m;
+      },
+      batchVerifyFilesFn: async (files) => {
+        const m = new Map<string, string | null>();
+        for (const f of files) {
+          if (f.toLowerCase() === 'neo_mother_core.png') {
+            m.set(f.toLowerCase(), 'https://static.wikia.nocookie.net/battle-spirits/images/Neo_Mother_Core.png');
+          } else {
+            m.set(f.toLowerCase(), null);
+          }
+        }
+        return m;
+      },
+    };
+
+    assert.equal(isCardEligibleForRepairMode(originalVerifiedWithBadGallery, 'artwork_only'), true);
+
+    const res = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 20 }, deps);
+    assert.equal(res.jobStatus, 'completed');
+    assert.equal(res.batchProcessedCount, 3);
+    assert.equal(searchDiscoveryCalls, 0, 'Discovery search must not run in artwork_only mode');
+    assert.equal(
+      fetchedTitles.includes('Button Dragon'),
+      false,
+      'Already-verified primary art card with only gallery icons must not trigger Wiki fetch'
+    );
+
+    const persisted = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
+      cards: BattleSpiritsCard[];
+    };
+    const afterMissing = persisted.cards.find((c) => c.id === 'bs99-101')!;
+    const afterGallery = persisted.cards.find((c) => c.id === 'bs99-102')!;
+    const afterManual = persisted.cards.find((c) => c.id === 'bs99-777')!;
+
+    // Permitted artwork fields updated cleanly
+    assert.equal(afterMissing.artworkImage, '/api/wiki/image?file=Neo_Mother_Core.png');
+    assert.equal(afterMissing.artworkVerified, true);
+    assert.equal(afterMissing.artworkStatus, 'verified');
+    assert.equal(afterMissing.completionStatus, 'complete');
+
+    // Invalid icons stripped while valid gallery entries (Button_Dragon.png & Set+arrow.png) preserved
+    assert.equal(afterGallery.artworkImage, '/api/wiki/image?file=Button_Dragon.png');
+    assert.equal(afterGallery.artworkVerified, true);
+    assert.equal(afterGallery.artworkStatus, 'verified');
+    assert.deepEqual(
+      (afterGallery.galleryImages || []).map((g) => g.url),
+      [
+        '/api/wiki/image?file=Button_Dragon.png',
+        '/api/wiki/image?file=Set+arrow.png',
+      ]
+    );
+
+    // Manual mapping URL preserved
+    assert.equal(
+      afterManual.artworkImage,
+      'https://static.wikia.nocookie.net/battle-spirits/images/VerifiedManualBS99.png'
+    );
+    assert.equal(afterManual.artworkVerified, true);
+
+    // Every non-permitted field remains deeply identical
+    assert.deepEqual(
+      omitPermittedArtworkFields(afterMissing),
+      omitPermittedArtworkFields(originalMissingArtCard)
+    );
+    assert.deepEqual(
+      omitPermittedArtworkFields(afterGallery),
+      omitPermittedArtworkFields(originalVerifiedWithBadGallery)
+    );
+    assert.deepEqual(
+      omitPermittedArtworkFields(afterManual),
+      omitPermittedArtworkFields(originalManualCard)
+    );
+  } finally {
+    unregisterManualWikiMapping(manualKey);
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('13. Real public/cards.json post-repair cleanliness & isolated 191-card / 196-entry clone cleanup verification', async () => {
+  const realPath = path.resolve(process.cwd(), 'public', 'cards.json');
+  const realRaw = fs.readFileSync(realPath, 'utf8');
+  const realParsed = JSON.parse(realRaw) as { cards: BattleSpiritsCard[]; [key: string]: unknown };
+  const realCards = realParsed.cards;
+
+  // Post-repair live catalog must have 2,353 cards and zero invalid gallery icon entries
+  assert.equal(realCards.length, 2353);
+  const liveGalleryBadCards = realCards.filter((c) => cardHasInvalidGalleryImages(c));
+  assert.equal(liveGalleryBadCards.length, 0);
+  const liveEligible = realCards.filter((c) => isCardEligibleForRepairMode(c, 'artwork_only'));
+  assert.equal(liveEligible.length, 1); // Only rp26-std-rp26-06 (unavailable)
+
+  // Clone the real catalog in memory and inject 196 icon entries across 191 cards in an isolated TEMP COPY
+  const poisonedCards = realCards.map((c, idx) => {
+    const clone: BattleSpiritsCard = {
+      ...c,
+      galleryImages: c.galleryImages ? c.galleryImages.map((g) => ({ ...g })) : undefined,
+    };
+    if (idx < 191) {
+      const baseGallery = clone.galleryImages?.length
+        ? clone.galleryImages
+        : clone.artworkImage
+          ? [{ url: clone.artworkImage, caption: 'Primary' }]
+          : [];
+      const injected = [
+        ...baseGallery,
+        {
+          url: `/api/wiki/image?file=${idx % 3 === 0 ? 'Main1.png' : 'Burst1.png'}`,
+          caption: 'Injected UI Icon',
+        },
+      ];
+      if (idx < 5) {
+        injected.push({ url: '/api/wiki/image?file=SoulBurst1.png', caption: 'Injected Icon 2' });
+      }
+      clone.galleryImages = injected;
+    }
+    return clone;
+  });
+
+  const galleryBadCards = poisonedCards.filter((c) => cardHasInvalidGalleryImages(c));
+  const eligible = poisonedCards.filter((c) => isCardEligibleForRepairMode(c, 'artwork_only'));
+  assert.equal(galleryBadCards.length, 191);
+  for (const gc of galleryBadCards) {
+    assert.equal(
+      isCardEligibleForRepairMode(gc, 'artwork_only'),
+      true,
+      `Card ${gc.id} with invalid galleryImages must be eligible for artwork_only repair`
+    );
+  }
+  assert.ok(eligible.length >= 191);
+
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+  try {
+    fs.writeFileSync(
+      env.publicCardsJsonPath,
+      JSON.stringify({ ...realParsed, cards: poisonedCards }, null, 2),
+      'utf8'
+    );
+    const deps: RepairDependencies = {
+      publicCardsJsonPath: env.publicCardsJsonPath,
+      stateFilePath: env.stateFilePath,
+      repairStatePath: env.repairStatePath,
+      backupDir: path.join(env.dir, 'backups'),
+      fetchWikiJsonFn: async () => {
+        throw new Error('Must not call search discovery in artwork_only');
+      },
+      batchFetchPagesFn: async () => new Map(),
+      batchVerifyFilesFn: async () => new Map(),
+    };
+
+    const res = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 300 }, deps);
+    assert.equal(res.jobStatus, 'completed');
+    assert.equal(res.batchProcessedCount, eligible.length);
+
+    const repairedParsed = JSON.parse(
+      fs.readFileSync(env.publicCardsJsonPath, 'utf8')
+    ) as { cards: BattleSpiritsCard[] };
+    assert.equal(repairedParsed.cards.length, poisonedCards.length);
+
+    let removedGalleryCount = 0;
+    for (let i = 0; i < poisonedCards.length; i++) {
+      const before = poisonedCards[i];
+      const after = repairedParsed.cards[i];
+      assert.equal(after.id, before.id);
+      assert.deepEqual(
+        omitPermittedArtworkFields(after),
+        omitPermittedArtworkFields(before),
+        `Non-artwork field changed on card ${before.id}`
+      );
+      assert.equal(cardHasInvalidGalleryImages(after), false);
+      const beforeLen = before.galleryImages?.length || 0;
+      const afterLen = after.galleryImages?.length || 0;
+      removedGalleryCount += beforeLen - afterLen;
+      if (realCards[i].galleryImages?.length) {
+        assert.ok(
+          afterLen >= realCards[i].galleryImages!.length,
+          `Valid gallery entries must be preserved on ${before.id}`
+        );
+      }
+    }
+    assert.equal(removedGalleryCount, 196, 'All 196 injected invalid gallery icon entries must be stripped');
+  } finally {
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('14. Failed or invalid Wiki lookups preserve existing valid artwork and never inject UI/timing icons', async () => {
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+
+  try {
+    const cards: BattleSpiritsCard[] = [
+      // Card with valid existing artwork + unverified flag: batchVerify throwing must preserve artworkImage & retryability
+      makeBaseCard({
+        id: 'bs01-valid-lookup-err',
+        cardNumber: 'BS01-001',
+        name: 'Goradon',
+        wikiTitle: 'Goradon',
+        artworkImage: '/api/wiki/image?file=BS01-001.jpg',
+        artworkVerified: false,
+        artworkStatus: 'missing',
+        completionStatus: 'partial',
+      }),
+      // Card with valid existing artwork + poisoned gallery while Wiki CardTable returns Main1.png/Burst1.png/Six-color core.png
+      makeBaseCard({
+        id: 'bs01-valid-bad-wiki-img',
+        cardNumber: 'BS01-002',
+        name: 'Lizardman',
+        wikiTitle: 'Lizardman',
+        artworkImage: '/api/wiki/image?file=BS01-002.png',
+        artworkVerified: false,
+        artworkStatus: 'missing',
+        galleryImages: [
+          { url: '/api/wiki/image?file=BS01-002.png', caption: 'Valid' },
+          { url: '/api/wiki/image?file=Burst1.png', caption: 'Icon' },
+        ],
+      }),
+      // Card with invalid Six-color core.png primary artwork must still strip icon cleanly when lookup fails
+      makeBaseCard({
+        id: '26rcb02-068-icon',
+        cardNumber: '26RCB02-068',
+        setCode: '26RCB02',
+        name: "Who's That Shining So Brilliantly? It's Luminas!",
+        wikiTitle: "Who's That Shining So Brilliantly? It's Luminas!",
+        artworkImage: '/api/wiki/image?file=Six-color+core.png',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+      }),
+    ];
+    writeTestPublicCards(env.publicCardsJsonPath, cards);
+
+    const res = await runCatalogRepairBatch(
+      { mode: 'artwork_only', batchSize: 20 },
+      {
+        publicCardsJsonPath: env.publicCardsJsonPath,
+        stateFilePath: env.stateFilePath,
+        repairStatePath: env.repairStatePath,
+        batchFetchPagesFn: async () => {
+          throw new Error('Simulated Wiki HTTP 503 outage');
+        },
+        batchVerifyFilesFn: async () => {
+          throw new Error('Simulated MediaWiki imageinfo timeout');
+        },
+      }
+    );
+
+    assert.equal(res.jobStatus, 'completed');
+    assert.ok(res.repairState.lastErrors.length >= 1);
+
+    const persisted = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
+      cards: BattleSpiritsCard[];
+    };
+    const c1 = persisted.cards.find((c) => c.id === 'bs01-valid-lookup-err')!;
+    const c2 = persisted.cards.find((c) => c.id === 'bs01-valid-bad-wiki-img')!;
+    const c3 = persisted.cards.find((c) => c.id === '26rcb02-068-icon')!;
+
+    assert.equal(c1.artworkImage, '/api/wiki/image?file=BS01-001.jpg');
+    assert.notEqual(c1.artworkStatus, 'broken');
+    assert.equal(c2.artworkImage, '/api/wiki/image?file=BS01-002.png');
+    assert.deepEqual(
+      (c2.galleryImages || []).map((g) => g.url),
+      ['/api/wiki/image?file=BS01-002.png']
+    );
+    assert.equal(c3.artworkImage, '');
+    assert.equal(c3.artworkVerified, false);
+    assert.equal(c3.artworkStatus, 'unavailable');
+  } finally {
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('15. Mandatory pre-repair backup creates verified byte-identical files, never overwrites earlier backups, aborts repair on failure, and rollback restores exact bytes', async () => {
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+  const backupDir = path.join(env.dir, 'custom-backups');
+
+  try {
+    const initialCards: BattleSpiritsCard[] = [
+      makeBaseCard({
+        id: 'backup-card-1',
+        cardNumber: 'BS01-001',
+        name: 'Goradon',
+        artworkImage: '/api/wiki/image?file=BS01-001.jpg',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+        galleryImages: [
+          { url: '/api/wiki/image?file=BS01-001.jpg', caption: 'Valid' },
+          { url: '/api/wiki/image?file=Main1.png', caption: 'Invalid Icon' },
+        ],
+      }),
+    ];
+    writeTestPublicCards(env.publicCardsJsonPath, initialCards);
+    const origBytes = fs.readFileSync(env.publicCardsJsonPath);
+
+    // 1. Standalone backup verification + non-overwriting uniqueness
+    const b1 = createVerifiedCatalogBackup(env.publicCardsJsonPath, backupDir);
+    const b2 = createVerifiedCatalogBackup(env.publicCardsJsonPath, backupDir);
+    assert.notEqual(b1.backupPath, b2.backupPath);
+    assert.equal(b1.byteSize, origBytes.byteLength);
+    assert.equal(Buffer.compare(fs.readFileSync(b1.backupPath), origBytes), 0);
+    assert.equal(Buffer.compare(fs.readFileSync(b2.backupPath), origBytes), 0);
+    assert.equal(fs.readdirSync(backupDir).length, 2);
+
+    // 2. Backup failure aborts repair BEFORE touching public/cards.json or repairStatePath
+    const fileInsteadOfDir = path.join(env.dir, 'not-a-directory');
+    fs.writeFileSync(fileInsteadOfDir, 'blocker', 'utf8');
+    await assert.rejects(
+      runCatalogRepairBatch(
+        { mode: 'artwork_only', batchSize: 10 },
+        {
+          publicCardsJsonPath: env.publicCardsJsonPath,
+          stateFilePath: env.stateFilePath,
+          repairStatePath: env.repairStatePath,
+          backupDir: fileInsteadOfDir,
+        }
+      )
+    );
+    assert.equal(Buffer.compare(fs.readFileSync(env.publicCardsJsonPath), origBytes), 0);
+    assert.equal(fs.existsSync(env.repairStatePath), false);
+
+    // 3. Successful artwork_only repair creates retained backup before mutating cards.json
+    resetCatalogRepairStateForTests(env.repairStatePath);
+    const res = await runCatalogRepairBatch(
+      { mode: 'artwork_only', batchSize: 10 },
+      {
+        publicCardsJsonPath: env.publicCardsJsonPath,
+        stateFilePath: env.stateFilePath,
+        repairStatePath: env.repairStatePath,
+        backupDir,
+        batchFetchPagesFn: async () => new Map(),
+        batchVerifyFilesFn: async () => new Map(),
+      }
+    );
+    assert.ok(res.backupResult);
+    assert.equal(fs.existsSync(res.backupResult.backupPath), true);
+    assert.equal(res.backupResult.byteSize, origBytes.byteLength);
+    assert.equal(Buffer.compare(fs.readFileSync(res.backupResult.backupPath), origBytes), 0);
+    assert.equal(Buffer.compare(fs.readFileSync(b1.backupPath), origBytes), 0);
+    assert.equal(fs.readdirSync(backupDir).length, 3);
+
+    // Verify catalog on disk was modified by repair
+    const repairedBytes = fs.readFileSync(env.publicCardsJsonPath);
+    assert.notEqual(Buffer.compare(repairedBytes, origBytes), 0);
+
+    // 4. Rollback restores exact byte-for-byte original catalog and retains backup
+    const rollbackRes = rollbackCatalogFromBackup(
+      res.backupResult.backupPath,
+      env.publicCardsJsonPath
+    );
+    assert.equal(rollbackRes.byteSize, origBytes.byteLength);
+    assert.equal(Buffer.compare(fs.readFileSync(env.publicCardsJsonPath), origBytes), 0);
+    assert.equal(fs.existsSync(res.backupResult.backupPath), true);
+  } finally {
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('16. Regression guard: Main1, Burst1, SoulBurst1, and Six-color core icons are stripped while Set arrow, Neo_Mother_Core, and Button_Dragon remain intact', async () => {
+  const env = makeTempEnv();
+  resetCachedStateForTests(env.stateFilePath);
+  resetCatalogRepairStateForTests(env.repairStatePath);
+
+  try {
+    const cards: BattleSpiritsCard[] = [
+      makeBaseCard({
+        id: 'reg-bad-icons',
+        cardNumber: '26RCB02-069',
+        setCode: '26RCB02',
+        name: 'Soleil Rising!',
+        wikiTitle: 'Soleil Rising!',
+        artworkImage: '/api/wiki/image?file=Burst1.png',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+        galleryImages: [
+          { url: '/api/wiki/image?file=Main1.png', caption: 'Main' },
+          { url: '/api/wiki/image?file=Burst1.png', caption: 'Burst' },
+          { url: '/api/wiki/image?file=SoulBurst1.png', caption: 'SoulBurst' },
+          { url: '/api/wiki/image?file=Six-color+core.png', caption: 'SixColor' },
+        ],
+      }),
+      makeBaseCard({
+        id: 'reg-legit-set-arrow',
+        cardNumber: 'BS45-096',
+        setCode: 'BS45',
+        name: 'Setnakt Arrow',
+        wikiTitle: 'Setnakt Arrow',
+        artworkImage: '/api/wiki/image?file=Set+arrow.png',
+        artworkVerified: true,
+        artworkStatus: 'verified',
+        galleryImages: [
+          { url: '/api/wiki/image?file=Set+arrow.png', caption: 'Setnakt Arrow Art' },
+          { url: '/api/wiki/image?file=Neo_Mother_Core.png', caption: 'Core Alt' },
+          { url: '/api/wiki/image?file=Button_Dragon.png', caption: 'Dragon Alt' },
+        ],
+      }),
+    ];
+    writeTestPublicCards(env.publicCardsJsonPath, cards);
+
+    // Legit card should not even need repair when already verified & clean gallery
+    assert.equal(isCardEligibleForRepairMode(cards[1], 'artwork_only'), false);
+    assert.equal(isCardEligibleForRepairMode(cards[0], 'artwork_only'), true);
+
+    const res = await runCatalogRepairBatch(
+      { mode: 'artwork_only', batchSize: 10 },
+      {
+        publicCardsJsonPath: env.publicCardsJsonPath,
+        stateFilePath: env.stateFilePath,
+        repairStatePath: env.repairStatePath,
+        batchFetchPagesFn: async () => new Map(),
+        batchVerifyFilesFn: async () => new Map(),
+      }
+    );
+
+    assert.equal(res.batchProcessedCount, 1);
+    const persisted = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
+      cards: BattleSpiritsCard[];
+    };
+    const bad = persisted.cards.find((c) => c.id === 'reg-bad-icons')!;
+    const legit = persisted.cards.find((c) => c.id === 'reg-legit-set-arrow')!;
+
+    assert.equal(bad.artworkImage, '');
+    assert.equal(bad.artworkVerified, false);
+    assert.equal(bad.artworkStatus, 'unavailable');
+    assert.equal(bad.galleryImages?.length || 0, 0);
+
+    assert.equal(legit.artworkImage, '/api/wiki/image?file=Set+arrow.png');
+    assert.equal(legit.artworkVerified, true);
+    assert.equal(legit.galleryImages?.length, 3);
+  } finally {
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
 });
 
 

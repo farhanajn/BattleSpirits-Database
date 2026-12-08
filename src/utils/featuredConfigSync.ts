@@ -2,14 +2,13 @@ import { type User } from 'firebase/auth';
 import {
   doc,
   getDoc,
-  onSnapshot,
   serverTimestamp,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import { auth, db, OperationType, type FirestoreErrorInfo } from '../firebase';
 import { resolveAdminStatusFromUser } from '../hooks/useAdmin';
-import { DEFAULT_FEATURED_MODE, type FeaturedCardsMode } from './featuredCards';
+import { type FeaturedCardsMode } from './featuredCards';
 import {
   broadcastSharedFeaturedConfig,
   normalizeFeaturedMode,
@@ -19,6 +18,7 @@ import {
   SHARED_FEATURED_CONFIG_DOC_ID,
   SHARED_FEATURED_CONFIG_EVENT,
   SHARED_FEATURED_CONFIG_PATH,
+  subscribeToLocalSharedFeaturedConfig,
   writeCachedSharedFeaturedConfig,
   type SharedFeaturedConfigState,
 } from './featuredConfigCache';
@@ -68,99 +68,14 @@ function logFeaturedConfigError(
   }
 }
 
-function extractIsoTimestamp(raw: unknown): string | undefined {
-  if (!raw) return undefined;
-  if (typeof raw === 'string' && raw.trim()) return raw.trim();
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-    return new Date(raw).toISOString();
-  }
-  if (typeof raw === 'object') {
-    const tsLike = raw as { toMillis?: () => number; seconds?: number };
-    if (typeof tsLike.toMillis === 'function') {
-      const ms = tsLike.toMillis();
-      if (Number.isFinite(ms) && ms > 0) return new Date(ms).toISOString();
-    }
-    if (typeof tsLike.seconds === 'number' && Number.isFinite(tsLike.seconds)) {
-      return new Date(tsLike.seconds * 1000).toISOString();
-    }
-  }
-  return undefined;
-}
-
 /**
- * Subscribes to the shared Firestore Featured Cards config document so mode updates
- * made by an administrator propagate globally to all active users with minimal reads.
+ * Subscribes to Featured Cards mode updates locally without attaching any Firestore listener
+ * or triggering cloud reads on page startup, refresh, or daily rotation.
  */
 export function subscribeToSharedFeaturedConfig(
   onChange: (config: SharedFeaturedConfigState) => void
 ): () => void {
-  const initial = readCachedSharedFeaturedConfig();
-  onChange(initial);
-
-  let unsubSnapshot: (() => void) | null = null;
-  if (!isCloudQuotaCooldownActive()) {
-    try {
-      const ref = doc(db, SHARED_FEATURED_CONFIG_COLLECTION, SHARED_FEATURED_CONFIG_DOC_ID);
-      unsubSnapshot = onSnapshot(
-        ref,
-        (snap) => {
-          const next: SharedFeaturedConfigState = snap.exists()
-            ? {
-                mode: normalizeFeaturedMode(snap.data()?.mode),
-                updatedByUid:
-                  typeof snap.data()?.updatedByUid === 'string'
-                    ? snap.data().updatedByUid
-                    : undefined,
-                updatedAtIso: extractIsoTimestamp(snap.data()?.updatedAt),
-                source: 'firestore',
-              }
-            : {
-                mode: DEFAULT_FEATURED_MODE,
-                source: 'default',
-              };
-          writeCachedSharedFeaturedConfig(next);
-          onChange(next);
-        },
-        (err) => {
-          if (isFirestoreQuotaError(err)) {
-            markCloudQuotaExhausted();
-          } else {
-            logFeaturedConfigError(err, OperationType.GET, SHARED_FEATURED_CONFIG_PATH);
-          }
-        }
-      );
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markCloudQuotaExhausted();
-      }
-    }
-  }
-
-  const handleLocalBroadcast = (event: Event) => {
-    const custom = event as CustomEvent<SharedFeaturedConfigState>;
-    if (custom?.detail && (custom.detail.mode === 'random' || custom.detail.mode === 'latest')) {
-      onChange(custom.detail);
-    }
-  };
-
-  const handleStorageSync = (event: StorageEvent) => {
-    if (event.key === SHARED_FEATURED_CONFIG_CACHE_KEY) {
-      onChange(readCachedSharedFeaturedConfig());
-    }
-  };
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener(SHARED_FEATURED_CONFIG_EVENT, handleLocalBroadcast);
-    window.addEventListener('storage', handleStorageSync);
-  }
-
-  return () => {
-    if (unsubSnapshot) unsubSnapshot();
-    if (typeof window !== 'undefined') {
-      window.removeEventListener(SHARED_FEATURED_CONFIG_EVENT, handleLocalBroadcast);
-      window.removeEventListener('storage', handleStorageSync);
-    }
-  };
+  return subscribeToLocalSharedFeaturedConfig(onChange);
 }
 
 export interface UpdateSharedFeaturedModeDeps {

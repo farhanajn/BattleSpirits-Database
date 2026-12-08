@@ -1,10 +1,12 @@
-import type { BattleSpiritsCard } from '../types/card';
+import type { BattleSpiritsCard } from '../types/card.ts';
 import {
   getManualWikiMapping,
+  isDisallowedArtworkFileName,
   isValidManualArtworkUrl,
+  parseArtworkTarget,
   resolveManualMappingArtworkUrl,
   type ManualWikiMappingEntry,
-} from './ManualWikiMapping';
+} from './ManualWikiMapping.ts';
 
 export type WikiImageCacheStatus = 'loaded' | 'error';
 
@@ -62,12 +64,6 @@ const MAX_PERSISTED_ENTRIES = 2500;
 const MAX_RESOLUTION_CACHE = 4000;
 const MAX_PERSISTED_RESOLVED_URLS = 1500;
 const MAX_CLIENT_METADATA_CONCURRENCY = 4;
-
-const LEGACY_PLACEHOLDER_RE =
-  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
-
-const DISALLOWED_CARD_ICON_RE =
-  /^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
 
 const memoryStatusCache = new Map<string, PersistedImageEntry>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
@@ -476,30 +472,10 @@ function tokenizeNormalizedTitle(raw: string): string[] {
 }
 
 export function isNonCardArtworkUrlOrFile(urlOrFile?: string | null): boolean {
-  const raw = (urlOrFile || '').trim();
-  if (!raw) return true;
-  let targetSegment = '';
-  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
-    const fileMatch = raw.match(/[?&]file=([^&]+)/i);
-    if (!fileMatch) return true;
-    targetSegment = fileMatch[1].replace(/\+/g, ' ');
-  } else {
-    const withoutRev = raw.split('/revision/')[0].split(/[?#]/)[0];
-    targetSegment = withoutRev.split('/').pop() || withoutRev;
-  }
-  let decoded = targetSegment;
-  try {
-    decoded = decodeURIComponent(targetSegment);
-  } catch {
-    // keep raw
-  }
-  const clean = decoded
-    .replace(/^(?:File|Image):/i, '')
-    .replace(/\u00A0/g, ' ')
-    .trim();
-  if (!clean) return true;
-  if (LEGACY_PLACEHOLDER_RE.test(clean)) return true;
-  return DISALLOWED_CARD_ICON_RE.test(clean);
+  const target = parseArtworkTarget(urlOrFile);
+  if (target.kind === 'empty' || target.kind === 'data_svg') return true;
+  if (target.kind === 'fallback_proxy' || target.kind === 'url_without_filename') return false;
+  return isDisallowedArtworkFileName(target.fileName);
 }
 
 const CLIENT_EMBEDDED_CARD_NUMBER_RE =
@@ -768,8 +744,7 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
     const baseName = trimmed.slice('/images/'.length).trim();
     const usableFile =
       baseName &&
-      !LEGACY_PLACEHOLDER_RE.test(baseName) &&
-      !DISALLOWED_CARD_ICON_RE.test(baseName) &&
+      !isDisallowedArtworkFileName(baseName) &&
       !doesFileCardNumberConflict(baseName, meta.fallback)
         ? baseName
         : undefined;
@@ -778,7 +753,7 @@ function normalizeCandidateSrc(rawUrl: string, card: BattleSpiritsCard): string 
 
   if (!trimmed.startsWith('/')) {
     const usableFile =
-      !DISALLOWED_CARD_ICON_RE.test(trimmed) &&
+      !isDisallowedArtworkFileName(trimmed) &&
       !doesFileCardNumberConflict(trimmed, meta.fallback)
         ? trimmed
         : undefined;

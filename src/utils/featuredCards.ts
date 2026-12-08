@@ -1,4 +1,5 @@
 import { BattleSpiritsCard, FormatFilter, ProductSet } from '../types/card';
+import { isPlaceholderArtworkUrl } from './cardCompletion';
 import {
   matchesFormatFilter,
   normalizeCardColors,
@@ -12,25 +13,27 @@ export type FeaturedCardsMode = 'random' | 'latest';
 export const DEFAULT_FEATURED_MODE: FeaturedCardsMode = 'random';
 export const DEFAULT_FEATURED_CARD_COUNT = 8;
 
-/**
- * Indonesia Western Time (WIB / Asia/Jakarta) is fixed at UTC+07:00 year-round (no DST).
- * Rotation boundaries occur strictly at 00:00, 06:00, 12:00, and 18:00 WIB.
- */
-export const WIB_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
-export const ROTATION_INTERVAL_MS = 6 * 60 * 60 * 1000;
-export const WIB_ROTATION_HOURS = [0, 6, 12, 18] as const;
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
-export type WibRotationHour = (typeof WIB_ROTATION_HOURS)[number];
-
-export interface WibRotationWindow {
-  windowIndex: number;
+export interface DailyRotationWindow {
+  dateKey: string;
   windowStartMs: number;
   nextRotationMs: number;
-  windowHourWib: WibRotationHour;
-  nextHourWib: WibRotationHour;
-  windowDateWib: string;
   windowKey: string;
-  windowStartLabel: string;
+  dateLabel: string;
   nextRotationLabel: string;
 }
 
@@ -39,44 +42,56 @@ function pad2(n: number): string {
 }
 
 /**
- * Computes the active fixed 6-hour WIB (Asia/Jakarta) rotation window for a given epoch ms.
- * Windows align strictly to 00:00, 06:00, 12:00, and 18:00 WIB.
+ * Computes the user's local calendar date key (YYYY-MM-DD) for a given timestamp.
+ * Uses local calendar components consistently to avoid timezone-related premature or delayed rotation.
  */
-export function getWibRotationWindow(nowMs: number = Date.now()): WibRotationWindow {
+export function getLocalCalendarDateKey(nowMs: number = Date.now()): string {
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const wibEpochMs = safeNow + WIB_UTC_OFFSET_MS;
-  const windowIndex = Math.floor(wibEpochMs / ROTATION_INTERVAL_MS);
-  const windowStartMs = windowIndex * ROTATION_INTERVAL_MS - WIB_UTC_OFFSET_MS;
-  const nextRotationMs = (windowIndex + 1) * ROTATION_INTERVAL_MS - WIB_UTC_OFFSET_MS;
+  const d = new Date(safeNow);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
 
-  const wibStartDate = new Date(windowStartMs + WIB_UTC_OFFSET_MS);
-  const year = wibStartDate.getUTCFullYear();
-  const month = pad2(wibStartDate.getUTCMonth() + 1);
-  const day = pad2(wibStartDate.getUTCDate());
-  const rawHour = wibStartDate.getUTCHours();
-  const windowHourWib = (Math.floor(rawHour / 6) * 6) as WibRotationHour;
-  const nextHourWib = (((windowHourWib + 6) % 24) as WibRotationHour);
+export function parseLocalDateKeyStartMs(dateKey: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateKey || '').trim());
+  if (!m) return Date.now();
+  const year = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const ts = new Date(year, month, day, 0, 0, 0, 0).getTime();
+  return Number.isFinite(ts) ? ts : Date.now();
+}
 
-  const windowDateWib = `${year}-${month}-${day}`;
-  const windowHourStr = pad2(windowHourWib);
-  const nextHourStr = pad2(nextHourWib);
+/**
+ * Computes the active daily rotation window aligned strictly to the user's local calendar day
+ * (00:00:00.000 local time through next local midnight, DST-safe).
+ */
+export function getDailyRotationWindow(nowMs: number = Date.now()): DailyRotationWindow {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const d = new Date(safeNow);
+  const year = d.getFullYear();
+  const month = d.getMonth();
+  const day = d.getDate();
+
+  const windowStartMs = new Date(year, month, day, 0, 0, 0, 0).getTime();
+  const nextDate = new Date(year, month, day + 1, 0, 0, 0, 0);
+  const nextRotationMs = nextDate.getTime();
+  const dateKey = `${year}-${pad2(month + 1)}-${pad2(day)}`;
+  const dateLabel = `${SHORT_MONTHS[month]} ${day}, ${year}`;
+  const nextRotationLabel = `${SHORT_MONTHS[nextDate.getMonth()]} ${nextDate.getDate()}, ${nextDate.getFullYear()}`;
 
   return {
-    windowIndex,
+    dateKey,
     windowStartMs,
     nextRotationMs,
-    windowHourWib,
-    nextHourWib,
-    windowDateWib,
-    windowKey: `${windowDateWib}T${windowHourStr}:00+07:00`,
-    windowStartLabel: `${windowHourStr}:00 WIB`,
-    nextRotationLabel: `${nextHourStr}:00 WIB`,
+    windowKey: dateKey,
+    dateLabel,
+    nextRotationLabel,
   };
 }
 
-export function getMillisecondsUntilNextWibRotation(nowMs: number = Date.now()): number {
+export function getMillisecondsUntilNextDailyRotation(nowMs: number = Date.now()): number {
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const window = getWibRotationWindow(safeNow);
+  const window = getDailyRotationWindow(safeNow);
   return Math.max(1000, window.nextRotationMs - safeNow + 50);
 }
 
@@ -180,6 +195,8 @@ export function isEligibleFeaturedCard(card: Partial<BattleSpiritsCard> | null |
   if (!Array.isArray(card.formats) || card.formats.length === 0) return false;
   if (normalizeCardColors(card).length === 0) return false;
   if (normalizeCardTypes(card).length === 0) return false;
+  if (card.artworkStatus === 'unavailable' || card.artworkStatus === 'broken') return false;
+  if (isPlaceholderArtworkUrl(card.artworkImage)) return false;
 
   return true;
 }
@@ -294,7 +311,7 @@ export function selectRandomFeaturedCards(
     format?: FormatFilter;
     count?: number;
     nowMs?: number;
-    window?: WibRotationWindow;
+    window?: DailyRotationWindow;
     rng?: () => number;
     excludeIds?: Set<string>;
     groupByMemberId?: Record<string, { canonicalId: string }>;
@@ -305,11 +322,11 @@ export function selectRandomFeaturedCards(
   const count = Math.max(0, options.count ?? DEFAULT_FEATURED_CARD_COUNT);
   if (count === 0) return [];
 
-  const rotationWindow = options.window ?? getWibRotationWindow(options.nowMs);
+  const rotationWindow = options.window ?? getDailyRotationWindow(options.nowMs);
   const rng =
     options.rng ??
     createDeterministicRng(
-      `spiritsdex:featured:random:v2|${rotationWindow.windowKey}|${format}`
+      `spiritsdex:featured:random:v3|${rotationWindow.dateKey}|${format}`
     );
 
   let pool = collectEligibleFormatPool(cards, format, {
@@ -343,7 +360,7 @@ export function selectLatestFeaturedCards(
     format?: FormatFilter;
     count?: number;
     nowMs?: number;
-    window?: WibRotationWindow;
+    window?: DailyRotationWindow;
     respectRotationWindow?: boolean;
     productSets?: ProductSet[];
     releaseRankBySetCode?: Map<string, number>;
@@ -355,12 +372,12 @@ export function selectLatestFeaturedCards(
   const count = Math.max(0, options.count ?? DEFAULT_FEATURED_CARD_COUNT);
   if (count === 0) return [];
 
-  const rotationWindow = options.window ?? getWibRotationWindow(options.nowMs);
+  const rotationWindow = options.window ?? getDailyRotationWindow(options.nowMs);
   const respectWindow = options.respectRotationWindow !== false;
   const cutoffMs = rotationWindow.windowStartMs;
 
   const rawPool = collectEligibleFormatPool(cards, format);
-  // Cards imported after the current 6-hour rotation boundary wait until the next scheduled rotation
+  // Cards imported after today's local midnight boundary wait until the next daily rotation
   const pool = respectWindow
     ? rawPool.filter((card) => {
         const ts = getCardCreationTimestampMs(card);
@@ -417,7 +434,7 @@ export function selectFeaturedCards(
     format?: FormatFilter;
     count?: number;
     nowMs?: number;
-    window?: WibRotationWindow;
+    window?: DailyRotationWindow;
     respectRotationWindow?: boolean;
     rng?: () => number;
     productSets?: ProductSet[];
@@ -426,7 +443,7 @@ export function selectFeaturedCards(
     canonicalIdByMemberId?: Record<string, string>;
   }
 ): BattleSpiritsCard[] {
-  const rotationWindow = options.window ?? getWibRotationWindow(options.nowMs);
+  const rotationWindow = options.window ?? getDailyRotationWindow(options.nowMs);
   if (options.mode === 'latest') {
     return selectLatestFeaturedCards(cards, { ...options, window: rotationWindow });
   }

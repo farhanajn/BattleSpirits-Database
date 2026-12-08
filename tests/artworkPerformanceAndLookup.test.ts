@@ -15,11 +15,14 @@ import {
 } from '../server/wikiService.ts';
 import {
   getManualWikiMapping,
+  isValidManualArtworkUrl,
   isValidManualFileName,
   MANUAL_WIKI_MAPPINGS,
+  validateManualWikiMappingEntry,
 } from '../src/utils/ManualWikiMapping.ts';
 import {
   getCachedResolvedCardUrl,
+  getCardLookupKey,
   isCardSessionLookupFailed,
   isNonCardArtworkUrlOrFile,
   resetWikiImageClientCachesForTests,
@@ -1075,3 +1078,272 @@ test('16. CardArtwork renders clear Artwork Unavailable indicator on failed fall
     resetWikiImageClientCachesForTests();
   }
 });
+
+test('17. Standardized cross-module artwork & ManualWikiMapping URL validators reject encoded/proxy/revision icons consistently and accept valid card art', async () => {
+  const { extractArtworkFileParam, isPlaceholderArtworkUrl } = await import(
+    '../src/utils/cardCompletion.ts'
+  );
+
+  const disallowedUrls = [
+    '/api/wiki/image?file=Main1.png',
+    '/api/wiki/image?file=Six-color+core.png',
+    '/api/wiki/image?file=Six-color%20core.png',
+    '/api/wiki/image?file=Burst1.png&fallback=BS01-001',
+    '/api/wiki/image?file=SoulBurst1.png',
+    'https://static.wikia.nocookie.net/battle-spirits/images/1/11/Main1.png/revision/latest',
+    'https://static.wikia.nocookie.net/battle-spirits/images/c/cd/Six-color_core.png/revision/latest',
+    'https://static.wikia.nocookie.net/battle-spirits/images/a/ab/Burst1.png/revision/latest?cb=20250101',
+    'https://static.wikia.nocookie.net/battle-spirits/images/b/bc/SoulBurst1.png/revision/latest',
+  ];
+
+  for (const url of disallowedUrls) {
+    assert.equal(isValidManualArtworkUrl(url), false, `isValidManualArtworkUrl must reject ${url}`);
+    assert.equal(isNonCardWikiIcon(url), true, `isNonCardWikiIcon must reject ${url}`);
+    assert.equal(isNonCardArtworkUrlOrFile(url), true, `isNonCardArtworkUrlOrFile must reject ${url}`);
+    assert.equal(isPlaceholderArtworkUrl(url), true, `isPlaceholderArtworkUrl must reject ${url}`);
+    assert.equal(isValidManualFileName(url), false, `isValidManualFileName must reject URL ${url}`);
+  }
+
+  const disallowedFiles = [
+    'Main1.png',
+    'Main1%2Epng',
+    'File%3AMain1.png',
+    'Six-color+core.png',
+    'Six-color%20core.png',
+    'Burst1.png',
+    'SoulBurst1.png',
+  ];
+
+  for (const file of disallowedFiles) {
+    assert.equal(isNonCardWikiIcon(file), true, `server must reject ${file}`);
+    assert.equal(isCardArtworkFile(file), false, `isCardArtworkFile must reject ${file}`);
+    assert.equal(isNonCardArtworkUrlOrFile(file), true, `client must reject ${file}`);
+    assert.equal(isPlaceholderArtworkUrl(file), true, `cardCompletion must reject ${file}`);
+    assert.equal(isValidManualFileName(file), false, `isValidManualFileName must reject ${file}`);
+    assert.equal(isValidManualArtworkUrl(file), false, `bare filename ${file} is not a valid URL`);
+  }
+
+  // Fallback-only proxy URLs without file= are handled consistently across validators (not classified as UI icons)
+  const fallbackOnlyProxy = '/api/wiki/image?fallback=BSC49-088';
+  assert.equal(isNonCardWikiIcon(fallbackOnlyProxy), false);
+  assert.equal(isNonCardArtworkUrlOrFile(fallbackOnlyProxy), false);
+  assert.equal(isPlaceholderArtworkUrl(fallbackOnlyProxy), false);
+  assert.equal(isValidManualArtworkUrl(fallbackOnlyProxy), true);
+  assert.equal(extractArtworkFileParam(fallbackOnlyProxy), '');
+
+  const validArtworkUrls = [
+    '/api/wiki/image?file=Set+arrow.png&fallback=BS45-096',
+    '/api/wiki/image?file=BSC49-088.png&fallback=BSC49-088',
+    'https://static.wikia.nocookie.net/battle-spirits/images/8/88/BSC49-088.png/revision/latest',
+    'https://static.wikia.nocookie.net/battle-spirits/images/a/a0/Neo_Mother_Core.png',
+  ];
+  for (const url of validArtworkUrls) {
+    assert.equal(isValidManualArtworkUrl(url), true, `isValidManualArtworkUrl must allow ${url}`);
+    assert.equal(isNonCardWikiIcon(url), false, `isNonCardWikiIcon must allow ${url}`);
+    assert.equal(isNonCardArtworkUrlOrFile(url), false, `isNonCardArtworkUrlOrFile must allow ${url}`);
+    assert.equal(isPlaceholderArtworkUrl(url), false, `isPlaceholderArtworkUrl must allow ${url}`);
+  }
+
+  const validCardFiles = [
+    'Set arrow.png',
+    'Neo_Mother_Core.png',
+    'Healing_Gem.png',
+    'Vacuum_Symbol.png',
+    'Button_Dragon.png',
+    'Red_Flash.png',
+    'The_Mark.png',
+    'Soul_Core_Dragon.png',
+    'BSC49-088.png',
+  ];
+  for (const valid of validCardFiles) {
+    assert.equal(isNonCardWikiIcon(valid), false, `server must allow ${valid}`);
+    assert.equal(isCardArtworkFile(valid), true, `isCardArtworkFile must allow ${valid}`);
+    assert.equal(isNonCardArtworkUrlOrFile(valid), false, `client must allow ${valid}`);
+    assert.equal(isPlaceholderArtworkUrl(valid), false, `cardCompletion must allow ${valid}`);
+    assert.equal(isValidManualFileName(valid), true, `isValidManualFileName must allow ${valid}`);
+  }
+
+  for (const entry of MANUAL_WIKI_MAPPINGS) {
+    const check = validateManualWikiMappingEntry(entry);
+    assert.equal(check.valid, true, `Existing MANUAL_WIKI_MAPPINGS entry failed: ${check.reason}`);
+  }
+});
+
+test('18. Unnormalized CardDetailSheet card with /api/wiki/image?file=Main1.png preserves retry/recovery and valid fallback/gallery art', async () => {
+  resetWikiImageClientCachesForTests();
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { CardDetailSheet } = await import('../src/components/CardDetailSheet.tsx');
+  const { markCardSessionLookupFailed } = await import('../src/utils/wikiImageClient.ts');
+
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as { window?: unknown }).window;
+  const origLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+
+  (globalThis as { window?: unknown }).window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  };
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+
+  try {
+    const unnormalizedCard = makeCard({
+      id: '26rsd11-011-unnorm',
+      cardNumber: '26RSD11-011',
+      setCode: '26RSD11',
+      name: 'Flower Telling',
+      wikiTitle: 'Flower Telling',
+      artworkImage: '/api/wiki/image?file=Main1.png',
+      artworkStatus: 'unavailable',
+      artworkVerified: false,
+      galleryImages: [],
+    });
+
+    // 1. Before session failure, CardDetailSheet strips Main1.png so CardArtwork can retry lookup
+    const retryableHtml = renderToStaticMarkup(
+      React.createElement(CardDetailSheet, {
+        card: unnormalizedCard,
+        deckQty: 0,
+        activeDeckName: 'Test Deck',
+        activeDeckFormat: 'Eternal',
+        onClose: () => {},
+        onUpdateDeckQty: () => {},
+      })
+    );
+    assert.equal(retryableHtml.includes('Main1.png'), false);
+    assert.match(retryableHtml, /<img /);
+    assert.match(retryableHtml, /Artwork unavailable on Battle Spirits Wiki\./);
+
+    // 2. When session lookup failed, unnormalized artworkImage must NOT suppress Artwork Unavailable state
+    markCardSessionLookupFailed(unnormalizedCard, 'Unavailable on Wiki');
+    const failedHtml = renderToStaticMarkup(
+      React.createElement(CardDetailSheet, {
+        card: unnormalizedCard,
+        deckQty: 0,
+        activeDeckName: 'Test Deck',
+        activeDeckFormat: 'Eternal',
+        onClose: () => {},
+        onUpdateDeckQty: () => {},
+      })
+    );
+    assert.match(failedHtml, /data-testid="artwork-unavailable-indicator"/);
+    assert.match(failedHtml, /Artwork Unavailable/);
+    assert.equal(failedHtml.includes('Main1.png'), false);
+
+    // 3. When resolved recovery exists in client cache, normalizing poisoned artworkImage allows recovery src to render
+    resetWikiImageClientCachesForTests();
+    const cleanUnnormCard = { ...unnormalizedCard, artworkImage: '' };
+    store.set(
+      'spiritsdex_wiki_resolved_url_v2',
+      JSON.stringify({
+        [getCardLookupKey(cleanUnnormCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/26RSD11-011.png',
+          proxyUrl: '/api/wiki/image?file=26RSD11-011.png&fallback=26RSD11-011',
+          resolvedFile: '26RSD11-011.png',
+          resolvedTitle: 'Flower Telling',
+          e: Date.now() + 60_000,
+        },
+      })
+    );
+    const recoveredHtml = renderToStaticMarkup(
+      React.createElement(CardDetailSheet, {
+        card: unnormalizedCard,
+        deckQty: 0,
+        activeDeckName: 'Test Deck',
+        activeDeckFormat: 'Eternal',
+        onClose: () => {},
+        onUpdateDeckQty: () => {},
+      })
+    );
+    assert.match(recoveredHtml, /file=26RSD11-011\.png/);
+    assert.equal(recoveredHtml.includes('Main1.png'), false);
+
+    // 4. Valid primary and gallery artwork remain preserved
+    const validCard = makeCard({
+      id: 'bs09-x35',
+      cardNumber: 'BS09-X35',
+      name: 'Siegwurm Nova',
+      artworkImage: '/api/wiki/image?file=BS09-X35.jpg',
+      artworkVerified: true,
+      artworkStatus: 'verified',
+      galleryImages: [
+        { url: '/api/wiki/image?file=BS09-X35.jpg', caption: 'Original Art' },
+        { url: '/api/wiki/image?file=BS09-X35-Alt.jpg', caption: 'Parallel Art' },
+      ],
+    });
+    const validDetailHtml = renderToStaticMarkup(
+      React.createElement(CardDetailSheet, {
+        card: validCard,
+        deckQty: 0,
+        activeDeckName: 'Test Deck',
+        activeDeckFormat: 'Eternal',
+        onClose: () => {},
+        onUpdateDeckQty: () => {},
+      })
+    );
+    assert.match(validDetailHtml, /file=BS09-X35\.jpg/);
+    assert.match(validDetailHtml, /file=BS09-X35-Alt\.jpg/);
+  } finally {
+    resetWikiImageClientCachesForTests();
+    (globalThis as { window?: unknown }).window = origWindow;
+    (globalThis as { localStorage?: unknown }).localStorage = origLocalStorage;
+  }
+});
+
+test('19. Standardized validators introduce zero false positives across public/cards.json', async () => {
+  const fs = await import('node:fs');
+  const { extractArtworkFileParam, isPlaceholderArtworkUrl } = await import(
+    '../src/utils/cardCompletion.ts'
+  );
+  const raw = JSON.parse(fs.readFileSync(new URL('../public/cards.json', import.meta.url), 'utf8'));
+  const cards: BattleSpiritsCard[] = Array.isArray(raw) ? raw : raw.cards || [];
+  assert.ok(cards.length > 2000);
+
+  const rejectedFiles = new Set<string>();
+  for (const card of cards) {
+    const urls = [card.artworkImage, ...(card.galleryImages || []).map((g) => g?.url)].filter(
+      Boolean
+    ) as string[];
+    for (const u of urls) {
+      const f = extractArtworkFileParam(u);
+      if (
+        f &&
+        (!isCardArtworkFile(f) ||
+          isNonCardWikiIcon(u) ||
+          isPlaceholderArtworkUrl(u) ||
+          isNonCardArtworkUrlOrFile(u))
+      ) {
+        rejectedFiles.add(f);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    Array.from(rejectedFiles).sort(),
+    [],
+    'Post-repair public/cards.json must contain zero disallowed UI/timing icons'
+  );
+
+  // Also confirm standardized validators reject known Wiki UI/timing icons directly
+  for (const iconFile of ['Burst1.png', 'Main1.png', 'SoulBurst1.png', 'Six-color core.png']) {
+    const proxyUrl = `/api/wiki/image?file=${encodeURIComponent(iconFile)}`;
+    assert.equal(isCardArtworkFile(iconFile), false, `${iconFile} must fail isCardArtworkFile`);
+    assert.equal(isNonCardWikiIcon(proxyUrl), true, `${iconFile} must match isNonCardWikiIcon`);
+    assert.equal(
+      isNonCardArtworkUrlOrFile(proxyUrl),
+      true,
+      `${iconFile} must match isNonCardArtworkUrlOrFile`
+    );
+  }
+});
+

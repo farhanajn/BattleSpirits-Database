@@ -132,7 +132,7 @@ test('selectLatestFeaturedCards strictly sorts by actual database creation/impor
     name: 'Legacy BS01 Without Timestamp',
   });
 
-  const afterImportWindowMs = Date.parse('2026-11-25T00:00:00+07:00');
+  const afterImportWindowMs = new Date(2026, 10, 25, 0, 0, 0).getTime();
   const ordered = selectLatestFeaturedCards(
     [
       legacyNoTimestampOldSet,
@@ -181,7 +181,7 @@ test('selectLatestFeaturedCards strictly sorts by actual database creation/impor
   );
 });
 
-test('CatalogMenuView renders shared 6-hour Featured Cards schedule, removes Browse by Attribute and Refresh, and hides mode controls from non-admins', () => {
+test('CatalogMenuView renders daily local Featured Cards schedule, removes Browse by Attribute and Refresh, and hides mode controls from non-admins', () => {
   const cardsById: Record<string, BattleSpiritsCard> = {};
   for (const c of BATTLE_SPIRITS_CARDS) {
     cardsById[c.id] = c;
@@ -198,7 +198,7 @@ test('CatalogMenuView renders shared 6-hour Featured Cards schedule, removes Bro
       authReady: true,
       isAdmin: false,
       sharedFeaturedMode: 'random',
-      rotationNowMs: Date.parse('2026-11-24T09:15:00+07:00'),
+      rotationNowMs: new Date(2026, 10, 24, 9, 15, 0).getTime(),
       onChangeFormat: () => {},
       onOpenSetInSearch: () => {},
       onOpenSearch: () => {},
@@ -215,7 +215,7 @@ test('CatalogMenuView renders shared 6-hour Featured Cards schedule, removes Bro
   assert.equal(
     html.includes('Shuffle featured cards'),
     false,
-    'Client-side Refresh/Shuffle button must be removed so selection stays fixed for 6 hours'
+    'Client-side Refresh/Shuffle button must be removed so selection stays fixed all day'
   );
   assert.equal(
     html.includes('aria-label="Featured cards display mode"'),
@@ -223,7 +223,7 @@ test('CatalogMenuView renders shared 6-hour Featured Cards schedule, removes Bro
     'Non-admin users must NOT see Featured Cards mode switcher controls'
   );
   assert.ok(html.includes('Featured Cards'), 'Featured Cards section must render');
-  assert.ok(html.includes('12:00 WIB'), 'Next 6-hour WIB rotation boundary must render');
+  assert.ok(html.includes('Daily Rotation · Nov 24, 2026'), 'Daily local rotation date must render');
   assert.ok(html.includes('All Product Sets Directory'), 'Product Sets Directory must remain intact');
 });
 

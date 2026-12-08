@@ -76,3 +76,39 @@ export function broadcastSharedFeaturedConfig(config: SharedFeaturedConfigState)
     // ignore environments without CustomEvent
   }
 }
+
+/**
+ * Subscribes locally to Featured Cards mode updates via cached storage and tab/window events
+ * without opening any Firestore listener or issuing cloud reads.
+ */
+export function subscribeToLocalSharedFeaturedConfig(
+  onChange: (config: SharedFeaturedConfigState) => void
+): () => void {
+  onChange(readCachedSharedFeaturedConfig());
+
+  const handleLocalBroadcast = (event: Event) => {
+    const custom = event as CustomEvent<SharedFeaturedConfigState>;
+    if (custom?.detail && (custom.detail.mode === 'random' || custom.detail.mode === 'latest')) {
+      onChange(custom.detail);
+    }
+  };
+
+  const handleStorageSync = (event: StorageEvent) => {
+    if (event.key === SHARED_FEATURED_CONFIG_CACHE_KEY) {
+      onChange(readCachedSharedFeaturedConfig());
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener(SHARED_FEATURED_CONFIG_EVENT, handleLocalBroadcast);
+    window.addEventListener('storage', handleStorageSync);
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(SHARED_FEATURED_CONFIG_EVENT, handleLocalBroadcast);
+      window.removeEventListener('storage', handleStorageSync);
+    }
+  };
+}
+

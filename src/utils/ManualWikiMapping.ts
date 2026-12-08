@@ -29,11 +29,112 @@ export interface ManualMappingLookupQuery {
   isRevival?: boolean;
 }
 
-const DISALLOWED_ICON_RE =
-  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)|^(?:core|symbol|gem|ex[_\s]*symbol)(?:[_\s-]*\d+)?\.(?:png|jpe?g|webp|gif|svg)$|(?:^|[_/\s:-])(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\d+)[_\s-]*color(?:ed)?)[_\s-]+(?:core|symbol|gem|ex[_\s]+symbol)(?:[_\s.-]|$)|(?:^|[_/\s:-])(?:reduction|main[_\s-]?\d*|flash[_\s-]?\d*|(?:soul[_\s-]*)?burst[_\s-]?\d+|(?:soul[_\s-]*)?bursticon|burst_?mark|mirage[_\s-]?\d*|contract[_\s-]?\d*|flag[_\s-]?\d*|lv\d+|block[_\s]?\d*|rarity|icon|banner|logo|mini|mark|counter|button|template|placeholder|no[_\s-]?image|image[_\s-]?unavailable)\d*\.(?:png|jpe?g|webp|gif|svg)$|^(?:(?:left|right|up|down|next|prev|back)[_\s-]*)?arrow\d*\.(?:png|jpe?g|webp|gif|svg)$|(?:stan_?soul_?core|soul_?core|ex_?symbol|reduction\.png|rarity_|(?:^|[_/\s-])button\d*\.(?:png|jpe?g|webp|gif|svg)|(?:^|[_/\s-])banner\.(?:jpe?g|png|webp|gif))/i;
+const IMG_EXT_RE_SOURCE = String.raw`\.(?:png|jpe?g|webp|gif|svg)$`;
+
+export const LEGACY_PLACEHOLDER_ARTWORK_RE =
+  /^bs_(?:red_dragon|purple_phantom|white_mecha|yellow_seraph|green_beast|blue_titan|contract_|standard_banner|arcane_magic|relic_brave)/i;
+
+const DISALLOWED_WIKI_ICON_FILENAME_RE = new RegExp(
+  [
+    LEGACY_PLACEHOLDER_ARTWORK_RE.source,
+    `^(?:core|symbol|gem|ex[_\\s-]*symbol|(?:stan[_\\s-]*)?soul[_\\s-]*core|reduction)(?:[_\\s-]*\\d+)?${IMG_EXT_RE_SOURCE}`,
+    `^(?:stan|red|purple|white|yellow|green|blue|gold|god|soul|ultimate|omni|all|colorless|multi|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|dual|multi|all|omni|rainbow|\\d+)[_\\s-]*color(?:ed)?)[_\\s-]+(?:core|symbol|gem|ex[_\\s-]+symbol)(?:[_\\s-]*\\d+)?${IMG_EXT_RE_SOURCE}`,
+    `^(?:main[_\\s-]*\\d*|flash[_\\s-]*\\d*|(?:soul[_\\s-]*)?burst[_\\s-]*\\d+|(?:soul[_\\s-]*)?burst[_\\s-]*icon|burst[_\\s-]*mark|mirage[_\\s-]*\\d*|contract[_\\s-]*\\d*|flag[_\\s-]*\\d*|lv\\d+|block[_\\s-]*\\d*|rarity(?:[_\\s-]+[a-z0-9]+)?|icon|banner|logo|mini|mark|counter|button\\d*|template|placeholder|no[_\\s-]*image|image[_\\s-]*unavailable|(?:(?:left|right|up|down|next|prev|back|wiki|site|ui|menu|close|search)[_\\s-]+)(?:button|banner)|(?:(?:left|right|up|down|next|prev|back)[_\\s-]*)?arrow)\\d*${IMG_EXT_RE_SOURCE}`,
+    `(?:^|[_\\s-])(?:template|placeholder|no[_\\s-]*image|image[_\\s-]*unavailable|wiki[_\\s-]*icon|site[_\\s-]*logo)\\d*${IMG_EXT_RE_SOURCE}`,
+  ].join('|'),
+  'i'
+);
 
 const INVALID_TITLE_NAMESPACE_RE =
   /^(?:Category|File|Image|Template|User|Talk|Help|Module|MediaWiki|Special):/i;
+
+export interface ParsedArtworkTarget {
+  kind: 'empty' | 'data_svg' | 'fallback_proxy' | 'file' | 'url_without_filename';
+  fileName: string;
+}
+
+export function decodeArtworkAssetName(rawSegment?: string | null): string {
+  const trimmed = (rawSegment || '').trim();
+  if (!trimmed) return '';
+  const plusNormalized = trimmed.replace(/\+/g, ' ');
+  let decoded = plusNormalized;
+  if (/%[0-9A-Fa-f]{2}/.test(plusNormalized)) {
+    try {
+      decoded = decodeURIComponent(plusNormalized);
+    } catch {
+      decoded = plusNormalized;
+    }
+  }
+  return decoded
+    .replace(/^(?:File|Image):/i, '')
+    .replace(/\u00A0/g, ' ')
+    .trim();
+}
+
+export function parseArtworkTarget(rawInput?: string | null): ParsedArtworkTarget {
+  const raw = (rawInput || '').trim();
+  if (!raw) return { kind: 'empty', fileName: '' };
+  if (/^data:image\/svg\+xml/i.test(raw)) return { kind: 'data_svg', fileName: '' };
+  if (/^(?:data:|blob:)/i.test(raw)) return { kind: 'url_without_filename', fileName: '' };
+
+  if (raw.startsWith('/api/wiki/image') || /[?&]file=/i.test(raw)) {
+    let rawFileParam: string | null = null;
+    let hasLookupFallbackParams = false;
+    try {
+      const parsed = new URL(raw, 'http://localhost');
+      rawFileParam = parsed.searchParams.get('file');
+      hasLookupFallbackParams = ['fallback', 'title', 'name', 'jp', 'jpName', 'set', 'setCode', 'id'].some(
+        (key) => Boolean(parsed.searchParams.get(key)?.trim())
+      );
+    } catch {
+      const m = raw.match(/[?&]file=([^&#]+)/i);
+      rawFileParam = m ? m[1] : null;
+      hasLookupFallbackParams = /[?&](?:fallback|title|name|jp|jpName|set|setCode|id)=/i.test(raw);
+    }
+
+    if (rawFileParam !== null) {
+      const cleanFile = decodeArtworkAssetName(rawFileParam);
+      if (!cleanFile) return { kind: 'empty', fileName: '' };
+      return { kind: 'file', fileName: cleanFile };
+    }
+
+    if (raw.startsWith('/api/wiki/image')) {
+      return hasLookupFallbackParams
+        ? { kind: 'fallback_proxy', fileName: '' }
+        : { kind: 'empty', fileName: '' };
+    }
+  }
+
+  if (raw.startsWith('/images/')) {
+    const cleanFile = decodeArtworkAssetName(raw.slice('/images/'.length).split(/[?#]/)[0]);
+    return cleanFile ? { kind: 'file', fileName: cleanFile } : { kind: 'empty', fileName: '' };
+  }
+
+  if (/^https?:\/\//i.test(raw)) {
+    const withoutRevision = raw.split('/revision/')[0].split(/[?#]/)[0];
+    let pathSegment = '';
+    try {
+      const parsed = new URL(withoutRevision);
+      const cleanPath = parsed.pathname.split('/revision/')[0];
+      pathSegment = cleanPath.split('/').pop() || '';
+    } catch {
+      pathSegment = withoutRevision.split('/').pop() || '';
+    }
+    const cleanFile = decodeArtworkAssetName(pathSegment);
+    return cleanFile
+      ? { kind: 'file', fileName: cleanFile }
+      : { kind: 'url_without_filename', fileName: '' };
+  }
+
+  const cleanBare = decodeArtworkAssetName(raw);
+  return cleanBare ? { kind: 'file', fileName: cleanBare } : { kind: 'empty', fileName: '' };
+}
+
+export function isDisallowedArtworkFileName(fileName?: string | null): boolean {
+  const clean = decodeArtworkAssetName(fileName);
+  if (!clean) return true;
+  return DISALLOWED_WIKI_ICON_FILENAME_RE.test(clean);
+}
 
 function normCode(raw?: string): string {
   return (raw || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -50,10 +151,20 @@ function normText(raw?: string): string {
 export function isValidManualArtworkUrl(rawUrl?: string): boolean {
   const clean = (rawUrl || '').trim();
   if (!clean) return false;
-  if (DISALLOWED_ICON_RE.test(clean)) return false;
 
   if (clean.startsWith('/api/wiki/image')) {
-    return clean.length > '/api/wiki/image'.length;
+    try {
+      const parsed = new URL(clean, 'http://localhost');
+      if (parsed.pathname !== '/api/wiki/image') return false;
+      const target = parseArtworkTarget(clean);
+      if (target.kind === 'file') {
+        if (!/\.(?:png|jpe?g|webp|gif|svg)$/i.test(target.fileName)) return false;
+        return !isDisallowedArtworkFileName(target.fileName);
+      }
+      return target.kind === 'fallback_proxy';
+    } catch {
+      return false;
+    }
   }
 
   try {
@@ -61,7 +172,12 @@ export function isValidManualArtworkUrl(rawUrl?: string): boolean {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return false;
     }
-    return Boolean(parsed.hostname);
+    if (!parsed.hostname) return false;
+    const target = parseArtworkTarget(clean);
+    if (target.kind === 'file' && isDisallowedArtworkFileName(target.fileName)) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -76,12 +192,13 @@ export function isValidManualWikiTitle(rawTitle?: string): boolean {
 }
 
 export function isValidManualFileName(rawFile?: string): boolean {
-  const clean = (rawFile || '')
-    .trim()
-    .replace(/^File:/i, '')
-    .trim();
+  const raw = (rawFile || '').trim();
+  if (!raw || /^https?:\/\//i.test(raw) || raw.includes('/') || raw.includes('\\') || raw.includes('?')) {
+    return false;
+  }
+  const clean = decodeArtworkAssetName(raw);
   if (!clean || !/\.(?:png|jpe?g|webp|gif)$/i.test(clean)) return false;
-  if (DISALLOWED_ICON_RE.test(clean)) return false;
+  if (isDisallowedArtworkFileName(clean)) return false;
   return !/[<>[\]{}|?*]/.test(clean);
 }
 
