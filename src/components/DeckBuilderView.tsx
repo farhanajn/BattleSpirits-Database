@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Minus,
@@ -51,10 +51,13 @@ import {
   parseDecklistText,
 } from '../utils/decklistImport';
 import {
-  aggregateDeckEntries,
+  aggregateDeckEntriesWithSourceIndex,
   getCardFormatLegality,
   getVerifiedCardFormats,
   type DeckCardResolutionCatalog,
+  type IndexedPreservedDeckEntry,
+  type IndexedResolvedDeckSummary,
+  type RemovePreservedDeckEntryTarget,
   type ResolvedDeckSummary,
 } from '../utils/deckCardResolution';
 
@@ -68,6 +71,90 @@ const EMPTY_DECK_SUMMARY: ResolvedDeckSummary = {
   unresolvedEntries: [],
   ambiguousEntries: [],
 };
+
+const EMPTY_INDEXED_DECK_SUMMARY: IndexedResolvedDeckSummary = {
+  summary: EMPTY_DECK_SUMMARY,
+  indexedResolutions: [],
+  indexedAmbiguousEntries: [],
+  indexedUnresolvedEntries: [],
+  indexedPreservedEntries: [],
+};
+
+function doRawEntriesMatchSnapshot(
+  current: DeckEntry[],
+  snapshot: ReadonlyArray<DeckEntry>
+): boolean {
+  if (!Array.isArray(current) || !Array.isArray(snapshot)) return false;
+  if (current.length !== snapshot.length) return false;
+  for (let i = 0; i < current.length; i++) {
+    const a = current[i];
+    const b = snapshot[i];
+    if (!a || !b) return false;
+    if (a.cardId !== b.cardId) return false;
+    if (!Object.is(a.quantity, b.quantity)) return false;
+  }
+  return true;
+}
+
+export function getDeckLegalityStatusInfo(params: {
+  activeFormat: GameFormat;
+  resolvedTotalCards: number;
+  preservedTotalCards: number;
+  hasViolations: boolean;
+  unverifiedFormatCount: number;
+}): {
+  label: string;
+  tone: 'violation' | 'incomplete' | 'review' | 'unverified' | 'legal';
+} {
+  const shortFormat = params.activeFormat === 'Standard' ? 'STD' : 'ETN';
+  if (params.hasViolations) {
+    return { label: 'Format / Copy Violation', tone: 'violation' };
+  }
+  if (params.resolvedTotalCards < 40) {
+    return {
+      label: `Need ${40 - params.resolvedTotalCards} more`,
+      tone: 'incomplete',
+    };
+  }
+  if (params.preservedTotalCards > 0) {
+    return {
+      label: 'Needs review (unresolved/ambiguous)',
+      tone: 'review',
+    };
+  }
+  if (params.unverifiedFormatCount > 0) {
+    return {
+      label: `Legality unverified (${shortFormat})`,
+      tone: 'unverified',
+    };
+  }
+  return {
+    label: `Legal (${shortFormat})`,
+    tone: 'legal',
+  };
+}
+
+function formatPreservedDiagnosticLabel(item: IndexedPreservedDeckEntry): string {
+  if (item.resolution.status === 'ambiguous') {
+    const count = item.resolution.candidates.length;
+    if (item.resolution.reason === 'direct_id_collision') {
+      return `Ambiguous · ID Collision (${count} candidates)`;
+    }
+    return `Ambiguous · Multiple Candidates (${count})`;
+  }
+  switch (item.resolution.reason) {
+    case 'dangling_alias':
+      return item.resolution.attemptedAliasTargetId
+        ? `Unresolved · Dangling Alias (${item.resolution.attemptedAliasTargetId})`
+        : 'Unresolved · Dangling Alias';
+    case 'identity_mismatch':
+      return item.resolution.attemptedAliasTargetId
+        ? `Unresolved · Identity Mismatch (${item.resolution.attemptedAliasTargetId})`
+        : 'Unresolved · Identity Mismatch';
+    default:
+      return 'Unresolved · Missing from Catalog';
+  }
+}
 
 interface DeckBuilderViewProps {
   decks: Deck[];
@@ -86,6 +173,15 @@ interface DeckBuilderViewProps {
   onRemoveIllegalCards: (deckId: string) => void;
   onDeleteDeck: (deckId: string) => void;
   onUpdateCardQty: (cardId: string, delta: number) => void;
+  onResolveAmbiguousEntry?: (
+    deckId: string,
+    rawCardId: string,
+    chosenCanonicalCardId: string
+  ) => void;
+  onRemovePreservedEntry?: (
+    deckId: string,
+    target: RemovePreservedDeckEntryTarget
+  ) => boolean | void;
   onImportDeckEntries: (options: {
     mode: 'replace' | 'merge' | 'new';
     entries: DeckEntry[];
@@ -115,6 +211,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   onRemoveIllegalCards,
   onDeleteDeck,
   onUpdateCardQty,
+  onResolveAmbiguousEntry,
+  onRemovePreservedEntry,
   onImportDeckEntries,
   onInspectCard,
   onBrowseCatalog,
@@ -145,6 +243,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRemovePreserved, setConfirmRemovePreserved] = useState<{
+    deckId: string;
+    target: RemovePreservedDeckEntryTarget;
+  } | null>(null);
   const [testingHand, setTestingHand] = useState(false);
 
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
@@ -191,10 +293,29 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   );
 
   const safeDeckEntries = Array.isArray(activeDeck?.entries) ? activeDeck.entries : [];
-  const activeDeckSummary = useMemo(
-    () => (activeDeck ? aggregateDeckEntries(safeDeckEntries, effectiveResolutionCatalog) : EMPTY_DECK_SUMMARY),
+  const activeIndexedDeckSummary = useMemo(
+    () =>
+      activeDeck
+        ? aggregateDeckEntriesWithSourceIndex(safeDeckEntries, effectiveResolutionCatalog)
+        : EMPTY_INDEXED_DECK_SUMMARY,
     [activeDeck, safeDeckEntries, effectiveResolutionCatalog]
   );
+  const activeDeckSummary = activeIndexedDeckSummary.summary;
+
+  useEffect(() => {
+    if (!confirmRemovePreserved) return;
+    if (
+      !activeDeck ||
+      activeDeck.id !== confirmRemovePreserved.deckId ||
+      !doRawEntriesMatchSnapshot(
+        safeDeckEntries,
+        confirmRemovePreserved.target.expectedEntriesSnapshot
+      )
+    ) {
+      setConfirmRemovePreserved(null);
+      onNotify?.('Preserved entry changed before removal — please review the updated entry.');
+    }
+  }, [confirmRemovePreserved, activeDeck, safeDeckEntries, onNotify]);
 
   const resolvedEntries = useMemo(
     () =>
@@ -211,6 +332,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     () => [...ambiguousEntries, ...unresolvedEntries],
     [ambiguousEntries, unresolvedEntries]
   );
+  const indexedPreservedEntries = activeIndexedDeckSummary.indexedPreservedEntries;
   const preservedTotalCards =
     activeDeckSummary.ambiguousTotalCards + activeDeckSummary.unresolvedTotalCards;
 
@@ -234,7 +356,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const totalCards = activeDeckSummary.rawTotalCards;
   const resolvedTotalCards = activeDeckSummary.resolvedTotalCards;
   const targetMin = 40;
-  const progressPct = Math.min(100, Math.round((totalCards / targetMin) * 100));
+  const progressPct = Math.min(100, Math.round((resolvedTotalCards / targetMin) * 100));
 
   const [selectedCostBucket, setSelectedCostBucket] = useState<number | null>(null);
 
@@ -462,13 +584,14 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     setImporting(false);
   };
 
-  const deckStatusLabel = hasViolations
-    ? 'Format / Copy Violation'
-    : totalCards >= 40
-    ? unverifiedFormatEntries.length > 0
-      ? `Legality unverified (${activeFormat === 'Standard' ? 'STD' : 'ETN'})`
-      : `Legal (${activeFormat === 'Standard' ? 'STD' : 'ETN'})`
-    : `Need ${40 - totalCards} more`;
+  const deckLegalityStatus = getDeckLegalityStatusInfo({
+    activeFormat,
+    resolvedTotalCards,
+    preservedTotalCards,
+    hasViolations,
+    unverifiedFormatCount: unverifiedFormatEntries.length,
+  });
+  const deckStatusLabel = deckLegalityStatus.label;
 
   return (
     <div className="space-y-5">
@@ -950,6 +1073,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                       onSelectDeck(deck.id);
                       setSelectedCostBucket(null);
                       setConfirmDeleteId(null);
+                      setConfirmRemovePreserved(null);
                       setShareUrl(null);
                       setShowImageLossWarning(false);
                     }}
@@ -1036,11 +1160,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   </div>
                   <div
                     className={`text-[11px] font-semibold ${
-                      hasViolations
-                        ? 'text-amber-700'
-                        : totalCards >= 40 && unverifiedFormatEntries.length === 0
+                      deckLegalityStatus.tone === 'legal'
                         ? 'text-emerald-700'
-                        : unverifiedFormatEntries.length > 0 && totalCards >= 40
+                        : deckLegalityStatus.tone === 'unverified'
                         ? 'text-slate-600'
                         : 'text-amber-700'
                     }`}
@@ -1142,7 +1264,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    totalCards >= 40 && !hasViolations ? 'bg-emerald-600' : 'bg-red-600'
+                    resolvedTotalCards >= targetMin && preservedTotalCards === 0 && !hasViolations
+                      ? 'bg-emerald-600'
+                      : 'bg-red-600'
                   }`}
                   style={{ width: `${progressPct}%` }}
                 />
@@ -1593,272 +1717,444 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     </button>
                   </div>
                 </div>
-              ) : resolvedEntries.length === 0 ? (
-                <div className="divide-y divide-slate-100">
-                  <div className="px-4 py-3 bg-amber-50/70 text-xs text-amber-900">
-                    {preservedTotalCards} saved card{preservedTotalCards === 1 ? '' : 's'} preserved while catalog entries remain unresolved or ambiguous.
-                  </div>
-                  {preservedEntries.map((entry, idx) => (
-                    <div
-                      key={`preserved-only-${entry.status}-${entry.rawCardId}-${idx}`}
-                      className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-mono font-semibold text-slate-800 truncate">
-                          {entry.rawCardId}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {entry.status === 'ambiguous' ? 'Ambiguous ID (preserved)' : 'Unresolved ID (preserved)'}
-                        </div>
-                      </div>
-                      <span className="font-mono text-sm font-bold text-slate-900 tabular-nums shrink-0">
-                        ×{entry.quantity}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : rosterViewMode === 'images' ? (
-                <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  {resolvedEntries.map(({ card, quantity }) => {
-                    const maxCopies = getMaxCopies(card);
-                    const formatLegality = getCardFormatLegality(card, activeFormat);
-                    const isIllegalInStd =
-                      activeFormat === 'Standard' && formatLegality === 'illegal';
-                    const isUnknownFormat = formatLegality === 'unknown';
-                    const isOverRestricted = quantity > maxCopies;
-
-                    return (
-                      <div
-                        key={card.id}
-                        className={`rounded-2xl border overflow-hidden flex flex-col bg-white ${
-                          isIllegalInStd || isOverRestricted
-                            ? 'border-amber-300 ring-1 ring-amber-200'
-                            : 'border-slate-200'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onInspectCard(card)}
-                          className="relative aspect-[5/7] w-full bg-slate-950 overflow-hidden cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
-                          title={`Inspect ${card.name}`}
-                        >
-                          <CardArtwork
-                            card={card}
-                            fit="contain"
-                            className="w-full h-full bg-slate-950"
-                          />
-                          <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-slate-950/90 text-white font-mono text-xs font-bold tabular-nums shadow-md border border-white/15">
-                            ×{quantity}
-                          </div>
-                        </button>
-                        <div className="p-2 flex flex-col gap-1.5 bg-white border-t border-slate-100">
-                          <button
-                            type="button"
-                            onClick={() => onInspectCard(card)}
-                            className="text-left text-xs font-semibold text-slate-900 truncate hover:text-red-700 cursor-pointer"
-                          >
-                            {card.name}
-                          </button>
-                          {isUnknownFormat && (
-                            <span className="text-[10px] font-medium text-slate-500">
-                              Legality unverified
-                            </span>
-                          )}
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-mono text-[10px] text-slate-500 truncate">
-                              {card.cardNumber}
-                            </span>
-                            <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => onUpdateCardQty(card.id, -1)}
-                                className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
-                                aria-label={`Remove one ${card.name}`}
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="px-1.5 font-mono text-[11px] font-bold tabular-nums">
-                                {quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => onUpdateCardQty(card.id, 1)}
-                                disabled={quantity >= maxCopies}
-                                className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                                aria-label={`Add one ${card.name}`}
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               ) : (
-                <ul className="divide-y divide-slate-100">
-                  {resolvedEntries.map(({ card, quantity }) => {
-                    const meta = COLOR_META[card.color] || COLOR_META.Red;
-                    const verifiedFormats = getVerifiedCardFormats(card);
-                    const formatLegality = getCardFormatLegality(card, activeFormat);
-                    const maxCopies = getMaxCopies(card);
-                    const isIllegalInStd =
-                      activeFormat === 'Standard' && formatLegality === 'illegal';
-                    const isUnknownFormat = formatLegality === 'unknown';
-                    const isOverRestricted = quantity > maxCopies;
+                <>
+                  {resolvedEntries.length > 0 &&
+                    (rosterViewMode === 'images' ? (
+                      <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {resolvedEntries.map(({ card, quantity }) => {
+                          const maxCopies = getMaxCopies(card);
+                          const formatLegality = getCardFormatLegality(card, activeFormat);
+                          const isIllegalInStd =
+                            activeFormat === 'Standard' && formatLegality === 'illegal';
+                          const isUnknownFormat = formatLegality === 'unknown';
+                          const isOverRestricted = quantity > maxCopies;
 
-                    const reductionEntries = (
-                      Object.entries(card.reduction || {}) as [BattleSymbolKind, number][]
-                    ).filter(([, n]) => n > 0);
-                    const rawRowColors =
-                      card.colors && card.colors.length > 0
-                        ? card.colors
-                        : card.secondaryColor
-                        ? [card.color, card.secondaryColor]
-                        : [card.color];
-                    const rowColors = Array.from(
-                      new Set(rawRowColors.filter((c) => Boolean(c && COLOR_META[c])))
-                    );
-                    if (rowColors.length === 0) rowColors.push('Red');
-
-                    return (
-                      <li
-                        key={card.id}
-                        className={`px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3 ${
-                          isIllegalInStd || isOverRestricted ? 'bg-amber-50/50' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onInspectCard(card)}
-                          className="min-w-0 flex-1 flex items-center gap-3 text-left min-h-[44px] cursor-pointer"
-                        >
-                          <div
-                            className="w-9 h-9 rounded-lg flex flex-col items-center justify-center font-mono text-xs font-bold text-white shrink-0 tabular-nums"
-                            style={{ backgroundColor: meta.hex }}
-                          >
-                            <span>{card.cost}</span>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                              {rowColors.slice(0, 3).map((c) => (
-                                <SymbolIcon key={c} color={c} size="xs" variant="gem" />
-                              ))}
-                              <span className="truncate">{card.name}</span>
-                            </div>
-                            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1">
-                              <span className="font-mono">{card.cardNumber}</span>
-                              <span>·</span>
-                              <span className={`font-semibold ${meta.text}`}>
-                                {rowColors.length > 2
-                                  ? `${rowColors.length}-Color`
-                                  : rowColors.join('/')}
-                              </span>
-                              <span>{card.subtypeLabel || card.type}</span>
-                              {reductionEntries.length > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span className="inline-flex items-center gap-0.5 align-middle">
-                                    {reductionEntries.map(([rColor, count]) =>
-                                      Array.from({ length: Math.min(count, 4) }).map((_, i) => (
-                                        <SymbolIcon
-                                          key={`${rColor}-${i}`}
-                                          color={rColor}
-                                          size="xs"
-                                          variant="reduction"
-                                        />
-                                      ))
-                                    )}
-                                  </span>
-                                </>
-                              )}
-                              <span>·</span>
-                              <span>{card.rarity}</span>
-                              <span>·</span>
-                              <span
-                                className={
-                                  isIllegalInStd
-                                    ? 'text-amber-700 font-semibold'
-                                    : isUnknownFormat
-                                    ? 'text-slate-500 font-semibold'
-                                    : verifiedFormats.includes('Standard')
-                                    ? 'text-sky-700 font-semibold'
-                                    : 'text-amber-700 font-semibold'
-                                }
+                          return (
+                            <div
+                              key={card.id}
+                              className={`rounded-2xl border overflow-hidden flex flex-col bg-white ${
+                                isIllegalInStd || isOverRestricted
+                                  ? 'border-amber-300 ring-1 ring-amber-200'
+                                  : 'border-slate-200'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onInspectCard(card)}
+                                className="relative aspect-[5/7] w-full bg-slate-950 overflow-hidden cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                                title={`Inspect ${card.name}`}
                               >
-                                {isIllegalInStd
-                                  ? 'ETN Only (Illegal in STD)'
-                                  : isUnknownFormat
-                                  ? 'Legality unverified'
-                                  : verifiedFormats.includes('Standard')
-                                  ? 'STD/ETN'
-                                  : 'ETN'}
-                              </span>
-                              {card.restriction && card.restriction !== 'Unlimited' && (
-                                <>
-                                  <span> · </span>
-                                  <span className="text-red-700 font-semibold">
-                                    {card.restriction}
+                                <CardArtwork
+                                  card={card}
+                                  fit="contain"
+                                  className="w-full h-full bg-slate-950"
+                                />
+                                <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-slate-950/90 text-white font-mono text-xs font-bold tabular-nums shadow-md border border-white/15">
+                                  ×{quantity}
+                                </div>
+                              </button>
+                              <div className="p-2 flex flex-col gap-1.5 bg-white border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectCard(card)}
+                                  className="text-left text-xs font-semibold text-slate-900 truncate hover:text-red-700 cursor-pointer"
+                                >
+                                  {card.name}
+                                </button>
+                                {isUnknownFormat && (
+                                  <span className="text-[10px] font-medium text-slate-500">
+                                    Legality unverified
                                   </span>
-                                </>
-                              )}
+                                )}
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-mono text-[10px] text-slate-500 truncate">
+                                    {card.cardNumber}
+                                  </span>
+                                  <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateCardQty(card.id, -1)}
+                                      className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                      aria-label={`Remove one ${card.name}`}
+                                    >
+                                      <Minus className="w-3 h-3" />
+                                    </button>
+                                    <span className="px-1.5 font-mono text-[11px] font-bold tabular-nums">
+                                      {quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateCardQty(card.id, 1)}
+                                      disabled={quantity >= maxCopies}
+                                      className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                      aria-label={`Add one ${card.name}`}
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-slate-100">
+                        {resolvedEntries.map(({ card, quantity }) => {
+                          const meta = COLOR_META[card.color] || COLOR_META.Red;
+                          const verifiedFormats = getVerifiedCardFormats(card);
+                          const formatLegality = getCardFormatLegality(card, activeFormat);
+                          const maxCopies = getMaxCopies(card);
+                          const isIllegalInStd =
+                            activeFormat === 'Standard' && formatLegality === 'illegal';
+                          const isUnknownFormat = formatLegality === 'unknown';
+                          const isOverRestricted = quantity > maxCopies;
 
-                        <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden shrink-0 bg-white">
-                          <button
-                            type="button"
-                            onClick={() => onUpdateCardQty(card.id, -1)}
-                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            aria-label={`Remove one ${card.name}`}
-                          >
-                            <Minus className="w-4 h-4" />
-                          </button>
-                          <span className="px-2 font-mono text-sm font-bold tabular-nums min-w-[1.75rem] text-center">
-                            {quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateCardQty(card.id, 1)}
-                            disabled={quantity >= maxCopies}
-                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                            aria-label={`Add one ${card.name}`}
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                          const reductionEntries = (
+                            Object.entries(card.reduction || {}) as [BattleSymbolKind, number][]
+                          ).filter(([, n]) => n > 0);
+                          const rawRowColors =
+                            card.colors && card.colors.length > 0
+                              ? card.colors
+                              : card.secondaryColor
+                              ? [card.color, card.secondaryColor]
+                              : [card.color];
+                          const rowColors = Array.from(
+                            new Set(rawRowColors.filter((c) => Boolean(c && COLOR_META[c])))
+                          );
+                          if (rowColors.length === 0) rowColors.push('Red');
 
-              {resolvedEntries.length > 0 && preservedEntries.length > 0 && (
-                <div className="border-t border-slate-100 divide-y divide-slate-100 bg-amber-50/40">
-                  <div className="px-4 py-2 text-[11px] font-semibold text-amber-900">
-                    Preserved Unresolved / Ambiguous Entries ({preservedTotalCards} cards)
-                  </div>
-                  {preservedEntries.map((entry, idx) => (
-                    <div
-                      key={`preserved-${entry.status}-${entry.rawCardId}-${idx}`}
-                      className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
+                          return (
+                            <li
+                              key={card.id}
+                              className={`px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3 ${
+                                isIllegalInStd || isOverRestricted ? 'bg-amber-50/50' : ''
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onInspectCard(card)}
+                                className="min-w-0 flex-1 flex items-center gap-3 text-left min-h-[44px] cursor-pointer"
+                              >
+                                <div
+                                  className="w-9 h-9 rounded-lg flex flex-col items-center justify-center font-mono text-xs font-bold text-white shrink-0 tabular-nums"
+                                  style={{ backgroundColor: meta.hex }}
+                                >
+                                  <span>{card.cost}</span>
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                                    {rowColors.slice(0, 3).map((c) => (
+                                      <SymbolIcon key={c} color={c} size="xs" variant="gem" />
+                                    ))}
+                                    <span className="truncate">{card.name}</span>
+                                  </div>
+                                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1">
+                                    <span className="font-mono">{card.cardNumber}</span>
+                                    <span>·</span>
+                                    <span className={`font-semibold ${meta.text}`}>
+                                      {rowColors.length > 2
+                                        ? `${rowColors.length}-Color`
+                                        : rowColors.join('/')}
+                                    </span>
+                                    <span>{card.subtypeLabel || card.type}</span>
+                                    {reductionEntries.length > 0 && (
+                                      <>
+                                        <span>·</span>
+                                        <span className="inline-flex items-center gap-0.5 align-middle">
+                                          {reductionEntries.map(([rColor, count]) =>
+                                            Array.from({ length: Math.min(count, 4) }).map((_, i) => (
+                                              <SymbolIcon
+                                                key={`${rColor}-${i}`}
+                                                color={rColor}
+                                                size="xs"
+                                                variant="reduction"
+                                              />
+                                            ))
+                                          )}
+                                        </span>
+                                      </>
+                                    )}
+                                    <span>·</span>
+                                    <span>{card.rarity}</span>
+                                    <span>·</span>
+                                    <span
+                                      className={
+                                        isIllegalInStd
+                                          ? 'text-amber-700 font-semibold'
+                                          : isUnknownFormat
+                                          ? 'text-slate-500 font-semibold'
+                                          : verifiedFormats.includes('Standard')
+                                          ? 'text-sky-700 font-semibold'
+                                          : 'text-amber-700 font-semibold'
+                                      }
+                                    >
+                                      {isIllegalInStd
+                                        ? 'ETN Only (Illegal in STD)'
+                                        : isUnknownFormat
+                                        ? 'Legality unverified'
+                                        : verifiedFormats.includes('Standard')
+                                        ? 'STD/ETN'
+                                        : 'ETN'}
+                                    </span>
+                                    {card.restriction && card.restriction !== 'Unlimited' && (
+                                      <>
+                                        <span> · </span>
+                                        <span className="text-red-700 font-semibold">
+                                          {card.restriction}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+
+                              <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden shrink-0 bg-white">
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateCardQty(card.id, -1)}
+                                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  aria-label={`Remove one ${card.name}`}
+                                >
+                                  <Minus className="w-4 h-4" />
+                                </button>
+                                <span className="px-2 font-mono text-sm font-bold tabular-nums min-w-[1.75rem] text-center">
+                                  {quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateCardQty(card.id, 1)}
+                                  disabled={quantity >= maxCopies}
+                                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                  aria-label={`Add one ${card.name}`}
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ))}
+
+                  {indexedPreservedEntries.length > 0 && (
+                    <section
+                      aria-label="Preserved unresolved and ambiguous entries"
+                      className={`${
+                        resolvedEntries.length > 0 ? 'border-t border-slate-200' : ''
+                      } divide-y divide-amber-200/70 bg-amber-50/40`}
                     >
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span className="font-mono font-semibold text-slate-800 truncate">
-                          {entry.rawCardId}
-                        </span>
-                        <span className="text-[11px] text-slate-500 shrink-0">
-                          ({entry.status === 'ambiguous' ? 'Ambiguous ID' : 'Unresolved ID'})
+                      <div className="px-4 py-3 bg-amber-50/80 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-semibold text-amber-950">
+                            Preserved Unresolved / Ambiguous Entries ({preservedTotalCards}{' '}
+                            {preservedTotalCards === 1 ? 'card' : 'cards'})
+                          </div>
+                          <div className="text-[11px] text-amber-900">
+                            {preservedTotalCards} saved card{preservedTotalCards === 1 ? '' : 's'} preserved while catalog entries remain unresolved or ambiguous.
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-medium text-amber-800">
+                          Resolve or remove preserved rows before finalizing legality
                         </span>
                       </div>
-                      <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
-                        ×{entry.quantity}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                      {indexedPreservedEntries.map((item) => {
+                        const displayRawId = item.rawCardId.trim() || '(empty card ID)';
+                        const isConfirming =
+                          confirmRemovePreserved?.deckId === activeDeck.id &&
+                          confirmRemovePreserved.target.sourceEntryIndex === item.sourceEntryIndex;
+                        const handleRequestRemove = () => {
+                          setConfirmRemovePreserved({
+                            deckId: activeDeck.id,
+                            target: {
+                              sourceEntryIndex: item.sourceEntryIndex,
+                              expectedRawCardId: item.rawCardId,
+                              expectedQuantity: item.rawQuantity,
+                              expectedEntriesSnapshot: safeDeckEntries.map((entry) => ({
+                                cardId: entry.cardId,
+                                quantity: entry.quantity,
+                              })),
+                            },
+                          });
+                        };
+
+                        return (
+                          <div
+                            key={`preserved-${item.sourceEntryIndex}-${item.resolution.status}-${item.rawCardId}`}
+                            className="px-4 py-3 space-y-2.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono font-bold text-slate-900 truncate">
+                                    {displayRawId}
+                                  </span>
+                                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                    ×{item.quantity}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-slate-500">
+                                    Row #{item.sourceEntryIndex + 1}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`text-[11px] font-semibold ${
+                                    item.resolution.status === 'ambiguous'
+                                      ? 'text-amber-800'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  {formatPreservedDiagnosticLabel(item)}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {item.resolution.status === 'unresolved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateCardQty(item.rawCardId, -1)}
+                                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                                    aria-label={`Decrement one preserved ${displayRawId}`}
+                                  >
+                                    -1
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={handleRequestRemove}
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-red-200 bg-white text-red-700 hover:bg-red-50 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  aria-label={`Remove preserved entry ${displayRawId} at row ${item.sourceEntryIndex + 1}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {isConfirming && confirmRemovePreserved && (
+                              <div
+                                role="alertdialog"
+                                aria-label={`Confirm removal of preserved entry ${displayRawId}`}
+                                className="p-2.5 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <span className="text-[11px] font-semibold text-red-900">
+                                  Remove &ldquo;{displayRawId}&rdquo; (×{item.quantity}, Row #{item.sourceEntryIndex + 1})?
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemovePreserved(null)}
+                                    className="min-h-[32px] px-2.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const pending = confirmRemovePreserved;
+                                      setConfirmRemovePreserved(null);
+                                      onRemovePreservedEntry?.(pending.deckId, pending.target);
+                                    }}
+                                    className="min-h-[32px] px-3 rounded-lg bg-red-600 text-white text-[11px] font-semibold hover:bg-red-700 cursor-pointer"
+                                  >
+                                    Confirm Remove
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {item.resolution.status === 'ambiguous' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                {item.resolution.candidates.map((candidate) => {
+                                  const candidateIsToken = isTokenCard(candidate);
+                                  const candidateMaxCopies = getMaxCardCopies(candidate);
+                                  const candidateIsBanned =
+                                    !candidateIsToken && candidateMaxCopies === 0;
+                                  const candidateLegality = getCardFormatLegality(
+                                    candidate,
+                                    activeFormat
+                                  );
+                                  const candidateRestrictionLabel = candidateIsToken
+                                    ? 'Token · Outside Deck'
+                                    : candidateIsBanned
+                                    ? 'Banned (0 copies)'
+                                    : candidate.restriction &&
+                                      candidate.restriction !== 'Unlimited'
+                                    ? candidate.restriction
+                                    : 'Max 3 copies';
+
+                                  return (
+                                    <div
+                                      key={`cand-${item.sourceEntryIndex}-${candidate.id}`}
+                                      className="p-2 rounded-xl border border-amber-200 bg-white flex items-center justify-between gap-2.5"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => onInspectCard(candidate)}
+                                        className="min-w-0 flex-1 flex items-center gap-2.5 text-left cursor-pointer group"
+                                        title={`Inspect ${candidate.name}`}
+                                      >
+                                        <div className="w-10 h-14 rounded-lg bg-slate-950 overflow-hidden shrink-0 border border-slate-200">
+                                          <CardArtwork
+                                            card={candidate}
+                                            fit="contain"
+                                            className="w-full h-full bg-slate-950"
+                                          />
+                                        </div>
+                                        <div className="min-w-0 space-y-0.5">
+                                          <div className="text-xs font-semibold text-slate-900 truncate group-hover:text-red-700">
+                                            {candidate.name}
+                                          </div>
+                                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                                            {candidate.cardNumber} · {candidate.setCode}
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                                            <span
+                                              className={
+                                                candidateIsToken
+                                                  ? 'text-slate-600'
+                                                  : candidateIsBanned
+                                                  ? 'text-red-700'
+                                                  : candidate.restriction &&
+                                                    candidate.restriction !== 'Unlimited'
+                                                  ? 'text-amber-700'
+                                                  : 'text-emerald-700'
+                                              }
+                                            >
+                                              {candidateRestrictionLabel}
+                                            </span>
+                                            {activeFormat === 'Standard' &&
+                                              candidateLegality === 'illegal' && (
+                                                <span className="text-amber-700">· ETN Only</span>
+                                              )}
+                                          </div>
+                                        </div>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onResolveAmbiguousEntry?.(
+                                            activeDeck.id,
+                                            item.rawCardId,
+                                            candidate.id
+                                          )
+                                        }
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                                        aria-label={`Select ${candidate.name} (${candidate.cardNumber}) for ${displayRawId}`}
+                                      >
+                                        Use Card
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </section>
+                  )}
+                </>
               )}
             </div>
           </div>

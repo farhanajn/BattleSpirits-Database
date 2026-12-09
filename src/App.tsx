@@ -72,18 +72,24 @@ import { getMaxCardCopies, isTokenCard } from './utils/cardRules';
 import {
   aggregateDeckEntries,
   applyDeckQtyUpdate,
+  formatBlockedPreservedDeckMessage,
   getCardFormatLegality,
   removeIllegalDeckCards,
+  removePreservedDeckEntry,
+  resolveAmbiguousDeckEntryWithOutcome,
   resolveDeckEntries,
   resolveDeckEntryCard,
   resolveSharedDeckPayload,
   stripKnownTokenEntries,
   verifyPersistableSharedDeckResolution,
+  type AmbiguousDeckResolutionOutcome,
   type DeckCardResolutionCatalog,
   type DeckQtyUpdateResult,
   type DirectIdCollisionEntry,
   type LegacyIdAliasEntry,
   type RemoveIllegalDeckCardsResult,
+  type RemovePreservedDeckEntryResult,
+  type RemovePreservedDeckEntryTarget,
   type ResolvedDeckSummary,
   type ResolvedSharedDeckResult,
   type SharedDeckEntryResolution,
@@ -1557,6 +1563,80 @@ export function applyDeckQtyUpdateToDecks(
   };
 }
 
+export function applyResolveAmbiguousEntryToDecks(
+  decks: Deck[],
+  deckId: string,
+  rawCardId: string,
+  chosenCanonicalCardId: string,
+  catalog: DeckCardResolutionCatalog,
+  updatedAt: string = new Date().toISOString().slice(0, 10)
+): { decks: Deck[]; result: AmbiguousDeckResolutionOutcome } {
+  let matchedResult: AmbiguousDeckResolutionOutcome = {
+    entries: [],
+    changed: false,
+    previousQty: 0,
+    nextQty: 0,
+    outcome: 'unchanged_failed',
+    requestedQty: 0,
+    retainedAdded: 0,
+    discardedQty: 0,
+    message: formatBlockedPreservedDeckMessage({}),
+  };
+
+  const nextDecks = decks.map((deck) => {
+    if (deck.id !== deckId) return deck;
+    const res = resolveAmbiguousDeckEntryWithOutcome(
+      deck.entries,
+      rawCardId,
+      chosenCanonicalCardId,
+      catalog
+    );
+    matchedResult = res;
+    if (!res.changed || res.blockedReason) return deck;
+    return {
+      ...deck,
+      updatedAt,
+      entries: res.entries,
+    };
+  });
+
+  return {
+    decks: matchedResult.changed && !matchedResult.blockedReason ? nextDecks : decks,
+    result: matchedResult,
+  };
+}
+
+export function applyRemovePreservedEntryToDecks(
+  decks: Deck[],
+  deckId: string,
+  target: RemovePreservedDeckEntryTarget,
+  catalog: DeckCardResolutionCatalog,
+  updatedAt: string = new Date().toISOString().slice(0, 10)
+): { decks: Deck[]; result: RemovePreservedDeckEntryResult } {
+  let matchedResult: RemovePreservedDeckEntryResult = {
+    entries: [],
+    removed: false,
+    blockedReason: 'entry_verification_failed',
+  };
+
+  const nextDecks = decks.map((deck) => {
+    if (deck.id !== deckId) return deck;
+    const res = removePreservedDeckEntry(deck.entries, target, catalog);
+    matchedResult = res;
+    if (!res.removed || res.blockedReason) return deck;
+    return {
+      ...deck,
+      updatedAt,
+      entries: res.entries,
+    };
+  });
+
+  return {
+    decks: matchedResult.removed && !matchedResult.blockedReason ? nextDecks : decks,
+    result: matchedResult,
+  };
+}
+
 export function buildNavigableCards(params: {
   activeTab: AppTab;
   filteredCards: BattleSpiritsCard[];
@@ -2649,34 +2729,35 @@ export default function App({
         resolutionCatalog
       );
 
-      if (preview.blockedReason === 'invalid_card_id') {
-        return;
-      }
-      if (preview.blockedReason === 'ambiguous') {
-        showToast('Card ID is ambiguous between multiple cards — disambiguate before editing');
-        return;
-      }
-      if (preview.blockedReason === 'unresolved') {
-        showToast('Card record is unavailable — unresolved entry preserved');
-        return;
-      }
-
       const targetCard = targetRes.status === 'resolved' ? targetRes.card : undefined;
-      if (preview.blockedReason === 'token') {
-        showToast(`${targetCard?.name || 'Token'} is a Token card and is used outside the main deck`);
-        return;
-      }
-      if (preview.blockedReason === 'banned') {
-        showToast(`${targetCard?.name || 'Card'} is Banned (0 copies allowed)`);
-        return;
-      }
-      if (preview.blockedReason === 'max_copies') {
-        const maxCopies = preview.maxCopies ?? getMaxCardCopies(targetCard);
-        showToast(
-          `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
-            targetCard?.name || 'card'
-          } allowed`
-        );
+      if (preview.blockedReason) {
+        if (preview.blockedReason === 'invalid_card_id') {
+          showToast(formatBlockedPreservedDeckMessage({ blockedReason: 'invalid_card_id' }));
+        } else if (preview.blockedReason === 'ambiguous') {
+          showToast('Card ID is ambiguous between multiple cards — disambiguate before editing');
+        } else if (preview.blockedReason === 'unresolved') {
+          showToast('Card record is unavailable — unresolved entry preserved');
+        } else if (preview.blockedReason === 'token') {
+          showToast(`${targetCard?.name || 'Token'} is a Token card and is used outside the main deck`);
+        } else if (preview.blockedReason === 'banned') {
+          showToast(`${targetCard?.name || 'Card'} is Banned (0 copies allowed)`);
+        } else if (preview.blockedReason === 'max_copies') {
+          const maxCopies = preview.maxCopies ?? getMaxCardCopies(targetCard);
+          showToast(
+            `Max ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${
+              targetCard?.name || 'card'
+            } allowed`
+          );
+        } else {
+          showToast(
+            formatBlockedPreservedDeckMessage({
+              blockedReason: preview.blockedReason,
+              card: targetCard,
+              maxCopies: preview.maxCopies,
+              rawCardId: cardId,
+            })
+          );
+        }
         return;
       }
 
@@ -2697,6 +2778,78 @@ export default function App({
       }
     },
     [activeDeck, resolutionCatalog, showToast]
+  );
+
+  const handleResolveAmbiguousEntry = useCallback(
+    (deckId: string, rawCardId: string, chosenCanonicalCardId: string) => {
+      const liveTargetDeck = decksRef.current.find((d) => d.id === deckId);
+      if (!liveTargetDeck) {
+        showToast(
+          formatBlockedPreservedDeckMessage({ blockedReason: 'entry_verification_failed' })
+        );
+        return;
+      }
+      const preview = resolveAmbiguousDeckEntryWithOutcome(
+        liveTargetDeck.entries,
+        rawCardId,
+        chosenCanonicalCardId,
+        resolutionCatalog
+      );
+      if (!preview.changed || preview.blockedReason) {
+        showToast(preview.message);
+        return;
+      }
+      setDecks(
+        (prev) =>
+          applyResolveAmbiguousEntryToDecks(
+            prev,
+            deckId,
+            rawCardId,
+            chosenCanonicalCardId,
+            resolutionCatalog
+          ).decks
+      );
+      showToast(preview.message);
+    },
+    [resolutionCatalog, showToast]
+  );
+
+  const handleRemovePreservedEntry = useCallback(
+    (deckId: string, target: RemovePreservedDeckEntryTarget): boolean => {
+      const liveTargetDeck = decksRef.current.find((d) => d.id === deckId);
+      if (!liveTargetDeck) {
+        showToast(
+          formatBlockedPreservedDeckMessage({ blockedReason: 'entry_verification_failed' })
+        );
+        return false;
+      }
+      const preview = removePreservedDeckEntry(
+        liveTargetDeck.entries,
+        target,
+        resolutionCatalog
+      );
+      if (!preview.removed || preview.blockedReason) {
+        showToast(
+          formatBlockedPreservedDeckMessage({
+            blockedReason: preview.blockedReason,
+            rawCardId: target.expectedRawCardId,
+          })
+        );
+        return false;
+      }
+      setDecks(
+        (prev) =>
+          applyRemovePreservedEntryToDecks(prev, deckId, target, resolutionCatalog).decks
+      );
+      const trimmedLabel = preview.removedEntry?.cardId?.trim() || '(empty ID)';
+      showToast(
+        `Removed preserved entry "${trimmedLabel}" (×${
+          preview.removedEntry?.quantity ?? target.expectedQuantity
+        })`
+      );
+      return true;
+    },
+    [resolutionCatalog, showToast]
   );
 
   const handleQuickAddToDeck = useCallback(
@@ -3573,6 +3726,8 @@ export default function App({
                   onRemoveIllegalCards={handleRemoveIllegalCards}
                   onDeleteDeck={handleDeleteDeck}
                   onUpdateCardQty={handleUpdateDeckQty}
+                  onResolveAmbiguousEntry={handleResolveAmbiguousEntry}
+                  onRemovePreservedEntry={handleRemovePreservedEntry}
                   onImportDeckEntries={handleImportDeckEntries}
                   onInspectCard={setSelectedCard}
                   onBrowseCatalog={openSearchTabCallback}

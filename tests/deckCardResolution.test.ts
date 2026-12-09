@@ -9,6 +9,8 @@ import {
   applyAutoStripTokensToDecks,
   applyDeckQtyUpdateToDecks,
   applyRemoveIllegalCardsToDecks,
+  applyRemovePreservedEntryToDecks,
+  applyResolveAmbiguousEntryToDecks,
   applySharedDeckImportToDecks,
   buildActiveDeckQtyMap,
   buildActiveDeckSummary,
@@ -44,7 +46,7 @@ import {
   recoverDeckFromTextExport,
 } from '../src/utils/deckDataExporter.ts';
 import { buildDeckImageFilename } from '../src/utils/deckImageExporter.ts';
-import { DeckBuilderView } from '../src/components/DeckBuilderView.tsx';
+import { DeckBuilderView, getDeckLegalityStatusInfo } from '../src/components/DeckBuilderView.tsx';
 import { SearchCardGrid } from '../src/components/SearchCardGrid.tsx';
 import { loadOfflineSnapshot } from '../src/utils/offlineCardStore.ts';
 import {
@@ -78,13 +80,18 @@ import {
 } from '../src/utils/reprintConsolidation.ts';
 import {
   aggregateDeckEntries,
+  aggregateDeckEntriesWithSourceIndex,
   applyDeckQtyUpdate,
+  formatBlockedPreservedDeckMessage,
   getCardFormatLegality,
   getVerifiedCardFormats,
   isExactSamePersistableCard,
   removeIllegalDeckCards,
+  removePreservedDeckEntry,
   resolveAmbiguousDeckEntry,
+  resolveAmbiguousDeckEntryWithOutcome,
   resolveDeckEntries,
+  resolveDeckEntriesWithSourceIndex,
   resolveDeckEntryCard,
   resolveSharedDeckEntryPayload,
   resolveSharedDeckPayload,
@@ -5469,6 +5476,750 @@ test('Gate 3 Stage 5 Final Hardening: Explicit version validation and canonical 
   assert.equal(directDupRecovered.entries.find((e) => e.cardId === revivalCard.id)?.quantity, 1);
   assert.equal(directDupRecovered.entries.some((e) => e.cardId === originalCard.id), false);
 });
+
+test('Stage 6: source-indexed deck resolution preserves raw occurrence indices and Stage 1-5 contracts', () => {
+  const uniqueCard = makeSyntheticCard({
+    id: 'bs01-001-drake',
+    name: 'Drake Alpha',
+    cardNumber: 'BS01-001',
+    setCode: 'BS01',
+    formats: ['Eternal'],
+  });
+  const collisionA = makeSyntheticCard({
+    id: 'shared-collision-a',
+    name: 'Collider A',
+    cardNumber: 'BS02-010',
+    setCode: 'BS02',
+    formats: ['Eternal'],
+  });
+  const collisionB = makeSyntheticCard({
+    id: 'shared-collision-b',
+    name: 'Collider B',
+    cardNumber: 'BS03-010',
+    setCode: 'BS03',
+    formats: ['Eternal'],
+  });
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [uniqueCard.id]: uniqueCard,
+      [collisionA.id]: collisionA,
+      [collisionB.id]: collisionB,
+    },
+    allCards: [uniqueCard, collisionA, collisionB],
+    legacyIdAliases: {
+      'dangling-alias-id': {
+        legacyId: 'dangling-alias-id',
+        canonicalCardId: 'missing-target-id',
+        expectedIdentity: {
+          cardNumber: 'BS99-999',
+          setCode: 'BS99',
+          name: 'Dangling Target',
+        },
+      },
+    },
+    collidingDirectIds: {
+      'shared-collision-id': {
+        collidingId: 'shared-collision-id',
+        canonicalCardId: collisionA.id,
+        canonicalIdentity: {
+          cardNumber: collisionA.cardNumber,
+          setCode: collisionA.setCode,
+          name: collisionA.name,
+        },
+        legacyTargetCardId: collisionB.id,
+        legacyIdentity: {
+          cardNumber: collisionB.cardNumber,
+          setCode: collisionB.setCode,
+          name: collisionB.name,
+        },
+      },
+    },
+  };
+
+  const entries = [
+    null as unknown as DeckEntry,
+    { cardId: uniqueCard.id, quantity: 0 },
+    { cardId: 'missing-future-id', quantity: 2 },
+    { cardId: uniqueCard.id, quantity: 3 },
+    { cardId: 'shared-collision-id', quantity: 1 },
+    { cardId: '  dangling-alias-id  ', quantity: 2 },
+    { cardId: 'missing-future-id', quantity: 1 },
+  ];
+
+  // Existing Stage 1-5 helpers remain unchanged
+  const legacyResolutions = resolveDeckEntries(entries, catalog);
+  const legacySummary = aggregateDeckEntries(entries, catalog);
+  assert.equal(legacyResolutions.length, 5);
+  assert.equal(legacySummary.resolvedTotalCards, 3);
+  assert.equal(legacySummary.unresolvedTotalCards, 5);
+  assert.equal(legacySummary.ambiguousTotalCards, 1);
+
+  const indexedResolutions = resolveDeckEntriesWithSourceIndex(entries, catalog);
+  assert.deepEqual(
+    indexedResolutions.map((r) => r.sourceEntryIndex),
+    [2, 3, 4, 5, 6]
+  );
+
+  const indexed = aggregateDeckEntriesWithSourceIndex(entries, catalog);
+  assert.deepEqual(indexed.summary, legacySummary);
+  assert.equal(indexed.indexedAmbiguousEntries.length, 1);
+  assert.equal(indexed.indexedAmbiguousEntries[0].sourceEntryIndex, 4);
+  assert.equal(indexed.indexedUnresolvedEntries.length, 3);
+  assert.deepEqual(
+    indexed.indexedUnresolvedEntries.map((u) => u.sourceEntryIndex),
+    [2, 5, 6]
+  );
+  assert.equal(indexed.indexedUnresolvedEntries[1].rawCardId, '  dangling-alias-id  ');
+  // Ambiguous entries appear before unresolved entries in indexedPreservedEntries
+  assert.deepEqual(
+    indexed.indexedPreservedEntries.map((p) => [p.resolution.status, p.sourceEntryIndex]),
+    [
+      ['ambiguous', 4],
+      ['unresolved', 2],
+      ['unresolved', 5],
+      ['unresolved', 6],
+    ]
+  );
+});
+
+test('Stage 6: removePreservedDeckEntry enforces exact untransformed snapshot verification and occurrence removal', () => {
+  const uniqueCard = makeSyntheticCard({
+    id: 'bs01-010-wyvern',
+    name: 'Wyvern Knight',
+    cardNumber: 'BS01-010',
+    setCode: 'BS01',
+    formats: ['Eternal'],
+  });
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: { [uniqueCard.id]: uniqueCard },
+    allCards: [uniqueCard],
+  };
+
+  const baseEntries: DeckEntry[] = [
+    { cardId: uniqueCard.id, quantity: 3 },
+    { cardId: 'future-card-x', quantity: 2 },
+    { cardId: '  future-padded  ', quantity: 1 },
+    { cardId: 'future-card-x', quantity: 1 },
+  ];
+  const snapshot = baseEntries.map((e) => ({ cardId: e.cardId, quantity: e.quantity }));
+
+  // 1) Duplicate raw IDs: removing row index 3 removes ONLY index 3 and leaves row index 1 untouched
+  const dupRemoval = removePreservedDeckEntry(
+    baseEntries,
+    {
+      sourceEntryIndex: 3,
+      expectedRawCardId: 'future-card-x',
+      expectedQuantity: 1,
+      expectedEntriesSnapshot: snapshot,
+    },
+    catalog
+  );
+  assert.equal(dupRemoval.removed, true);
+  assert.equal(dupRemoval.blockedReason, undefined);
+  assert.deepEqual(dupRemoval.entries, [
+    { cardId: uniqueCard.id, quantity: 3 },
+    { cardId: 'future-card-x', quantity: 2 },
+    { cardId: '  future-padded  ', quantity: 1 },
+  ]);
+
+  // Verify existing applyDeckQtyUpdate(..., -1) preserves Stage 1-5 duplicate decrement behavior
+  const legacyDecrement = applyDeckQtyUpdate(baseEntries, 'future-card-x', -1, catalog);
+  assert.equal(legacyDecrement.changed, true);
+  assert.equal(legacyDecrement.nextQty, 2);
+
+  // 2) Exact untransformed snapshot string equality: trimmed expectedRawCardId ok, but snapshot mismatch rejects
+  const paddedSnapshotMismatch = baseEntries.map((e, idx) =>
+    idx === 2 ? { cardId: 'future-padded', quantity: e.quantity } : { ...e }
+  );
+  const resWhitespaceSnapshot = removePreservedDeckEntry(
+    baseEntries,
+    {
+      sourceEntryIndex: 2,
+      expectedRawCardId: 'future-padded',
+      expectedQuantity: 1,
+      expectedEntriesSnapshot: paddedSnapshotMismatch,
+    },
+    catalog
+  );
+  assert.equal(resWhitespaceSnapshot.removed, false);
+  assert.equal(resWhitespaceSnapshot.blockedReason, 'entry_verification_failed');
+  assert.strictEqual(resWhitespaceSnapshot.entries, baseEntries);
+
+  // 3) Exact untransformed Object.is numeric equality BEFORE rounding/sanitization
+  const fractionalMismatch = removePreservedDeckEntry(
+    baseEntries,
+    {
+      sourceEntryIndex: 1,
+      expectedRawCardId: 'future-card-x',
+      expectedQuantity: 2.0001,
+      expectedEntriesSnapshot: snapshot,
+    },
+    catalog
+  );
+  assert.equal(fractionalMismatch.removed, false);
+  assert.equal(fractionalMismatch.blockedReason, 'entry_verification_failed');
+
+  const negZeroEntries: DeckEntry[] = [{ cardId: 'future-zero', quantity: -0 }];
+  const negZeroSnapshot = [{ cardId: 'future-zero', quantity: -0 }];
+  // -0 vs +0 fails Object.is snapshot equality
+  assert.equal(
+    removePreservedDeckEntry(
+      negZeroEntries,
+      {
+        sourceEntryIndex: 0,
+        expectedRawCardId: 'future-zero',
+        expectedQuantity: 0,
+        expectedEntriesSnapshot: [{ cardId: 'future-zero', quantity: 0 }],
+      },
+      catalog
+    ).blockedReason,
+    'entry_verification_failed'
+  );
+  // Even when -0 matches snapshot identically via Object.is, Stage 2 positive quantity eligibility fails closed
+  assert.equal(
+    removePreservedDeckEntry(
+      negZeroEntries,
+      {
+        sourceEntryIndex: 0,
+        expectedRawCardId: 'future-zero',
+        expectedQuantity: -0,
+        expectedEntriesSnapshot: negZeroSnapshot,
+      },
+      catalog
+    ).blockedReason,
+    'entry_verification_failed'
+  );
+
+  // 4) Stale length, reordered entries, invalid indices, target mismatch, and resolved target fail closed
+  const reorderedSnapshot = [snapshot[0], snapshot[3], snapshot[2], snapshot[1]];
+  const failureCases: Array<[string, DeckEntry[], Parameters<typeof removePreservedDeckEntry>[1]]> = [
+    [
+      'reordered snapshot',
+      baseEntries,
+      {
+        sourceEntryIndex: 1,
+        expectedRawCardId: 'future-card-x',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: reorderedSnapshot,
+      },
+    ],
+    [
+      'stale shorter snapshot',
+      baseEntries,
+      {
+        sourceEntryIndex: 1,
+        expectedRawCardId: 'future-card-x',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: snapshot.slice(0, 3),
+      },
+    ],
+    [
+      'negative index',
+      baseEntries,
+      {
+        sourceEntryIndex: -1,
+        expectedRawCardId: 'future-card-x',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: snapshot,
+      },
+    ],
+    [
+      'non-integer index',
+      baseEntries,
+      {
+        sourceEntryIndex: 1.5,
+        expectedRawCardId: 'future-card-x',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: snapshot,
+      },
+    ],
+    [
+      'out-of-bounds index',
+      baseEntries,
+      {
+        sourceEntryIndex: 99,
+        expectedRawCardId: 'future-card-x',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: snapshot,
+      },
+    ],
+    [
+      'mismatched expectedRawCardId',
+      baseEntries,
+      {
+        sourceEntryIndex: 1,
+        expectedRawCardId: 'other-card',
+        expectedQuantity: 2,
+        expectedEntriesSnapshot: snapshot,
+      },
+    ],
+    [
+      'target resolves as valid catalog card',
+      baseEntries,
+      {
+        sourceEntryIndex: 0,
+        expectedRawCardId: uniqueCard.id,
+        expectedQuantity: 3,
+        expectedEntriesSnapshot: snapshot,
+      },
+    ],
+    [
+      'zero quantity target even when matching snapshot',
+      [{ cardId: 'future-zero', quantity: 0 }],
+      {
+        sourceEntryIndex: 0,
+        expectedRawCardId: 'future-zero',
+        expectedQuantity: 0,
+        expectedEntriesSnapshot: [{ cardId: 'future-zero', quantity: 0 }],
+      },
+    ],
+    [
+      'NaN quantity target even when matching snapshot',
+      [{ cardId: 'future-nan', quantity: Number.NaN }],
+      {
+        sourceEntryIndex: 0,
+        expectedRawCardId: 'future-nan',
+        expectedQuantity: Number.NaN,
+        expectedEntriesSnapshot: [{ cardId: 'future-nan', quantity: Number.NaN }],
+      },
+    ],
+  ];
+
+  for (const [label, targetEntries, target] of failureCases) {
+    const out = removePreservedDeckEntry(targetEntries, target, catalog);
+    assert.equal(out.removed, false, `${label}: removed must be false`);
+    assert.equal(out.blockedReason, 'entry_verification_failed', `${label}: must fail closed`);
+    assert.strictEqual(out.entries, targetEntries, `${label}: must leave entries unchanged`);
+  }
+});
+
+test('Stage 6: resolveAmbiguousDeckEntryWithOutcome & applyResolveAmbiguousEntryToDecks cover caps, overflow, and blocks', () => {
+  const normalCard = makeSyntheticCard({
+    id: 'bs01-020-saber',
+    name: 'Saber Fang',
+    cardNumber: 'BS01-020',
+    setCode: 'BS01',
+    formats: ['Standard', 'Eternal'],
+    restriction: 'Unlimited',
+  });
+  const limitedOne = makeSyntheticCard({
+    id: 'bs01-099-limited',
+    name: 'Chrono Sigil',
+    cardNumber: 'BS01-099',
+    setCode: 'BS01',
+    formats: ['Eternal'],
+    restriction: 'Restricted <1>',
+  });
+  const bannedCard = makeSyntheticCard({
+    id: 'bs01-100-banned',
+    name: 'Forbidden Core',
+    cardNumber: 'BS01-100',
+    setCode: 'BS01',
+    formats: ['Eternal'],
+    restriction: 'Banned',
+  });
+  const tokenCard = makeSyntheticCard({
+    id: 'sd01-token-soldier',
+    name: 'Pawn Token',
+    cardNumber: 'TK01',
+    setCode: 'TOKENS',
+    type: 'Spirit',
+    subtypeLabel: 'Token',
+    isToken: true,
+    formats: ['Standard', 'Eternal'],
+  });
+  const collidingCanonA = makeSyntheticCard({
+    id: 'dup-canon',
+    name: 'Dup Canon A',
+    cardNumber: 'BS05-001',
+    setCode: 'BS05',
+    formats: ['Eternal'],
+  });
+  const collidingCanonB = makeSyntheticCard({
+    id: 'dup-canon-b',
+    name: 'Dup Canon B',
+    cardNumber: 'BS06-001',
+    setCode: 'BS06',
+    formats: ['Eternal'],
+  });
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      [normalCard.id]: normalCard,
+      [limitedOne.id]: limitedOne,
+      [bannedCard.id]: bannedCard,
+      [tokenCard.id]: tokenCard,
+      [collidingCanonA.id]: collidingCanonA,
+      [collidingCanonB.id]: collidingCanonB,
+    },
+    allCards: [normalCard, limitedOne, bannedCard, tokenCard, collidingCanonA, collidingCanonB],
+    legacyIdAliases: {
+      'dangling-chosen': {
+        legacyId: 'dangling-chosen',
+        canonicalCardId: 'non-existent-card',
+        expectedIdentity: {
+          cardNumber: 'BS99-001',
+          setCode: 'BS99',
+          name: 'Non Existent',
+        },
+      },
+    },
+    collidingDirectIds: {
+      'dup-canon': {
+        collidingId: 'dup-canon',
+        canonicalCardId: collidingCanonA.id,
+        canonicalIdentity: {
+          cardNumber: collidingCanonA.cardNumber,
+          setCode: collidingCanonA.setCode,
+          name: collidingCanonA.name,
+        },
+        legacyTargetCardId: collidingCanonB.id,
+        legacyIdentity: {
+          cardNumber: collidingCanonB.cardNumber,
+          setCode: collidingCanonB.setCode,
+          name: collidingCanonB.name,
+        },
+      },
+    },
+  };
+
+  // 1) Full retention outcome
+  const fullOut = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-saber', quantity: 2 }],
+    'ambig-saber',
+    normalCard.id,
+    catalog
+  );
+  assert.equal(fullOut.outcome, 'full');
+  assert.equal(fullOut.requestedQty, 2);
+  assert.equal(fullOut.retainedAdded, 2);
+  assert.equal(fullOut.discardedQty, 0);
+  assert.equal(fullOut.message.includes('Resolved 2 copies as Saber Fang (2/3)'), true);
+
+  // 2) Partial cap retention outcome (2 existing + 3 ambiguous -> 3/3 max, +1 added, 2 discarded)
+  const partialOut = resolveAmbiguousDeckEntryWithOutcome(
+    [
+      { cardId: normalCard.id, quantity: 2 },
+      { cardId: 'ambig-saber', quantity: 3 },
+    ],
+    'ambig-saber',
+    normalCard.id,
+    catalog
+  );
+  assert.equal(partialOut.outcome, 'partial_cap');
+  assert.equal(partialOut.requestedQty, 3);
+  assert.equal(partialOut.retainedAdded, 1);
+  assert.equal(partialOut.discardedQty, 2);
+  assert.equal(partialOut.message.includes('Added 1 copy of Saber Fang (3/3)'), true);
+  assert.equal(partialOut.message.includes('2 excess copies discarded'), true);
+
+  // 3) Already at cap outcome (1 existing Limited <1> + 2 ambiguous -> 0 added, 2 excess cleared)
+  const atCapOut = resolveAmbiguousDeckEntryWithOutcome(
+    [
+      { cardId: limitedOne.id, quantity: 1 },
+      { cardId: 'ambig-limited', quantity: 2 },
+    ],
+    'ambig-limited',
+    limitedOne.id,
+    catalog
+  );
+  assert.equal(atCapOut.outcome, 'already_at_cap');
+  assert.equal(atCapOut.requestedQty, 2);
+  assert.equal(atCapOut.retainedAdded, 0);
+  assert.equal(atCapOut.discardedQty, 2);
+  assert.equal(atCapOut.message.includes('0 additional copies added'), true);
+  assert.equal(atCapOut.message.includes('2 excess duplicate copies cleared'), true);
+
+  // 4) Blocked outcomes + unchanged_failed + unknown blockedReason fallback
+  const blockedToken = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-tok', quantity: 1 }],
+    'ambig-tok',
+    tokenCard.id,
+    catalog
+  );
+  assert.equal(blockedToken.outcome, 'blocked');
+  assert.equal(blockedToken.blockedReason, 'token');
+  assert.equal(blockedToken.message.includes('Token card'), true);
+
+  const blockedBanned = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-ban', quantity: 1 }],
+    'ambig-ban',
+    bannedCard.id,
+    catalog
+  );
+  assert.equal(blockedBanned.outcome, 'blocked');
+  assert.equal(blockedBanned.blockedReason, 'banned');
+  assert.equal(blockedBanned.message.includes('Banned'), true);
+
+  const blockedUnresolved = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-miss', quantity: 1 }],
+    'ambig-miss',
+    'dangling-chosen',
+    catalog
+  );
+  assert.equal(blockedUnresolved.outcome, 'blocked');
+  assert.equal(blockedUnresolved.blockedReason, 'unresolved');
+  assert.equal(blockedUnresolved.message.includes('original preserved entry kept unchanged'), true);
+
+  const blockedCollision = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-col', quantity: 1 }],
+    'ambig-col',
+    'dup-canon',
+    catalog
+  );
+  assert.equal(blockedCollision.outcome, 'blocked');
+  assert.equal(blockedCollision.blockedReason, 'ambiguous');
+
+  const unchangedZero = resolveAmbiguousDeckEntryWithOutcome(
+    [{ cardId: 'ambig-missing-row', quantity: 1 }],
+    'not-in-deck',
+    normalCard.id,
+    catalog
+  );
+  assert.equal(unchangedZero.outcome, 'unchanged_failed');
+  assert.equal(unchangedZero.changed, false);
+  assert.equal(unchangedZero.message.includes('original preserved entry kept unchanged'), true);
+
+  assert.equal(
+    formatBlockedPreservedDeckMessage({ blockedReason: 'invalid_card_id' }).includes('invalid or empty'),
+    true
+  );
+  assert.equal(
+    formatBlockedPreservedDeckMessage({ blockedReason: 'future_reason_xyz' }).includes('kept unchanged'),
+    true
+  );
+
+  // 5) Pure multi-deck wrappers preserve sibling decks and block stale targets
+  const initialDecks: Deck[] = [
+    {
+      id: 'd1',
+      name: 'Deck One',
+      format: 'Eternal',
+      archetype: 'Red',
+      updatedAt: '2026-12-01',
+      entries: [{ cardId: 'ambig-saber', quantity: 2 }],
+    },
+    {
+      id: 'd2',
+      name: 'Deck Two',
+      format: 'Eternal',
+      archetype: 'Blue',
+      updatedAt: '2026-12-01',
+      entries: [{ cardId: 'future-x', quantity: 1 }],
+    },
+  ];
+  const resolvedDecks = applyResolveAmbiguousEntryToDecks(
+    initialDecks,
+    'd1',
+    'ambig-saber',
+    normalCard.id,
+    catalog,
+    '2026-12-09'
+  );
+  assert.equal(resolvedDecks.result.outcome, 'full');
+  assert.deepEqual(resolvedDecks.decks[0].entries, [{ cardId: normalCard.id, quantity: 2 }]);
+  assert.strictEqual(resolvedDecks.decks[1], initialDecks[1]);
+
+  const staleRemoval = applyRemovePreservedEntryToDecks(
+    initialDecks,
+    'd2',
+    {
+      sourceEntryIndex: 0,
+      expectedRawCardId: 'future-x',
+      expectedQuantity: 99,
+      expectedEntriesSnapshot: [{ cardId: 'future-x', quantity: 1 }],
+    },
+    catalog
+  );
+  assert.equal(staleRemoval.result.removed, false);
+  assert.equal(staleRemoval.result.blockedReason, 'entry_verification_failed');
+  assert.strictEqual(staleRemoval.decks, initialDecks);
+});
+
+test('Stage 6: DeckBuilderView unified preserved UX & legality status accuracy reject false Legal statuses', () => {
+  // 1) Pure legality status matrix checks
+  assert.deepEqual(
+    getDeckLegalityStatusInfo({
+      activeFormat: 'Standard',
+      resolvedTotalCards: 40,
+      preservedTotalCards: 0,
+      hasViolations: true,
+      unverifiedFormatCount: 0,
+    }),
+    { label: 'Format / Copy Violation', tone: 'violation' }
+  );
+  assert.deepEqual(
+    getDeckLegalityStatusInfo({
+      activeFormat: 'Standard',
+      resolvedTotalCards: 38,
+      preservedTotalCards: 2,
+      hasViolations: false,
+      unverifiedFormatCount: 0,
+    }),
+    { label: 'Need 2 more', tone: 'incomplete' }
+  );
+  assert.deepEqual(
+    getDeckLegalityStatusInfo({
+      activeFormat: 'Standard',
+      resolvedTotalCards: 40,
+      preservedTotalCards: 1,
+      hasViolations: false,
+      unverifiedFormatCount: 0,
+    }),
+    { label: 'Needs review (unresolved/ambiguous)', tone: 'review' }
+  );
+  assert.deepEqual(
+    getDeckLegalityStatusInfo({
+      activeFormat: 'Eternal',
+      resolvedTotalCards: 40,
+      preservedTotalCards: 0,
+      hasViolations: false,
+      unverifiedFormatCount: 2,
+    }),
+    { label: 'Legality unverified (ETN)', tone: 'unverified' }
+  );
+  assert.deepEqual(
+    getDeckLegalityStatusInfo({
+      activeFormat: 'Standard',
+      resolvedTotalCards: 40,
+      preservedTotalCards: 0,
+      hasViolations: false,
+      unverifiedFormatCount: 0,
+    }),
+    { label: 'Legal (STD)', tone: 'legal' }
+  );
+
+  // 2) Render checks for 0 resolved + preserved, 38 resolved + 2 preserved, 40 resolved + 1 preserved, and 40 resolved legal
+  const fillerCards = Array.from({ length: 14 }, (_, idx) =>
+    makeSyntheticCard({
+      id: `std-card-${idx + 1}`,
+      name: `Standard Fighter ${idx + 1}`,
+      cardNumber: `BS70-${String(idx + 1).padStart(3, '0')}`,
+      setCode: 'BS70',
+      formats: ['Standard', 'Eternal'],
+      })
+  );
+  const ambigA = makeSyntheticCard({
+    id: 'ambig-canon-alpha',
+    name: 'Ambiguous Alpha',
+    cardNumber: 'BS70-090',
+    setCode: 'BS70',
+    formats: ['Standard', 'Eternal'],
+  });
+  const ambigB = makeSyntheticCard({
+    id: 'ambig-legacy-beta',
+    name: 'Ambiguous Beta (ETN)',
+    cardNumber: 'BS10-090',
+    setCode: 'BS10',
+    formats: ['Eternal'],
+    restriction: 'Restricted <1>',
+  });
+
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      ...Object.fromEntries(fillerCards.map((c) => [c.id, c])),
+      [ambigA.id]: ambigA,
+      [ambigB.id]: ambigB,
+    },
+    allCards: [...fillerCards, ambigA, ambigB],
+    collidingDirectIds: {
+      'ambig-colliding-id': {
+        collidingId: 'ambig-colliding-id',
+        canonicalCardId: ambigA.id,
+        canonicalIdentity: {
+          cardNumber: ambigA.cardNumber,
+          setCode: ambigA.setCode,
+          name: ambigA.name,
+        },
+        legacyTargetCardId: ambigB.id,
+        legacyIdentity: {
+          cardNumber: ambigB.cardNumber,
+          setCode: ambigB.setCode,
+          name: ambigB.name,
+        },
+      },
+    },
+  };
+
+  const renderDeck = (entries: DeckEntry[]) => {
+    const deck: Deck = {
+      id: 'stage6-ui-deck',
+      name: 'Stage 6 UI Test',
+      format: 'Standard',
+      archetype: 'Red',
+      updatedAt: '2026-12-09',
+      entries,
+    };
+    return renderToStaticMarkup(
+      React.createElement(DeckBuilderView, {
+        decks: [deck],
+        activeDeckId: deck.id,
+        cardsById: catalog.cardsById,
+        allCards: catalog.allCards,
+        resolutionCatalog: catalog,
+        onSelectDeck: () => {},
+        onCreateDeck: () => {},
+        onChangeDeckFormat: () => {},
+        onRemoveIllegalCards: () => {},
+        onDeleteDeck: () => {},
+        onUpdateCardQty: () => {},
+        onResolveAmbiguousEntry: () => {},
+        onRemovePreservedEntry: () => {},
+        onImportDeckEntries: () => {},
+        onInspectCard: () => {},
+        onBrowseCatalog: () => {},
+      })
+    );
+  };
+
+  // Case A: 0 resolved + 40 unresolved (rendered in unified preserved section, status Need 40 more)
+  const htmlZeroResolved = renderDeck([{ cardId: 'missing-stage6-card', quantity: 40 }]);
+  assert.equal(htmlZeroResolved.includes('Need 40 more'), true);
+  assert.equal(htmlZeroResolved.includes('Legal (STD)'), false);
+  assert.equal(htmlZeroResolved.includes('40 saved cards preserved while catalog entries remain unresolved or ambiguous.'), true);
+  assert.equal(htmlZeroResolved.includes('Row #1'), true);
+  assert.equal(htmlZeroResolved.includes('Unresolved · Missing from Catalog'), true);
+
+  // Case B: 38 resolved + 2 ambiguous (sum raw = 40, must report Need 2 more AND render candidate Use Card buttons)
+  const thirtyEightEntries: DeckEntry[] = [
+    ...fillerCards.slice(0, 12).map((c) => ({ cardId: c.id, quantity: 3 })),
+    { cardId: fillerCards[12].id, quantity: 2 },
+    { cardId: 'ambig-colliding-id', quantity: 2 },
+  ];
+  const html38Plus2 = renderDeck(thirtyEightEntries);
+  assert.equal(html38Plus2.includes('Need 2 more'), true);
+  assert.equal(html38Plus2.includes('Legal (STD)'), false);
+  assert.equal(html38Plus2.includes('2 saved cards preserved while catalog entries remain unresolved or ambiguous.'), true);
+  assert.equal(html38Plus2.includes('Ambiguous · ID Collision (2 candidates)'), true);
+  assert.equal(html38Plus2.includes('Ambiguous Alpha'), true);
+  assert.equal(html38Plus2.includes('BS70-090 · BS70'), true);
+  assert.equal(html38Plus2.includes('Ambiguous Beta (ETN)'), true);
+  assert.equal(html38Plus2.includes('Restricted &lt;1&gt;'), true);
+  assert.equal(html38Plus2.includes('ETN Only'), true);
+  assert.equal(html38Plus2.includes('Use Card'), true);
+
+  // Case C: 40 resolved + 1 unresolved (must report Needs review, NEVER Legal)
+  const fortyPlusOne = renderDeck([
+    ...fillerCards.slice(0, 13).map((c) => ({ cardId: c.id, quantity: 3 })),
+    { cardId: fillerCards[13].id, quantity: 1 },
+    { cardId: 'future-extra-entry', quantity: 1 },
+  ]);
+  assert.equal(fortyPlusOne.includes('Needs review (unresolved/ambiguous)'), true);
+  assert.equal(fortyPlusOne.includes('Legal (STD)'), false);
+
+  // Case D: 40 resolved + 0 preserved -> Legal (STD)
+  const fortyClean = renderDeck([
+    ...fillerCards.slice(0, 13).map((c) => ({ cardId: c.id, quantity: 3 })),
+    { cardId: fillerCards[13].id, quantity: 1 },
+  ]);
+  assert.equal(fortyClean.includes('Legal (STD)'), true);
+
+  // Verify SharedDeckModal in src/App.tsx remains non-blocking via explicit UI state & actions
+  const appSource = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.equal(appSource.includes('pendingSharedDeck && sharedDeckResolution'), true);
+  assert.equal(appSource.includes('Dismiss'), true);
+});
+
 
 
 

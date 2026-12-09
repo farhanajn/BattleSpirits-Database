@@ -1661,3 +1661,372 @@ export function verifyPersistableSharedDeckResolution(
   verifiedPersistableSharedResultStore.add(stamped);
   return stamped;
 }
+
+export interface DeckEntryResolutionWithSourceIndex {
+  sourceEntryIndex: number;
+  rawCardId: string;
+  rawQuantity: number;
+  quantity: number;
+  resolution: DeckEntryResolution;
+}
+
+export interface IndexedAmbiguousDeckEntry {
+  sourceEntryIndex: number;
+  rawCardId: string;
+  rawQuantity: number;
+  quantity: number;
+  resolution: Extract<DeckEntryResolution, { status: 'ambiguous' }>;
+}
+
+export interface IndexedUnresolvedDeckEntry {
+  sourceEntryIndex: number;
+  rawCardId: string;
+  rawQuantity: number;
+  quantity: number;
+  resolution: Extract<DeckEntryResolution, { status: 'unresolved' }>;
+}
+
+export type IndexedPreservedDeckEntry =
+  | IndexedAmbiguousDeckEntry
+  | IndexedUnresolvedDeckEntry;
+
+export interface IndexedResolvedDeckSummary {
+  summary: ResolvedDeckSummary;
+  indexedResolutions: DeckEntryResolutionWithSourceIndex[];
+  indexedAmbiguousEntries: IndexedAmbiguousDeckEntry[];
+  indexedUnresolvedEntries: IndexedUnresolvedDeckEntry[];
+  indexedPreservedEntries: IndexedPreservedDeckEntry[];
+}
+
+export function resolveDeckEntriesWithSourceIndex(
+  entries: DeckEntry[],
+  catalog: DeckCardResolutionCatalog
+): DeckEntryResolutionWithSourceIndex[] {
+  if (!Array.isArray(entries)) return [];
+  const resolutions: DeckEntryResolutionWithSourceIndex[] = [];
+  for (let sourceEntryIndex = 0; sourceEntryIndex < entries.length; sourceEntryIndex++) {
+    const entry = entries[sourceEntryIndex];
+    if (!entry || typeof entry.cardId !== 'string') continue;
+    const qty = sanitizePositiveQuantity(entry.quantity);
+    if (qty <= 0) continue;
+    resolutions.push({
+      sourceEntryIndex,
+      rawCardId: entry.cardId,
+      rawQuantity: entry.quantity,
+      quantity: qty,
+      resolution: resolveDeckEntryCard({ cardId: entry.cardId, quantity: qty }, catalog),
+    });
+  }
+  return resolutions;
+}
+
+export function aggregateDeckEntriesWithSourceIndex(
+  entries: DeckEntry[],
+  catalog: DeckCardResolutionCatalog
+): IndexedResolvedDeckSummary {
+  const indexedResolutions = resolveDeckEntriesWithSourceIndex(entries, catalog);
+  const summary = aggregateDeckEntries(entries, catalog);
+  const indexedAmbiguousEntries: IndexedAmbiguousDeckEntry[] = [];
+  const indexedUnresolvedEntries: IndexedUnresolvedDeckEntry[] = [];
+
+  for (const item of indexedResolutions) {
+    if (item.resolution.status === 'ambiguous') {
+      indexedAmbiguousEntries.push({
+        sourceEntryIndex: item.sourceEntryIndex,
+        rawCardId: item.rawCardId,
+        rawQuantity: item.rawQuantity,
+        quantity: item.quantity,
+        resolution: item.resolution,
+      });
+    } else if (item.resolution.status === 'unresolved') {
+      indexedUnresolvedEntries.push({
+        sourceEntryIndex: item.sourceEntryIndex,
+        rawCardId: item.rawCardId,
+        rawQuantity: item.rawQuantity,
+        quantity: item.quantity,
+        resolution: item.resolution,
+      });
+    }
+  }
+
+  return {
+    summary,
+    indexedResolutions,
+    indexedAmbiguousEntries,
+    indexedUnresolvedEntries,
+    indexedPreservedEntries: [...indexedAmbiguousEntries, ...indexedUnresolvedEntries],
+  };
+}
+
+export interface RemovePreservedDeckEntryTarget {
+  sourceEntryIndex: number;
+  expectedRawCardId: string;
+  expectedQuantity: number;
+  expectedEntriesSnapshot: ReadonlyArray<DeckEntry>;
+}
+
+export interface RemovePreservedDeckEntryResult {
+  entries: DeckEntry[];
+  removed: boolean;
+  removedEntry?: DeckEntry;
+  blockedReason?: 'entry_verification_failed';
+}
+
+export function removePreservedDeckEntry(
+  entries: DeckEntry[],
+  target: RemovePreservedDeckEntryTarget,
+  catalog: DeckCardResolutionCatalog
+): RemovePreservedDeckEntryResult {
+  const safeReturnEntries = Array.isArray(entries) ? entries : [];
+  const failClosed = (): RemovePreservedDeckEntryResult => ({
+    entries: safeReturnEntries,
+    removed: false,
+    blockedReason: 'entry_verification_failed',
+  });
+
+  // 1) Strict full-snapshot verification (no pre-comparison sanitization, trimming, rounding, or coercion)
+  if (
+    !Array.isArray(entries) ||
+    !target ||
+    !Array.isArray(target.expectedEntriesSnapshot) ||
+    !Number.isInteger(target.sourceEntryIndex) ||
+    target.sourceEntryIndex < 0 ||
+    target.sourceEntryIndex >= entries.length ||
+    entries.length !== target.expectedEntriesSnapshot.length
+  ) {
+    return failClosed();
+  }
+
+  for (let i = 0; i < entries.length; i++) {
+    const current = entries[i];
+    const expected = target.expectedEntriesSnapshot[i];
+    if (
+      !current ||
+      typeof current !== 'object' ||
+      !expected ||
+      typeof expected !== 'object'
+    ) {
+      return failClosed();
+    }
+    if (
+      typeof current.cardId !== 'string' ||
+      typeof expected.cardId !== 'string' ||
+      current.cardId !== expected.cardId
+    ) {
+      return failClosed();
+    }
+    if (
+      typeof current.quantity !== 'number' ||
+      typeof expected.quantity !== 'number' ||
+      !Object.is(current.quantity, expected.quantity)
+    ) {
+      return failClosed();
+    }
+  }
+
+  const targetEntry = entries[target.sourceEntryIndex];
+  if (
+    typeof target.expectedQuantity !== 'number' ||
+    !Object.is(targetEntry.quantity, target.expectedQuantity)
+  ) {
+    return failClosed();
+  }
+
+  if (
+    typeof target.expectedRawCardId !== 'string' ||
+    targetEntry.cardId.trim() !== target.expectedRawCardId.trim()
+  ) {
+    return failClosed();
+  }
+
+  // 2) Separate eligibility verification (positive quantity and current status remains ambiguous/unresolved)
+  if (
+    !Number.isFinite(targetEntry.quantity) ||
+    targetEntry.quantity <= 0 ||
+    sanitizePositiveQuantity(targetEntry.quantity) <= 0
+  ) {
+    return failClosed();
+  }
+
+  const currentResolution = resolveDeckEntryCard(
+    {
+      cardId: targetEntry.cardId,
+      quantity: sanitizePositiveQuantity(targetEntry.quantity),
+    },
+    catalog
+  );
+
+  if (
+    currentResolution.status !== 'ambiguous' &&
+    currentResolution.status !== 'unresolved'
+  ) {
+    return failClosed();
+  }
+
+  const nextEntries = entries.filter((_, idx) => idx !== target.sourceEntryIndex);
+  return {
+    entries: nextEntries,
+    removed: true,
+    removedEntry: targetEntry,
+  };
+}
+
+export type AmbiguousResolutionOutcomeKind =
+  | 'full'
+  | 'partial_cap'
+  | 'already_at_cap'
+  | 'blocked'
+  | 'unchanged_failed';
+
+export interface AmbiguousDeckResolutionOutcome extends DeckQtyUpdateResult {
+  outcome: AmbiguousResolutionOutcomeKind;
+  requestedQty: number;
+  retainedAdded: number;
+  discardedQty: number;
+  message: string;
+}
+
+export function formatBlockedPreservedDeckMessage(params: {
+  blockedReason?: string;
+  card?: BattleSpiritsCard;
+  cardLabel?: string;
+  maxCopies?: number;
+  rawCardId?: string;
+}): string {
+  const reason = params.blockedReason;
+  const card = params.card;
+  const trimmedRaw = params.rawCardId?.trim() || '';
+  const displayLabel =
+    card?.name || params.cardLabel || (trimmedRaw ? `"${trimmedRaw}"` : 'Card');
+  const maxCopies = params.maxCopies ?? (card ? getMaxCardCopies(card) : 3);
+
+  switch (reason) {
+    case 'invalid_card_id':
+      return 'Card ID is invalid or empty — original preserved entry kept unchanged.';
+    case 'unresolved':
+      return `Cannot safely verify ${displayLabel} in the current catalog (missing card, dangling alias, or identity mismatch) — original preserved entry kept unchanged.`;
+    case 'ambiguous':
+      return `${displayLabel} still resolves ambiguously or collides with another card ID on readback — original preserved entry kept unchanged.`;
+    case 'token':
+      return `${displayLabel} is a Token card and is placed outside the main deck (0 copies allowed) — original preserved entry kept unchanged.`;
+    case 'banned':
+      return `${displayLabel} is Banned (0 copies allowed) — original preserved entry kept unchanged.`;
+    case 'max_copies': {
+      const restrictionNote =
+        card?.restriction && card.restriction !== 'Unlimited'
+          ? ` (${card.restriction})`
+          : '';
+      return `Maximum copy limit (${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'})${restrictionNote} reached for ${displayLabel} — original preserved entry kept unchanged.`;
+    }
+    case 'entry_verification_failed':
+      return 'This preserved entry changed before removal — please review the updated entry (no changes made).';
+    default:
+      return 'Unable to update preserved entry — original preserved entry kept unchanged.';
+  }
+}
+
+export function resolveAmbiguousDeckEntryWithOutcome(
+  entries: DeckEntry[],
+  rawCardId: string,
+  chosenCanonicalCardId: string,
+  catalog: DeckCardResolutionCatalog
+): AmbiguousDeckResolutionOutcome {
+  const safeEntries = Array.isArray(entries) ? entries : [];
+  const trimmedRawId = typeof rawCardId === 'string' ? rawCardId.trim() : '';
+  const requestedQty = trimmedRawId
+    ? safeEntries
+        .filter((e) => e && typeof e.cardId === 'string' && e.cardId.trim() === trimmedRawId)
+        .reduce((sum, e) => sum + sanitizePositiveQuantity(e.quantity), 0)
+    : 0;
+
+  const trimmedChosenId =
+    typeof chosenCanonicalCardId === 'string' ? chosenCanonicalCardId.trim() : '';
+  const chosenCard = trimmedChosenId ? catalog.cardsById?.[trimmedChosenId] : undefined;
+
+  const result = resolveAmbiguousDeckEntry(
+    safeEntries,
+    rawCardId,
+    chosenCanonicalCardId,
+    catalog
+  );
+
+  if (result.blockedReason) {
+    return {
+      ...result,
+      entries: safeEntries,
+      changed: false,
+      outcome: 'blocked',
+      requestedQty,
+      retainedAdded: 0,
+      discardedQty: 0,
+      message: formatBlockedPreservedDeckMessage({
+        blockedReason: result.blockedReason,
+        card: chosenCard,
+        maxCopies: result.maxCopies,
+        rawCardId: chosenCanonicalCardId || rawCardId,
+      }),
+    };
+  }
+
+  if (!result.changed) {
+    return {
+      ...result,
+      entries: safeEntries,
+      changed: false,
+      outcome: 'unchanged_failed',
+      requestedQty,
+      retainedAdded: 0,
+      discardedQty: 0,
+      message: formatBlockedPreservedDeckMessage({
+        blockedReason: undefined,
+        card: chosenCard,
+        maxCopies: result.maxCopies,
+        rawCardId: chosenCanonicalCardId || rawCardId,
+      }),
+    };
+  }
+
+  const retainedAdded = Math.max(0, result.nextQty - result.previousQty);
+  const discardedQty = Math.max(0, requestedQty - retainedAdded);
+  const resolvedCard =
+    (result.canonicalCardId ? catalog.cardsById?.[result.canonicalCardId] : undefined) ||
+    chosenCard;
+  const cardName = resolvedCard?.name || result.canonicalCardId || trimmedChosenId || 'Card';
+  const maxCopies = result.maxCopies ?? (resolvedCard ? getMaxCardCopies(resolvedCard) : 3);
+  const restrictionNote =
+    resolvedCard?.restriction && resolvedCard.restriction !== 'Unlimited'
+      ? ` · ${resolvedCard.restriction}`
+      : '';
+
+  if (retainedAdded === 0 && discardedQty > 0) {
+    return {
+      ...result,
+      outcome: 'already_at_cap',
+      requestedQty,
+      retainedAdded,
+      discardedQty,
+      message: `${cardName} is already at its limit (${result.nextQty}/${maxCopies}${restrictionNote}) — 0 additional copies added, ${discardedQty} excess duplicate ${discardedQty === 1 ? 'copy' : 'copies'} cleared.`,
+    };
+  }
+
+  if (retainedAdded > 0 && discardedQty > 0) {
+    return {
+      ...result,
+      outcome: 'partial_cap',
+      requestedQty,
+      retainedAdded,
+      discardedQty,
+      message: `Added ${retainedAdded} ${retainedAdded === 1 ? 'copy' : 'copies'} of ${cardName} (${result.nextQty}/${maxCopies}${restrictionNote}); ${discardedQty} excess ${discardedQty === 1 ? 'copy' : 'copies'} discarded due to copy limit.`,
+    };
+  }
+
+  return {
+    ...result,
+    outcome: 'full',
+    requestedQty,
+    retainedAdded,
+    discardedQty,
+    message: `Resolved ${retainedAdded} ${retainedAdded === 1 ? 'copy' : 'copies'} as ${cardName} (${result.nextQty}/${maxCopies}${restrictionNote}).`,
+  };
+}
+
