@@ -32,6 +32,18 @@ import {
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 } from './firestoreQuota';
+import {
+  CLOUD_SYNC_MAX_CARD_ID_LENGTH,
+  CLOUD_SYNC_MAX_ENTRIES,
+  CLOUD_SYNC_MAX_QUANTITY,
+  formatCloudSyncOversizedWarning,
+  inspectDeckCloudSyncLimits,
+  inspectDecksCloudSyncLimits,
+  mergeCloudLibraryWithLocalDecks,
+  type CloudSyncDeckLimitKind,
+  type CloudSyncDeckLimitReport,
+  type CloudSyncLibraryLimitReport,
+} from './deckCardResolution';
 
 export {
   clearCloudQuotaCooldown,
@@ -40,7 +52,25 @@ export {
   isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
+  CLOUD_SYNC_MAX_CARD_ID_LENGTH,
+  CLOUD_SYNC_MAX_ENTRIES,
+  CLOUD_SYNC_MAX_QUANTITY,
+  formatCloudSyncOversizedWarning,
+  inspectDeckCloudSyncLimits,
+  inspectDecksCloudSyncLimits,
+  mergeCloudLibraryWithLocalDecks,
+  type CloudSyncDeckLimitKind,
+  type CloudSyncDeckLimitReport,
+  type CloudSyncLibraryLimitReport,
 };
+
+export interface CloudSyncStoreAdapter {
+  listFolders: (uid: string) => Promise<Array<{ id: string; data: Record<string, any> }>>;
+  listDecks: (uid: string) => Promise<Array<{ id: string; data: Record<string, any> }>>;
+  getDoc: (path: string) => Promise<{ exists: boolean; data?: Record<string, any> }>;
+  setDoc: (path: string, data: Record<string, any>) => Promise<void>;
+  updateDoc: (path: string, data: Record<string, any>) => Promise<void>;
+}
 
 const VALID_COLORS: CardColor[] = ['Red', 'Purple', 'White', 'Yellow', 'Green', 'Blue'];
 
@@ -200,7 +230,10 @@ export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
   }
 }
 
-export async function fetchUserCloudLibrary(uid: string): Promise<{
+export async function fetchUserCloudLibrary(
+  uid: string,
+  options?: { store?: CloudSyncStoreAdapter }
+): Promise<{
   folders: DeckFolder[];
   decks: Deck[];
 }> {
@@ -220,12 +253,14 @@ export async function fetchUserCloudLibrary(uid: string): Promise<{
   const deckSnapshots = getUidSnapshotMap(syncedDeckSnapshotByUid, uid);
 
   try {
-    const foldersSnap = await getDocs(
-      query(collection(db, foldersPath), where('ownerUid', '==', uid))
-    );
+    const folderRows = options?.store
+      ? await options.store.listFolders(uid)
+      : (await getDocs(query(collection(db, foldersPath), where('ownerUid', '==', uid)))).docs.map(
+          (snap) => ({ id: snap.id, data: snap.data() })
+        );
     folderSnapshots.clear();
-    folders = foldersSnap.docs.map((snap) => {
-      const d = snap.data();
+    folders = folderRows.map((snap) => {
+      const d = snap.data || {};
       const folderId = sanitizeId(String(d.id || snap.id));
       const safeName = String(d.name || 'Untitled Folder').trim().slice(0, 80) || 'Folder';
       const safeColor = VALID_COLORS.includes(d.color) ? (d.color as CardColor) : undefined;
@@ -242,12 +277,14 @@ export async function fetchUserCloudLibrary(uid: string): Promise<{
   }
 
   try {
-    const decksSnap = await getDocs(
-      query(collection(db, decksPath), where('ownerUid', '==', uid))
-    );
+    const deckRows = options?.store
+      ? await options.store.listDecks(uid)
+      : (await getDocs(query(collection(db, decksPath), where('ownerUid', '==', uid)))).docs.map(
+          (snap) => ({ id: snap.id, data: snap.data() })
+        );
     deckSnapshots.clear();
-    decks = decksSnap.docs.map((snap) => {
-      const d = snap.data();
+    decks = deckRows.map((snap) => {
+      const d = snap.data || {};
       const deckId = sanitizeId(String(d.id || snap.id));
       const entries: DeckEntry[] = Array.isArray(d.entries)
         ? d.entries
@@ -263,8 +300,8 @@ export async function fetchUserCloudLibrary(uid: string): Promise<{
       const safeFolderId = String(d.folderId || '').trim().slice(0, 128);
       const safeCat = String(d.category || '').trim().slice(0, 80);
       const safeUpdated = String(d.clientUpdatedAt || new Date().toISOString().slice(0, 10)).slice(0, 40);
-      const cleanEntries = entries.slice(0, 100).map((e) => ({
-        cardId: String(e.cardId).slice(0, 128),
+      const cleanEntries = entries.slice(0, CLOUD_SYNC_MAX_ENTRIES).map((e) => ({
+        cardId: String(e.cardId).slice(0, CLOUD_SYNC_MAX_CARD_ID_LENGTH),
         quantity: e.quantity,
       }));
       deckSnapshots.set(
@@ -294,7 +331,7 @@ export async function syncAllDecksAndFoldersToCloud(
   uid: string,
   folders: DeckFolder[],
   decks: Deck[],
-  options?: { force?: boolean }
+  options?: { force?: boolean; store?: CloudSyncStoreAdapter }
 ): Promise<void> {
   if (!uid) return;
   if (isCloudQuotaCooldownActive()) {
@@ -327,16 +364,23 @@ export async function syncAllDecksAndFoldersToCloud(
     }
 
     const path = `users/${uid}/folders/${folderId}`;
-    const ref = doc(db, path);
+    const store = options?.store;
+    const ref = store ? null : doc(db, path);
     try {
       if (folderSnapshots.has(folderId)) {
         try {
           await guardFirestoreWrite(() =>
-            updateDoc(ref, {
-              name: safeName,
-              color: colorVal,
-              updatedAt: serverTimestamp(),
-            })
+            store
+              ? store.updateDoc(path, {
+                  name: safeName,
+                  color: colorVal,
+                  updatedAt: serverTimestamp(),
+                })
+              : updateDoc(ref!, {
+                  name: safeName,
+                  color: colorVal,
+                  updatedAt: serverTimestamp(),
+                })
           );
           folderSnapshots.set(folderId, nextSig);
           continue;
@@ -350,32 +394,51 @@ export async function syncAllDecksAndFoldersToCloud(
         }
       }
 
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        const existing = snap.data();
+      const snap = store ? await store.getDoc(path) : await getDoc(ref!);
+      const snapExists = store
+        ? (snap as { exists: boolean }).exists
+        : (snap as { exists: () => boolean }).exists();
+      if (snapExists) {
+        const existing = (store ? (snap as { data?: Record<string, any> }).data : (snap as { data: () => Record<string, any> }).data()) || {};
         const unchanged =
           String(existing.name || '') === safeName &&
           String(existing.color || '') === colorVal;
         if (!unchanged) {
           await guardFirestoreWrite(() =>
-            updateDoc(ref, {
-              name: safeName,
-              color: colorVal,
-              updatedAt: serverTimestamp(),
-            })
+            store
+              ? store.updateDoc(path, {
+                  name: safeName,
+                  color: colorVal,
+                  updatedAt: serverTimestamp(),
+                })
+              : updateDoc(ref!, {
+                  name: safeName,
+                  color: colorVal,
+                  updatedAt: serverTimestamp(),
+                })
           );
         }
       } else {
         await guardFirestoreWrite(() =>
-          setDoc(ref, {
-            id: folderId,
-            ownerUid: uid,
-            name: safeName,
-            color: colorVal,
-            clientCreatedAt: (folder.createdAt || new Date().toISOString().slice(0, 10)).slice(0, 40),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
+          store
+            ? store.setDoc(path, {
+                id: folderId,
+                ownerUid: uid,
+                name: safeName,
+                color: colorVal,
+                clientCreatedAt: (folder.createdAt || new Date().toISOString().slice(0, 10)).slice(0, 40),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            : setDoc(ref!, {
+                id: folderId,
+                ownerUid: uid,
+                name: safeName,
+                color: colorVal,
+                clientCreatedAt: (folder.createdAt || new Date().toISOString().slice(0, 10)).slice(0, 40),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
         );
       }
       folderSnapshots.set(folderId, nextSig);
@@ -391,10 +454,13 @@ export async function syncAllDecksAndFoldersToCloud(
     const deckId = sanitizeId(deck.id);
     const cleanEntries = (deck.entries || [])
       .filter((e) => e && e.cardId && e.quantity > 0)
-      .slice(0, 100)
+      .slice(0, CLOUD_SYNC_MAX_ENTRIES)
       .map((e) => ({
-        cardId: String(e.cardId).slice(0, 128),
-        quantity: Math.max(1, Math.min(20, Math.round(Number(e.quantity) || 1))),
+        cardId: String(e.cardId).slice(0, CLOUD_SYNC_MAX_CARD_ID_LENGTH),
+        quantity: Math.max(
+          1,
+          Math.min(CLOUD_SYNC_MAX_QUANTITY, Math.round(Number(e.quantity) || 1))
+        ),
       }));
 
     const safeName = (deck.name || 'Untitled Deck').trim().slice(0, 100) || 'Deck';
@@ -418,21 +484,33 @@ export async function syncAllDecksAndFoldersToCloud(
     }
 
     const path = `users/${uid}/decks/${deckId}`;
-    const ref = doc(db, path);
+    const store = options?.store;
+    const ref = store ? null : doc(db, path);
     try {
       if (deckSnapshots.has(deckId)) {
         try {
           await guardFirestoreWrite(() =>
-            updateDoc(ref, {
-              name: safeName,
-              format: safeFmt,
-              archetype: safeArch,
-              folderId: safeFolderId,
-              category: safeCat,
-              clientUpdatedAt: safeUpdated,
-              entries: cleanEntries,
-              updatedAt: serverTimestamp(),
-            })
+            store
+              ? store.updateDoc(path, {
+                  name: safeName,
+                  format: safeFmt,
+                  archetype: safeArch,
+                  folderId: safeFolderId,
+                  category: safeCat,
+                  clientUpdatedAt: safeUpdated,
+                  entries: cleanEntries,
+                  updatedAt: serverTimestamp(),
+                })
+              : updateDoc(ref!, {
+                  name: safeName,
+                  format: safeFmt,
+                  archetype: safeArch,
+                  folderId: safeFolderId,
+                  category: safeCat,
+                  clientUpdatedAt: safeUpdated,
+                  entries: cleanEntries,
+                  updatedAt: serverTimestamp(),
+                })
           );
           deckSnapshots.set(deckId, nextSig);
           continue;
@@ -446,9 +524,12 @@ export async function syncAllDecksAndFoldersToCloud(
         }
       }
 
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        const existing = snap.data();
+      const snap = store ? await store.getDoc(path) : await getDoc(ref!);
+      const snapExists = store
+        ? (snap as { exists: boolean }).exists
+        : (snap as { exists: () => boolean }).exists();
+      if (snapExists) {
+        const existing = (store ? (snap as { data?: Record<string, any> }).data : (snap as { data: () => Record<string, any> }).data()) || {};
         const existingEntries = Array.isArray(existing.entries)
           ? existing.entries.map((e: any) => ({
               cardId: String(e?.cardId || ''),
@@ -465,33 +546,58 @@ export async function syncAllDecksAndFoldersToCloud(
           JSON.stringify(existingEntries) === JSON.stringify(cleanEntries);
         if (!unchanged) {
           await guardFirestoreWrite(() =>
-            updateDoc(ref, {
-              name: safeName,
-              format: safeFmt,
-              archetype: safeArch,
-              folderId: safeFolderId,
-              category: safeCat,
-              clientUpdatedAt: safeUpdated,
-              entries: cleanEntries,
-              updatedAt: serverTimestamp(),
-            })
+            store
+              ? store.updateDoc(path, {
+                  name: safeName,
+                  format: safeFmt,
+                  archetype: safeArch,
+                  folderId: safeFolderId,
+                  category: safeCat,
+                  clientUpdatedAt: safeUpdated,
+                  entries: cleanEntries,
+                  updatedAt: serverTimestamp(),
+                })
+              : updateDoc(ref!, {
+                  name: safeName,
+                  format: safeFmt,
+                  archetype: safeArch,
+                  folderId: safeFolderId,
+                  category: safeCat,
+                  clientUpdatedAt: safeUpdated,
+                  entries: cleanEntries,
+                  updatedAt: serverTimestamp(),
+                })
           );
         }
       } else {
         await guardFirestoreWrite(() =>
-          setDoc(ref, {
-            id: deckId,
-            ownerUid: uid,
-            name: safeName,
-            format: safeFmt,
-            archetype: safeArch,
-            folderId: safeFolderId,
-            category: safeCat,
-            clientUpdatedAt: safeUpdated,
-            entries: cleanEntries,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
+          store
+            ? store.setDoc(path, {
+                id: deckId,
+                ownerUid: uid,
+                name: safeName,
+                format: safeFmt,
+                archetype: safeArch,
+                folderId: safeFolderId,
+                category: safeCat,
+                clientUpdatedAt: safeUpdated,
+                entries: cleanEntries,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            : setDoc(ref!, {
+                id: deckId,
+                ownerUid: uid,
+                name: safeName,
+                format: safeFmt,
+                archetype: safeArch,
+                folderId: safeFolderId,
+                category: safeCat,
+                clientUpdatedAt: safeUpdated,
+                entries: cleanEntries,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
         );
       }
       deckSnapshots.set(deckId, nextSig);

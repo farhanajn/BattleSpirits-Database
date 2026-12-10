@@ -37,6 +37,8 @@ export interface ParsedImportLine {
   matchedCard?: BattleSpiritsCard;
   confidence: ImportMatchConfidence;
   reason?: string;
+  blockedByAmbiguousNumber?: boolean;
+  ambiguousCandidates?: BattleSpiritsCard[];
 }
 
 export interface DecklistImportResult {
@@ -355,7 +357,11 @@ function resolveNumberCandidates(
   parsedName: string | undefined,
   parsedCardNumber: string,
   isRevivalHint: boolean
-): { card?: BattleSpiritsCard; ambiguousReason?: string } {
+): {
+  card?: BattleSpiritsCard;
+  ambiguousReason?: string;
+  ambiguousCandidates?: BattleSpiritsCard[];
+} {
   const deduped = dedupeImportCandidatesById(candidates);
   if (deduped.length === 0) return {};
   if (deduped.length === 1) return { card: deduped[0] };
@@ -366,6 +372,7 @@ function resolveNumberCandidates(
     if (nameFiltered.length === 0) {
       return {
         ambiguousReason: `Multiple cards share "${parsedCardNumber}" and none matched "${parsedName}"`,
+        ambiguousCandidates: deduped,
       };
     }
     pool = nameFiltered;
@@ -376,6 +383,7 @@ function resolveNumberCandidates(
     if (revivalFiltered.length === 0) {
       return {
         ambiguousReason: `Multiple cards share "${parsedCardNumber}" and none matched Revival`,
+        ambiguousCandidates: pool,
       };
     }
     pool = revivalFiltered;
@@ -387,6 +395,7 @@ function resolveNumberCandidates(
 
   return {
     ambiguousReason: `Multiple cards match "${parsedCardNumber}" — cannot disambiguate duplicate card-number candidates`,
+    ambiguousCandidates: pool,
   };
 }
 
@@ -484,7 +493,8 @@ export function parseDecklistText(
   let detectedDeckName: string | undefined;
   let detectedFormat: GameFormat | undefined;
 
-  const rawLines = String(rawText ?? '').split(/\r\n|\r|\n|\u2028|\u2029/);
+  const normalizedRawText = String(rawText ?? '').replace(/^\uFEFF/, '');
+  const rawLines = normalizedRawText.split(/\r\n|\r|\n|\u2028|\u2029/);
 
   // Scan for canonical recovery metadata emitted by buildDeckTextString
   let hasResolvedMetadata = false;
@@ -716,6 +726,7 @@ export function parseDecklistText(
     let confidence: ImportMatchConfidence = 'unmatched';
     let reason: string | undefined;
     let blockedByAmbiguousNumber = false;
+    let ambiguousCandidates: BattleSpiritsCard[] | undefined;
 
     if (parsedCardNumber) {
       const exactNumMatches = byExactNumber.get(parsedCardNumber);
@@ -732,6 +743,7 @@ export function parseDecklistText(
         } else if (numberResolution.ambiguousReason) {
           reason = numberResolution.ambiguousReason;
           blockedByAmbiguousNumber = true;
+          ambiguousCandidates = numberResolution.ambiguousCandidates;
         }
       } else {
         const compactMatches = byCompactNumber.get(compactCardNumber(parsedCardNumber));
@@ -748,6 +760,7 @@ export function parseDecklistText(
           } else if (numberResolution.ambiguousReason) {
             reason = numberResolution.ambiguousReason;
             blockedByAmbiguousNumber = true;
+            ambiguousCandidates = numberResolution.ambiguousCandidates;
           }
         }
       }
@@ -843,6 +856,14 @@ export function parseDecklistText(
       matchedCard,
       confidence,
       reason,
+      ...(blockedByAmbiguousNumber
+        ? {
+            blockedByAmbiguousNumber: true,
+            ...(ambiguousCandidates && ambiguousCandidates.length > 0
+              ? { ambiguousCandidates }
+              : {}),
+          }
+        : {}),
     });
   }
 
@@ -876,6 +897,69 @@ export function parseDecklistText(
     aggregatedEntries,
     totalMatchedCards,
     totalParsedLines: parsedLines.length,
+  };
+}
+
+export function applyImportLineCandidateSelections(
+  result: DecklistImportResult,
+  selectedCardIdsByLine: Record<number, string>
+): DecklistImportResult {
+  const nextLines = result.lines.map((line) => {
+    if (
+      line.matchedCard ||
+      !line.blockedByAmbiguousNumber ||
+      !Array.isArray(line.ambiguousCandidates) ||
+      line.ambiguousCandidates.length === 0
+    ) {
+      return line;
+    }
+
+    const chosenId = selectedCardIdsByLine[line.lineNumber];
+    if (!chosenId) {
+      return line;
+    }
+
+    const chosenCard = line.ambiguousCandidates.find((c) => c.id === chosenId);
+    if (!chosenCard) {
+      return line;
+    }
+
+    return {
+      ...line,
+      matchedCard: chosenCard,
+      confidence: 'exact-number' as const,
+      reason: undefined,
+      blockedByAmbiguousNumber: false,
+    };
+  });
+
+  const matchedLines = nextLines.filter((l) => Boolean(l.matchedCard));
+  const unmatchedLines = nextLines.filter((l) => !l.matchedCard);
+
+  const aggregatedMap = new Map<string, { card: BattleSpiritsCard; quantity: number }>();
+  for (const line of matchedLines) {
+    if (!line.matchedCard) continue;
+    const existing = aggregatedMap.get(line.matchedCard.id);
+    if (existing) {
+      existing.quantity += line.quantity;
+    } else {
+      aggregatedMap.set(line.matchedCard.id, {
+        card: line.matchedCard,
+        quantity: line.quantity,
+      });
+    }
+  }
+
+  const aggregatedEntries = Array.from(aggregatedMap.values());
+  const totalMatchedCards = aggregatedEntries.reduce((sum, e) => sum + e.quantity, 0);
+
+  return {
+    ...result,
+    lines: nextLines,
+    matchedLines,
+    unmatchedLines,
+    aggregatedEntries,
+    totalMatchedCards,
   };
 }
 

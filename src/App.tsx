@@ -74,6 +74,8 @@ import {
   applyDeckQtyUpdate,
   formatBlockedPreservedDeckMessage,
   getCardFormatLegality,
+  inspectDecksCloudSyncLimits,
+  mergeCloudLibraryWithLocalDecks,
   removeIllegalDeckCards,
   removePreservedDeckEntry,
   resolveAmbiguousDeckEntryWithOutcome,
@@ -83,6 +85,7 @@ import {
   stripKnownTokenEntries,
   verifyPersistableSharedDeckResolution,
   type AmbiguousDeckResolutionOutcome,
+  type CloudSyncLibraryLimitReport,
   type DeckCardResolutionCatalog,
   type DeckQtyUpdateResult,
   type DirectIdCollisionEntry,
@@ -811,8 +814,8 @@ export function mergeCardsIntoMap(
   return { next, addedCount };
 }
 
-const EMPTY_LEGACY_ID_ALIASES: Record<string, LegacyIdAliasEntry> = {};
-const EMPTY_COLLIDING_DIRECT_IDS: Record<string, DirectIdCollisionEntry> = {};
+export const EMPTY_LEGACY_ID_ALIASES: Record<string, LegacyIdAliasEntry> = Object.freeze({});
+export const EMPTY_COLLIDING_DIRECT_IDS: Record<string, DirectIdCollisionEntry> = Object.freeze({});
 
 export interface AppProps {
   legacyIdAliases?: Record<string, LegacyIdAliasEntry>;
@@ -1763,6 +1766,7 @@ export default function App({
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const cloudHydratedUidRef = useRef<string | null>(null);
   const lastSyncedLibrarySignatureRef = useRef<string>('');
+  const lastWarnedOversizedSigRef = useRef<string>('');
   const decksRef = useRef<Deck[]>([]);
 
   const buildLibrarySyncSignature = useCallback(
@@ -2010,13 +2014,11 @@ export default function App({
               await cloudSyncMod.syncUserAccountsOnSignIn(user);
               const cloudLib = await cloudSyncMod.fetchUserCloudLibrary(user.uid);
               const presetIds = new Set(PRESET_DECKS.map((d) => d.id));
-              const cloudDeckIds = new Set(cloudLib.decks.map((d) => d.id));
-              const localUnsavedDecks = decksRef.current.filter(
-                (d) =>
-                  !cloudDeckIds.has(d.id) &&
-                  (cloudLib.decks.length === 0 || !presetIds.has(d.id))
-              );
-              const mergedDecks = [...cloudLib.decks, ...localUnsavedDecks];
+              const { mergedDecks, localUnsavedDecks } = mergeCloudLibraryWithLocalDecks({
+                cloudDecks: cloudLib.decks,
+                localDecks: decksRef.current,
+                presetDeckIds: presetIds,
+              });
 
               if (mergedDecks.length > 0) {
                 setDecks(mergedDecks);
@@ -2085,6 +2087,14 @@ export default function App({
 
     const currentSignature = decision.nextSignature;
     const uid = currentUser.uid;
+    const limitSnapshot = inspectDecksCloudSyncLimits(decks);
+    if (
+      limitSnapshot.hasOversizedDecks &&
+      limitSnapshot.signature &&
+      lastWarnedOversizedSigRef.current !== limitSnapshot.signature
+    ) {
+      lastWarnedOversizedSigRef.current = limitSnapshot.signature;
+    }
     const timer = window.setTimeout(() => {
       if (isCloudWriteCooldownActive()) return;
       setCloudSyncing(true);
@@ -2110,6 +2120,11 @@ export default function App({
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [currentUser, decks]);
+
+  const cloudSyncLimitReport = useMemo<CloudSyncLibraryLimitReport>(
+    () => inspectDecksCloudSyncLimits(decks),
+    [decks]
+  );
 
   const isCatalogHydrated = !loadingCardsJson && offlineSnapshotLoaded;
 
@@ -3164,10 +3179,21 @@ export default function App({
     }
     setCloudSyncing(true);
     try {
+      const limitReport = inspectDecksCloudSyncLimits(decksRef.current);
       const { syncAllDecksAndFoldersToCloud } = await import('./utils/cloudSync');
       await syncAllDecksAndFoldersToCloud(currentUser.uid, [], decksRef.current, { force: true });
       lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(decksRef.current);
-      showToast(`Saved ${decksRef.current.length} decks to Google Cloud`);
+      if (limitReport.hasOversizedDecks) {
+        if (limitReport.signature) {
+          lastWarnedOversizedSigRef.current = limitReport.signature;
+        }
+        const plural = limitReport.oversizedDecks.length > 1;
+        showToast(
+          `Normal entries synced to Google Cloud — oversized local deck${plural ? 's' : ''} kept intact locally (cloud copy clamped to Firestore limits)`
+        );
+      } else {
+        showToast(`Saved ${decksRef.current.length} decks to Google Cloud`);
+      }
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markCloudQuotaExhausted();
@@ -3772,6 +3798,7 @@ export default function App({
                   signingIn={signingIn}
                   cloudSyncing={cloudSyncing}
                   deckCount={decks.length}
+                  cloudSyncLimitReport={cloudSyncLimitReport}
                   onSignInGoogle={triggerGoogleSignIn}
                   onSignOutGoogle={triggerGoogleSignOut}
                   onSyncNow={triggerManualCloudSync}

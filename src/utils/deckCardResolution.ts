@@ -1,7 +1,8 @@
-import type { BattleSpiritsCard, DeckEntry, GameFormat } from '../types/card.ts';
+import type { BattleSpiritsCard, Deck, DeckEntry, GameFormat } from '../types/card.ts';
 import type { SharedDeckEntryPayload } from './deckShare.ts';
 import {
   areSameCardIdentity,
+  buildCompositeCardIdentityKey,
   extractCardTenseiSideHint,
   isSyntheticCardNumber,
   resolveCanonicalIdentitySetCode,
@@ -2027,6 +2028,662 @@ export function resolveAmbiguousDeckEntryWithOutcome(
     retainedAdded,
     discardedQty,
     message: `Resolved ${retainedAdded} ${retainedAdded === 1 ? 'copy' : 'copies'} as ${cardName} (${result.nextQty}/${maxCopies}${restrictionNote}).`,
+  };
+}
+
+// ============================================================================
+// STAGE 8.1 — Runtime Alias & Collision Catalog Verification (Pure / Read-Only)
+// ============================================================================
+
+export type RuntimeCatalogVerificationIssueCode =
+  | 'map_key_mismatch'
+  | 'dangling_alias_target'
+  | 'self_referential_alias'
+  | 'alias_chain_detected'
+  | 'alias_cycle_detected'
+  | 'alias_identity_mismatch'
+  | 'undocumented_alias_direct_collision'
+  | 'invalid_collision_identities'
+  | 'collision_canonical_missing'
+  | 'collision_canonical_identity_mismatch'
+  | 'collision_legacy_missing'
+  | 'collision_legacy_identity_mismatch'
+  | 'collision_not_failing_closed'
+  | 'deterministic_resolution_failed'
+  | 'shared_readback_failed';
+
+export interface RuntimeCatalogVerificationIssue {
+  code: RuntimeCatalogVerificationIssueCode;
+  severity: 'error' | 'warning';
+  affectedId: string;
+  targetId?: string;
+  message: string;
+}
+
+export interface RuntimeAliasCollisionVerificationResult {
+  valid: boolean;
+  checkedAliasCount: number;
+  checkedCollisionCount: number;
+  checkedCardCount: number;
+  issues: RuntimeCatalogVerificationIssue[];
+  affectedIds: string[];
+  errorCount: number;
+  warningCount: number;
+}
+
+function summarizeResolutionFingerprint(res: DeckEntryResolution): string {
+  if (res.status === 'resolved') {
+    return `resolved:${res.canonicalCardId}:${res.resolutionSource}:${res.wasAliased ? '1' : '0'}`;
+  }
+  if (res.status === 'ambiguous') {
+    return `ambiguous:${res.reason}:${res.candidates.map((c) => c.id).join(',')}`;
+  }
+  return `unresolved:${res.reason}:${res.attemptedAliasTargetId || ''}`;
+}
+
+export function verifyRuntimeAliasAndCollisionCatalog(
+  catalog: DeckCardResolutionCatalog
+): RuntimeAliasCollisionVerificationResult {
+  const cardsById = catalog?.cardsById || {};
+  const legacyIdAliases = catalog?.legacyIdAliases || {};
+  const collidingDirectIds = catalog?.collidingDirectIds || {};
+  const readOnlyCatalog: DeckCardResolutionCatalog = {
+    cardsById,
+    allCards: Array.isArray(catalog?.allCards) ? catalog.allCards : Object.values(cardsById),
+    legacyIdAliases,
+    collidingDirectIds,
+  };
+
+  const issues: RuntimeCatalogVerificationIssue[] = [];
+  const pushIssue = (issue: RuntimeCatalogVerificationIssue) => {
+    issues.push(issue);
+  };
+
+  const aliasEntries = Object.entries(legacyIdAliases);
+  for (const [mapKey, aliasEntry] of aliasEntries) {
+    const trimmedKey = mapKey.trim();
+    const trimmedLegacyId = (aliasEntry?.legacyId || '').trim();
+    const trimmedTarget = (aliasEntry?.canonicalCardId || '').trim();
+
+    if (!trimmedKey || !trimmedLegacyId || trimmedLegacyId !== trimmedKey) {
+      pushIssue({
+        code: 'map_key_mismatch',
+        severity: 'error',
+        affectedId: mapKey,
+        ...(trimmedTarget ? { targetId: trimmedTarget } : {}),
+        message: `Alias key "${mapKey}" does not match entry.legacyId "${aliasEntry?.legacyId || ''}".`,
+      });
+    }
+
+    if (!trimmedTarget) {
+      pushIssue({
+        code: 'dangling_alias_target',
+        severity: 'error',
+        affectedId: trimmedKey || mapKey,
+        message: `Alias "${mapKey}" has an empty canonicalCardId.`,
+      });
+      continue;
+    }
+
+    if (trimmedKey && trimmedTarget === trimmedKey) {
+      pushIssue({
+        code: 'self_referential_alias',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedTarget,
+        message: `Alias "${trimmedKey}" points to itself.`,
+      });
+    }
+
+    // Check multi-hop chains and cycles
+    if (trimmedTarget !== trimmedKey && legacyIdAliases[trimmedTarget]) {
+      const visited = new Set<string>([trimmedKey]);
+      let cursor: string | undefined = trimmedTarget;
+      let cycleDetected = false;
+      while (cursor && legacyIdAliases[cursor]) {
+        if (visited.has(cursor)) {
+          cycleDetected = true;
+          break;
+        }
+        visited.add(cursor);
+        const nextTarget = (legacyIdAliases[cursor]?.canonicalCardId || '').trim();
+        if (!nextTarget) break;
+        if (visited.has(nextTarget)) {
+          cycleDetected = true;
+          break;
+        }
+        cursor = nextTarget;
+      }
+
+      if (cycleDetected) {
+        pushIssue({
+          code: 'alias_cycle_detected',
+          severity: 'error',
+          affectedId: trimmedKey,
+          targetId: trimmedTarget,
+          message: `Alias "${trimmedKey}" participates in an alias cycle via "${trimmedTarget}".`,
+        });
+      } else {
+        pushIssue({
+          code: 'alias_chain_detected',
+          severity: 'error',
+          affectedId: trimmedKey,
+          targetId: trimmedTarget,
+          message: `Alias "${trimmedKey}" points to another alias "${trimmedTarget}" instead of a canonical card.`,
+        });
+      }
+    }
+
+    const targetCard = cardsById[trimmedTarget];
+    if (!targetCard) {
+      pushIssue({
+        code: 'dangling_alias_target',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedTarget,
+        message: `Alias "${trimmedKey}" references missing target "${trimmedTarget}".`,
+      });
+    } else if (!verifyCardMatchesExpectedIdentity(targetCard, aliasEntry.expectedIdentity)) {
+      pushIssue({
+        code: 'alias_identity_mismatch',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedTarget,
+        message: `Target "${trimmedTarget}" does not match expected identity (${aliasEntry.expectedIdentity?.cardNumber || ''} ${aliasEntry.expectedIdentity?.name || ''}).`,
+      });
+    }
+
+    const directCard = trimmedKey ? cardsById[trimmedKey] : undefined;
+    if (
+      directCard &&
+      targetCard &&
+      directCard.id !== targetCard.id &&
+      !areSameCardIdentity(directCard, targetCard) &&
+      !collidingDirectIds[trimmedKey]
+    ) {
+      pushIssue({
+        code: 'undocumented_alias_direct_collision',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedTarget,
+        message: `Alias "${trimmedKey}" collides with distinct direct card "${directCard.id}" (${directCard.name}) without an entry in collidingDirectIds.`,
+      });
+    }
+
+    // Verify deterministic resolution & shared/readback behavior
+    const firstRes = resolveDeckEntryCard({ cardId: trimmedKey, quantity: 1 }, readOnlyCatalog);
+    const secondRes = resolveDeckEntryCard({ cardId: trimmedKey, quantity: 1 }, readOnlyCatalog);
+    if (summarizeResolutionFingerprint(firstRes) !== summarizeResolutionFingerprint(secondRes)) {
+      pushIssue({
+        code: 'deterministic_resolution_failed',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedTarget,
+        message: `Resolution for alias "${trimmedKey}" is non-deterministic.`,
+      });
+    }
+
+    if (firstRes.status === 'resolved' && !collidingDirectIds[trimmedKey]) {
+      const readbackRes = resolveDeckEntryCard(
+        { cardId: firstRes.canonicalCardId, quantity: 1 },
+        readOnlyCatalog
+      );
+      if (
+        readbackRes.status !== 'resolved' ||
+        readbackRes.canonicalCardId !== firstRes.canonicalCardId
+      ) {
+        pushIssue({
+          code: 'deterministic_resolution_failed',
+          severity: 'error',
+          affectedId: trimmedKey,
+          targetId: firstRes.canonicalCardId,
+          message: `Canonical readback for "${firstRes.canonicalCardId}" did not resolve back cleanly.`,
+        });
+      }
+
+      if (!collidingDirectIds[firstRes.canonicalCardId]) {
+        const sharedCheck = verifyPersistableSharedDeckResolution(
+          resolveSharedDeckPayload(
+            [
+              {
+                cardId: trimmedKey,
+                cardNumber: aliasEntry.expectedIdentity?.cardNumber || '',
+                name: aliasEntry.expectedIdentity?.name || '',
+                quantity: 1,
+              },
+            ],
+            readOnlyCatalog
+          ),
+          readOnlyCatalog
+        );
+        const sharedEntryRes = sharedCheck.entries[0]?.resolution;
+        if (
+          !sharedEntryRes ||
+          sharedEntryRes.status !== 'resolved' ||
+          sharedEntryRes.canonicalCardId !== firstRes.canonicalCardId
+        ) {
+          pushIssue({
+            code: 'shared_readback_failed',
+            severity: 'error',
+            affectedId: trimmedKey,
+            targetId: firstRes.canonicalCardId,
+            message: `Shared payload readback verification failed for alias "${trimmedKey}".`,
+          });
+        }
+      }
+    }
+  }
+
+  const collisionEntries = Object.entries(collidingDirectIds);
+  for (const [mapKey, collisionEntry] of collisionEntries) {
+    const trimmedKey = mapKey.trim();
+    const trimmedCollidingId = (collisionEntry?.collidingId || '').trim();
+    const trimmedCanonId = (collisionEntry?.canonicalCardId || '').trim();
+    const aliasEntry = trimmedKey ? legacyIdAliases[trimmedKey] : undefined;
+    const trimmedLegacyId = (
+      collisionEntry?.legacyTargetCardId ||
+      aliasEntry?.canonicalCardId ||
+      ''
+    ).trim();
+
+    if (!trimmedKey || !trimmedCollidingId || trimmedCollidingId !== trimmedKey) {
+      pushIssue({
+        code: 'map_key_mismatch',
+        severity: 'error',
+        affectedId: mapKey,
+        ...(trimmedCanonId ? { targetId: trimmedCanonId } : {}),
+        message: `Collision key "${mapKey}" does not match entry.collidingId "${collisionEntry?.collidingId || ''}".`,
+      });
+    }
+
+    const canonIden = collisionEntry?.canonicalIdentity;
+    const legacyIden = collisionEntry?.legacyIdentity;
+    const hasBothIdentities = Boolean(
+      canonIden?.cardNumber?.trim() &&
+        canonIden?.name?.trim() &&
+        legacyIden?.cardNumber?.trim() &&
+        legacyIden?.name?.trim()
+    );
+    if (
+      !hasBothIdentities ||
+      (areSameCardIdentity(canonIden, legacyIden) &&
+        normalizeReprintBaseName(canonIden.name) === normalizeReprintBaseName(legacyIden.name))
+    ) {
+      pushIssue({
+        code: 'invalid_collision_identities',
+        severity: 'error',
+        affectedId: trimmedKey || mapKey,
+        message: `Collision entry "${trimmedKey || mapKey}" must define two distinct card identities.`,
+      });
+    }
+
+    const directCard = trimmedKey ? cardsById[trimmedKey] : undefined;
+    const canonByTarget = trimmedCanonId ? cardsById[trimmedCanonId] : undefined;
+    const canonCandidateRaw = canonByTarget || directCard;
+    const legacyCandidateRaw = trimmedLegacyId ? cardsById[trimmedLegacyId] : undefined;
+
+    const canonMatchesCanonIdentity = Boolean(
+      canonCandidateRaw &&
+        canonIden &&
+        verifyCardMatchesExpectedIdentity(canonCandidateRaw, canonIden)
+    );
+    const canonCandidateIsStaleLegacy = Boolean(
+      canonCandidateRaw &&
+        legacyIden &&
+        verifyCardMatchesExpectedIdentity(canonCandidateRaw, legacyIden)
+    );
+    const legacyVerified = Boolean(
+      legacyCandidateRaw &&
+        legacyIden &&
+        verifyCardMatchesExpectedIdentity(legacyCandidateRaw, legacyIden)
+    );
+
+    if (trimmedLegacyId && !legacyCandidateRaw) {
+      pushIssue({
+        code: 'collision_legacy_missing',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedLegacyId,
+        message: `Collision entry "${trimmedKey}" references missing legacy target "${trimmedLegacyId}".`,
+      });
+    } else if (legacyCandidateRaw && legacyIden && !legacyVerified) {
+      pushIssue({
+        code: 'collision_legacy_identity_mismatch',
+        severity: 'error',
+        affectedId: trimmedKey,
+        targetId: trimmedLegacyId,
+        message: `Legacy target "${trimmedLegacyId}" for collision "${trimmedKey}" failed expected identity verification.`,
+      });
+    }
+
+    if (!canonByTarget && !directCard && !legacyVerified) {
+      pushIssue({
+        code: 'collision_canonical_missing',
+        severity: 'error',
+        affectedId: trimmedKey,
+        ...(trimmedCanonId ? { targetId: trimmedCanonId } : {}),
+        message: `Collision entry "${trimmedKey}" has neither a canonical record nor a verified legacy record in cardsById.`,
+      });
+    } else if (canonCandidateRaw && !canonMatchesCanonIdentity) {
+      if (!(canonCandidateIsStaleLegacy && legacyVerified)) {
+        pushIssue({
+          code: 'collision_canonical_identity_mismatch',
+          severity: 'error',
+          affectedId: trimmedKey,
+          targetId: trimmedCanonId || trimmedKey,
+          message: `Canonical candidate "${trimmedCanonId || trimmedKey}" for collision "${trimmedKey}" failed identity verification.`,
+        });
+      }
+    }
+
+    // Fail-closed & deterministic verification
+    const hintless1 = resolveDeckEntryCard({ cardId: trimmedKey, quantity: 1 }, readOnlyCatalog);
+    const hintless2 = resolveDeckEntryCard({ cardId: trimmedKey, quantity: 1 }, readOnlyCatalog);
+    if (summarizeResolutionFingerprint(hintless1) !== summarizeResolutionFingerprint(hintless2)) {
+      pushIssue({
+        code: 'deterministic_resolution_failed',
+        severity: 'error',
+        affectedId: trimmedKey,
+        message: `Collision resolution for "${trimmedKey}" is non-deterministic.`,
+      });
+    }
+
+    if (canonMatchesCanonIdentity && hintless1.status !== 'ambiguous') {
+      pushIssue({
+        code: 'collision_not_failing_closed',
+        severity: 'error',
+        affectedId: trimmedKey,
+        ...(trimmedCanonId ? { targetId: trimmedCanonId } : {}),
+        message: `Collision "${trimmedKey}" did not fail closed as ambiguous when canonical identity matched.`,
+      });
+    }
+
+    if (!canonMatchesCanonIdentity && !legacyVerified && hintless1.status === 'resolved') {
+      pushIssue({
+        code: 'collision_not_failing_closed',
+        severity: 'error',
+        affectedId: trimmedKey,
+        message: `Collision "${trimmedKey}" silently resolved even though neither identity verified.`,
+      });
+    }
+
+    // Hintless shared payload readback must also fail closed when canonical identity matches
+    if (canonMatchesCanonIdentity) {
+      const sharedHintless = verifyPersistableSharedDeckResolution(
+        resolveSharedDeckPayload(
+          [{ cardId: trimmedKey, cardNumber: '', name: '', quantity: 1 }],
+          readOnlyCatalog
+        ),
+        readOnlyCatalog
+      );
+      if (sharedHintless.entries[0]?.resolution.status === 'resolved') {
+        pushIssue({
+          code: 'collision_not_failing_closed',
+          severity: 'error',
+          affectedId: trimmedKey,
+          message: `Hintless shared payload resolution for collision "${trimmedKey}" resolved without disambiguation.`,
+        });
+      }
+    }
+  }
+
+  const affectedIds = Array.from(new Set(issues.map((i) => i.affectedId).filter(Boolean)));
+  const errorCount = issues.filter((i) => i.severity === 'error').length;
+  const warningCount = issues.filter((i) => i.severity === 'warning').length;
+
+  return {
+    valid: errorCount === 0,
+    checkedAliasCount: aliasEntries.length,
+    checkedCollisionCount: collisionEntries.length,
+    checkedCardCount: Object.keys(cardsById).length,
+    issues,
+    affectedIds,
+    errorCount,
+    warningCount,
+  };
+}
+
+export interface CatalogSourceIdDifference {
+  bundledId: string;
+  publicCardId: string;
+  cardNumber: string;
+  name: string;
+  setCode: string;
+  isRevival: boolean;
+  isToken: boolean;
+}
+
+export interface CatalogSourceIdDiagnosticResult {
+  bundledCount: number;
+  publicCount: number;
+  matchingIdentityDifferentIdCount: number;
+  differences: CatalogSourceIdDifference[];
+}
+
+export function diagnoseCatalogSourceIdDifferences(
+  bundledCards: ReadonlyArray<BattleSpiritsCard>,
+  publicCards: ReadonlyArray<BattleSpiritsCard>
+): CatalogSourceIdDiagnosticResult {
+  const publicByCompositeKey = new Map<string, BattleSpiritsCard>();
+  for (const pubCard of publicCards) {
+    if (!pubCard || !pubCard.id) continue;
+    const key = buildCompositeCardIdentityKey(pubCard);
+    if (!publicByCompositeKey.has(key)) {
+      publicByCompositeKey.set(key, pubCard);
+    }
+  }
+
+  const differences: CatalogSourceIdDifference[] = [];
+  for (const bundledCard of bundledCards) {
+    if (!bundledCard || !bundledCard.id) continue;
+    const key = buildCompositeCardIdentityKey(bundledCard);
+    const matchedPublic = publicByCompositeKey.get(key);
+    if (
+      matchedPublic &&
+      matchedPublic.id !== bundledCard.id &&
+      areSameCardIdentity(bundledCard, matchedPublic)
+    ) {
+      differences.push({
+        bundledId: bundledCard.id,
+        publicCardId: matchedPublic.id,
+        cardNumber: matchedPublic.cardNumber || bundledCard.cardNumber || '',
+        name: matchedPublic.name || bundledCard.name || '',
+        setCode: matchedPublic.setCode || bundledCard.setCode || '',
+        isRevival: isRevivalCard(matchedPublic),
+        isToken: isTokenCard(matchedPublic),
+      });
+    }
+  }
+
+  return {
+    bundledCount: bundledCards.length,
+    publicCount: publicCards.length,
+    matchingIdentityDifferentIdCount: differences.length,
+    differences,
+  };
+}
+
+// ============================================================================
+// STAGE 8.3 — Cloud Sync Limits Inspection & Oversized Local Deck Preservation
+// ============================================================================
+
+export const CLOUD_SYNC_MAX_ENTRIES = 100;
+export const CLOUD_SYNC_MAX_CARD_ID_LENGTH = 128;
+export const CLOUD_SYNC_MAX_QUANTITY = 20;
+
+export type CloudSyncDeckLimitKind =
+  | 'entries_over_100'
+  | 'card_id_over_128'
+  | 'quantity_over_20';
+
+export interface CloudSyncDeckLimitReport {
+  deckId: string;
+  deckName: string;
+  exceedsLimits: boolean;
+  entryCount: number;
+  overlongCardIdCount: number;
+  maxCardIdLength: number;
+  overQuantityCount: number;
+  maxQuantity: number;
+  exceededLimits: CloudSyncDeckLimitKind[];
+}
+
+export interface CloudSyncLibraryLimitReport {
+  hasOversizedDecks: boolean;
+  oversizedDecks: CloudSyncDeckLimitReport[];
+  normalDeckCount: number;
+  exceededLimitKinds: CloudSyncDeckLimitKind[];
+  signature: string;
+}
+
+export function inspectDeckCloudSyncLimits(
+  deck: Pick<Deck, 'id' | 'name' | 'entries'>
+): CloudSyncDeckLimitReport {
+  const validEntries = Array.isArray(deck?.entries)
+    ? deck.entries.filter((e) => e && typeof e.cardId === 'string' && e.cardId.length > 0 && e.quantity > 0)
+    : [];
+
+  let overlongCardIdCount = 0;
+  let maxCardIdLength = 0;
+  let overQuantityCount = 0;
+  let maxQuantity = 0;
+
+  for (const entry of validEntries) {
+    const idLen = String(entry.cardId).length;
+    if (idLen > maxCardIdLength) maxCardIdLength = idLen;
+    if (idLen > CLOUD_SYNC_MAX_CARD_ID_LENGTH) {
+      overlongCardIdCount++;
+    }
+    const qty = Math.round(Number(entry.quantity) || 0);
+    if (qty > maxQuantity) maxQuantity = qty;
+    if (qty > CLOUD_SYNC_MAX_QUANTITY) {
+      overQuantityCount++;
+    }
+  }
+
+  const exceededLimits: CloudSyncDeckLimitKind[] = [];
+  if (validEntries.length > CLOUD_SYNC_MAX_ENTRIES) {
+    exceededLimits.push('entries_over_100');
+  }
+  if (overlongCardIdCount > 0) {
+    exceededLimits.push('card_id_over_128');
+  }
+  if (overQuantityCount > 0) {
+    exceededLimits.push('quantity_over_20');
+  }
+
+  return {
+    deckId: String(deck?.id || ''),
+    deckName: String(deck?.name || 'Untitled Deck'),
+    exceedsLimits: exceededLimits.length > 0,
+    entryCount: validEntries.length,
+    overlongCardIdCount,
+    maxCardIdLength,
+    overQuantityCount,
+    maxQuantity,
+    exceededLimits,
+  };
+}
+
+export function inspectDecksCloudSyncLimits(
+  decks: ReadonlyArray<Pick<Deck, 'id' | 'name' | 'entries'>>
+): CloudSyncLibraryLimitReport {
+  const safeDecks = Array.isArray(decks) ? decks : [];
+  const reports = safeDecks.map((d) => inspectDeckCloudSyncLimits(d));
+  const oversizedDecks = reports.filter((r) => r.exceedsLimits);
+  const kindSet = new Set<CloudSyncDeckLimitKind>();
+  for (const report of oversizedDecks) {
+    for (const kind of report.exceededLimits) {
+      kindSet.add(kind);
+    }
+  }
+  const exceededLimitKinds = Array.from(kindSet);
+  const signature = oversizedDecks
+    .map(
+      (d) =>
+        `${d.deckId}:${d.exceededLimits.join(',')}:${d.entryCount}:${d.overlongCardIdCount}:${d.overQuantityCount}`
+    )
+    .join('|');
+
+  return {
+    hasOversizedDecks: oversizedDecks.length > 0,
+    oversizedDecks,
+    normalDeckCount: safeDecks.length - oversizedDecks.length,
+    exceededLimitKinds,
+    signature,
+  };
+}
+
+export function formatCloudSyncLimitList(kinds: ReadonlyArray<CloudSyncDeckLimitKind>): string[] {
+  const labels: string[] = [];
+  if (kinds.includes('entries_over_100')) {
+    labels.push(`more than ${CLOUD_SYNC_MAX_ENTRIES} entries`);
+  }
+  if (kinds.includes('card_id_over_128')) {
+    labels.push(`card IDs longer than ${CLOUD_SYNC_MAX_CARD_ID_LENGTH} characters`);
+  }
+  if (kinds.includes('quantity_over_20')) {
+    labels.push(`quantities greater than ${CLOUD_SYNC_MAX_QUANTITY}`);
+  }
+  return labels;
+}
+
+export function formatCloudSyncOversizedWarning(
+  report: CloudSyncLibraryLimitReport | CloudSyncDeckLimitReport
+): string {
+  const isLibrary = 'oversizedDecks' in report;
+  const exceededKinds = isLibrary ? report.exceededLimitKinds : report.exceededLimits;
+  if (exceededKinds.length === 0) return '';
+
+  const limitLabels = formatCloudSyncLimitList(exceededKinds).join(', ');
+  if (isLibrary) {
+    const names = report.oversizedDecks.map((d) => `"${d.deckName}"`).join(', ');
+    const plural = report.oversizedDecks.length > 1;
+    return `Cloud sync limit notice: ${names} ${plural ? 'exceed' : 'exceeds'} Firestore limits (${limitLabels}). Your full local ${plural ? 'decks remain' : 'deck remains'} intact and editable here; any cloud copy may be incomplete or normalized to Firestore limits (100 entries, 128-character card IDs, max quantity 20), while normal-sized decks continue syncing normally.`;
+  }
+
+  return `Cloud sync limit notice: "${report.deckName}" exceeds Firestore limits (${limitLabels}). Your full local deck remains intact and editable here; any cloud copy may be incomplete or normalized to Firestore limits (100 entries, 128-character card IDs, max quantity 20), while normal-sized decks continue syncing normally.`;
+}
+
+export function mergeCloudLibraryWithLocalDecks(params: {
+  cloudDecks: Deck[];
+  localDecks: Deck[];
+  presetDeckIds: ReadonlySet<string>;
+}): {
+  mergedDecks: Deck[];
+  localUnsavedDecks: Deck[];
+  preservedOversizedLocalDeckIds: string[];
+} {
+  const cloudDecks = Array.isArray(params.cloudDecks) ? params.cloudDecks : [];
+  const localDecks = Array.isArray(params.localDecks) ? params.localDecks : [];
+  const localById = new Map<string, Deck>();
+  for (const localDeck of localDecks) {
+    if (localDeck?.id && !localById.has(localDeck.id)) {
+      localById.set(localDeck.id, localDeck);
+    }
+  }
+
+  const preservedOversizedLocalDeckIds: string[] = [];
+  const mergedCloudOrPreservedLocal = cloudDecks.map((cloudDeck) => {
+    const localMatch = localById.get(cloudDeck.id);
+    if (localMatch && inspectDeckCloudSyncLimits(localMatch).exceedsLimits) {
+      preservedOversizedLocalDeckIds.push(localMatch.id);
+      return localMatch;
+    }
+    return cloudDeck;
+  });
+
+  const cloudDeckIds = new Set(cloudDecks.map((d) => d.id));
+  const localUnsavedDecks = localDecks.filter(
+    (d) =>
+      !cloudDeckIds.has(d.id) &&
+      (cloudDecks.length === 0 || !params.presetDeckIds.has(d.id))
+  );
+
+  return {
+    mergedDecks: [...mergedCloudOrPreservedLocal, ...localUnsavedDecks],
+    localUnsavedDecks,
+    preservedOversizedLocalDeckIds,
   };
 }
 

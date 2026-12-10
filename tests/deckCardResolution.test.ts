@@ -39,14 +39,23 @@ import {
   buildDeckImageExportModel,
   buildDeckJsonString,
   buildDeckTextString,
+  buildLocalRecoveredDeckEntries,
   getDeckImageExportPreflight,
+  inspectDeckRecoveryInput,
   normalizeDeckFormatForExport,
   recoverDeckFromCsvString,
   recoverDeckFromJsonString,
   recoverDeckFromTextExport,
+  stripUtf8Bom,
 } from '../src/utils/deckDataExporter.ts';
 import { buildDeckImageFilename } from '../src/utils/deckImageExporter.ts';
-import { DeckBuilderView, getDeckLegalityStatusInfo } from '../src/components/DeckBuilderView.tsx';
+import {
+  DeckBuilderView,
+  getDeckLegalityStatusInfo,
+  MAX_DECK_IMPORT_FILE_BYTES,
+  readAndValidateDeckImportFile,
+  validateDeckImportFile,
+} from '../src/components/DeckBuilderView.tsx';
 import { SearchCardGrid } from '../src/components/SearchCardGrid.tsx';
 import { loadOfflineSnapshot } from '../src/utils/offlineCardStore.ts';
 import {
@@ -66,6 +75,7 @@ import {
   linkTenseiRebirthPairs,
 } from '../src/utils/cardRules.ts';
 import {
+  applyImportLineCandidateSelections,
   buildImportedDeckEntries,
   buildPersistableSharedDeckEntries,
   compactCardNumber,
@@ -6220,6 +6230,559 @@ test('Stage 6: DeckBuilderView unified preserved UX & legality status accuracy r
   assert.equal(appSource.includes('Dismiss'), true);
 });
 
+// ============================================================================
+// STAGE 7 TESTS — Full-Fidelity UI Deck Recovery & Duplicate-Number Disambiguation
+// ============================================================================
 
+test('Stage 7A: UTF-8 BOM stripping and strict format detection without plain-text fallback', () => {
+  const cardAlpha = makeSyntheticCard({
+    id: 'bs70-alpha',
+    cardNumber: 'BS70-001',
+    setCode: 'BS70',
+    setName: 'BS70 Test',
+    name: 'Dragon, Crimson',
+    formats: ['Standard', 'Eternal'],
+    blockIcon: 'A',
+  });
+  const cardBeta = makeSyntheticCard({
+    id: 'bs01-beta',
+    cardNumber: 'BS01-012',
+    setCode: 'BS01',
+    setName: 'BS01 Test',
+    name: 'Knight, Silver',
+    formats: ['Eternal'],
+  });
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: {
+      [cardAlpha.id]: cardAlpha,
+      [cardBeta.id]: cardBeta,
+    },
+    allCards: [cardAlpha, cardBeta],
+  });
 
+  // stripUtf8Bom removes only leading U+FEFF
+  assert.equal(stripUtf8Bom('\uFEFF{"cards":[]}'), '{"cards":[]}');
+  assert.equal(stripUtf8Bom('{"cards":[]}'), '{"cards":[]}');
 
+  // 1. Empty / whitespace-only
+  const emptyInspect = inspectDeckRecoveryInput('  \uFEFF \n\t ', catalog);
+  assert.equal(emptyInspect.format, 'empty');
+  assert.equal(emptyInspect.error, undefined);
+
+  // 2. BOM-prefixed JSON backup restores metadata & entries
+  const sourceDeck: Deck = {
+    id: 'deck-src-7a',
+    name: 'Stage 7A JSON Deck',
+    format: 'Standard',
+    archetype: 'Red Dragon Control',
+    updatedAt: '2026-12-09',
+    entries: [
+      { cardId: cardAlpha.id, quantity: 3 },
+      { cardId: 'missing-stage7a-id', quantity: 2 },
+    ],
+  };
+  const summary = aggregateDeckEntries(sourceDeck.entries, catalog);
+  const resolvedExport = summary.rows.map((r) => ({
+    quantity: r.quantity,
+    card: r.card,
+  }));
+  const jsonBackup = buildDeckJsonString(sourceDeck, resolvedExport, { summary });
+  const bomJsonInspect = inspectDeckRecoveryInput(`\uFEFF  ${jsonBackup}`, catalog, {
+    filename: 'backup.json',
+  });
+  assert.equal(bomJsonInspect.format, 'json');
+  assert.equal(bomJsonInspect.error, undefined);
+  assert.equal(bomJsonInspect.recoveredDeck?.name, 'Stage 7A JSON Deck');
+  assert.equal(bomJsonInspect.recoveredDeck?.format, 'Standard');
+  assert.equal(bomJsonInspect.recoveredDeck?.archetype, 'Red Dragon Control');
+  assert.equal(bomJsonInspect.recoveredDeck?.entries.length, 2);
+  assert.equal(bomJsonInspect.recoveredDeck?.preservedUnresolvedCount, 2);
+
+  // Strict JSON error gates: MUST NOT fall back to plain-text parsing
+  const jsonErrorCases: Array<{ input: string; filename?: string; label: string }> = [
+    { input: '{bad json', label: 'malformed JSON object' },
+    { input: '\uFEFF[{"cardId":"bs70-alpha","quantity":3}]', label: 'top-level JSON array' },
+    { input: '"just a string"', filename: 'deck.json', label: 'JSON primitive string' },
+    { input: '42', filename: 'deck.json', label: 'JSON primitive number' },
+    { input: 'null', filename: 'deck.json', label: 'JSON primitive null' },
+    { input: 'true', filename: 'deck.json', label: 'JSON primitive boolean' },
+    { input: '\uFEFF{"deck":{"name":"No Cards"}}', label: 'JSON object missing cards array' },
+    { input: 'not-json 3x BS70-001', filename: 'broken.json', label: '.json upload with plain text' },
+    { input: '// [RESOLVED] 3x cardId=bs70-alpha', filename: 'looks-annotated.json', label: '.json file must stay strict JSON' },
+  ];
+  for (const tc of jsonErrorCases) {
+    const res = inspectDeckRecoveryInput(tc.input, catalog, { filename: tc.filename });
+    assert.equal(res.format, 'json', `Expected json classification for ${tc.label}`);
+    assert.equal(Boolean(res.error && res.error.length > 0), true, `Expected error for ${tc.label}`);
+    assert.equal(res.textImportPreview, undefined, `Must never fall back to plain text for ${tc.label}`);
+  }
+
+  // 3. BOM-prefixed CSV backup restores cleanly
+  const csvBackup = buildDeckCsvString(sourceDeck, resolvedExport, { summary });
+  const bomCsvInspect = inspectDeckRecoveryInput(`\uFEFF${csvBackup}`, catalog, {
+    filename: 'backup.csv',
+  });
+  assert.equal(bomCsvInspect.format, 'csv');
+  assert.equal(bomCsvInspect.error, undefined);
+  assert.equal(bomCsvInspect.recoveredDeck?.name, 'Stage 7A JSON Deck');
+  assert.equal(bomCsvInspect.recoveredDeck?.format, 'Standard');
+  assert.equal(bomCsvInspect.recoveredDeck?.archetype, 'Standard Build');
+  assert.equal(bomCsvInspect.recoveredDeck?.entries.length, 2);
+
+  // Strict CSV error gates: missing Quantity, missing Card ID, malformed quoting — NEVER fall back to plain text
+  const csvMissingCardId = 'Deck Name,Format,Quantity,Card Name\nMy Deck,Eternal,3,Dragon\n';
+  const csvMissingQty = 'Deck Name,Format,Card ID,Card Name\nMy Deck,Eternal,bs70-alpha,Dragon\n';
+  const csvMalformedQuote = 'Quantity,Card ID\n3,"unterminated quote\n';
+  const csvStrayQuote = 'Quantity,Card ID\n3,bad"quote\n';
+  const csvAfterCloseQuote = 'Quantity,Card ID\n3,"quoted"extra\n';
+
+  for (const [label, input, filename] of [
+    ['missing Card ID header', csvMissingCardId, undefined],
+    ['missing Quantity header', csvMissingQty, undefined],
+    ['.csv missing required columns', 'Name,Count\nDragon,3\n', 'wrong.csv'],
+    ['unterminated quote', csvMalformedQuote, 'bad1.csv'],
+    ['stray quote in unquoted cell', csvStrayQuote, 'bad2.csv'],
+    ['char after closing quote', csvAfterCloseQuote, 'bad3.csv'],
+  ] as const) {
+    const res = inspectDeckRecoveryInput(input, catalog, { filename });
+    assert.equal(res.format, 'csv', `Expected csv classification for ${label}`);
+    assert.equal(Boolean(res.error && res.error.length > 0), true, `Expected error for ${label}`);
+    assert.equal(res.textImportPreview, undefined, `Must never fall back to plain text for ${label}`);
+  }
+
+  // 4. BOM-prefixed Stage 5 annotated text export
+  const textBackup = buildDeckTextString(sourceDeck, resolvedExport, { summary, mode: 'grouped' });
+  const bomAnnotatedInspect = inspectDeckRecoveryInput(`\uFEFF${textBackup}`, catalog);
+  assert.equal(bomAnnotatedInspect.format, 'annotated-text');
+  assert.equal(bomAnnotatedInspect.error, undefined);
+  assert.equal(bomAnnotatedInspect.recoveredDeck?.name, 'Stage 7A JSON Deck');
+  assert.equal(bomAnnotatedInspect.recoveredDeck?.format, 'Standard');
+  assert.equal(bomAnnotatedInspect.recoveredDeck?.entries.length, 2);
+
+  // 5. BOM-prefixed plain text with comma inside card name must NOT falsely trigger CSV
+  const plainCommaInspect = inspectDeckRecoveryInput(
+    `\uFEFF3x Dragon, Crimson [BS70-001]\n2x Knight, Silver [BS01-012]`,
+    catalog
+  );
+  assert.equal(plainCommaInspect.format, 'plain-text');
+  assert.equal(plainCommaInspect.error, undefined);
+  assert.equal(plainCommaInspect.textImportPreview?.totalMatchedCards, 5);
+});
+
+test('Stage 7A/7B: Stage 5 annotated tamper guard & lossless recovery across new, replace, and merge beyond Firestore limits', () => {
+  const catalogCards = Array.from({ length: 115 }, (_, idx) =>
+    makeSyntheticCard({
+      id: `bulk-card-${String(idx + 1).padStart(3, '0')}`,
+      cardNumber: `BS71-${String(idx + 1).padStart(3, '0')}`,
+      setCode: 'BS71',
+      setName: 'BS71 Bulk Set',
+      name: `Bulk Spirit ${idx + 1}`,
+      formats: ['Eternal'],
+    })
+  );
+  const collidingA = makeSyntheticCard({
+    id: 'stage7-colliding-a',
+    cardNumber: 'BS72-001',
+    setCode: 'BS72',
+    name: 'Colliding Alpha',
+  });
+  const collidingB = makeSyntheticCard({
+    id: 'stage7-colliding-b',
+    cardNumber: 'BS72-002',
+    setCode: 'BS72',
+    name: 'Colliding Beta',
+  });
+  const catalog: DeckCardResolutionCatalog = {
+    cardsById: {
+      ...Object.fromEntries(catalogCards.map((c) => [c.id, c])),
+      [collidingA.id]: collidingA,
+      [collidingB.id]: collidingB,
+    },
+    allCards: [...catalogCards, collidingA, collidingB],
+    collidingDirectIds: {
+      'stage7-colliding': {
+        collidingId: 'stage7-colliding',
+        canonicalCardId: collidingA.id,
+        canonicalIdentity: {
+          cardNumber: collidingA.cardNumber,
+          setCode: collidingA.setCode,
+          name: collidingA.name,
+        },
+        legacyTargetCardId: collidingB.id,
+        legacyIdentity: {
+          cardNumber: collidingB.cardNumber,
+          setCode: collidingB.setCode,
+          name: collidingB.name,
+        },
+      },
+    },
+  };
+
+  // Tampered Stage 5 // [RESOLVED] cardNumber/setCode produces deterministic unverified:<slug>-<hash>
+  const tamperedText = [
+    '// [DECK] name=Tampered%20Test format=Eternal',
+    '// [RESOLVED] 3x cardId=bulk-card-001 cardNumber=BS99-999 setCode=BS99 version=Original name=Wrong%20Card',
+    '// [AMBIGUOUS] 2x cardId=stage7-colliding (candidates: stage7-colliding-a, stage7-colliding-b)',
+    '// [UNRESOLVED] 1x cardId=future-card-xyz',
+  ].join('\n');
+
+  const tamperedInspection = inspectDeckRecoveryInput(tamperedText, catalog);
+  assert.equal(tamperedInspection.format, 'annotated-text');
+  assert.equal(tamperedInspection.error, undefined);
+  const tamperedDeck = tamperedInspection.recoveredDeck!;
+  assert.equal(tamperedDeck.name, 'Tampered Test');
+  assert.equal(tamperedDeck.entries.length, 3);
+  assert.equal(tamperedDeck.entries[0].cardId.startsWith('unverified:'), true);
+  assert.equal(tamperedDeck.entries[1].cardId, 'stage7-colliding');
+  assert.equal(tamperedDeck.entries[2].cardId, 'future-card-xyz');
+  assert.equal(tamperedDeck.preservedAmbiguousCount, 2);
+  assert.equal(tamperedDeck.preservedUnresolvedCount, 4);
+
+  // Deterministic check on second parse
+  const tamperedRepeat = recoverDeckFromTextExport(tamperedText, catalog);
+  assert.equal(tamperedRepeat.entries[0].cardId, tamperedDeck.entries[0].cardId);
+
+  // Lossless beyond Firestore limits: >100 entries, >128 char raw cardId, quantity > 20
+  const longUnresolvedId = `raw-unresolved-${'x'.repeat(145)}`; // 160 chars (> 128)
+  assert.equal(longUnresolvedId.length > 128, true);
+
+  const oversizedJson = JSON.stringify({
+    version: 1,
+    deck: {
+      name: 'Lossless Local Backup',
+      format: 'Standard',
+      archetype: 'Custom Preserved Archetype',
+      category: 'Tournament',
+      folderId: 'folder-ignored-locally',
+    },
+    cards: catalogCards.map((c) => ({ cardId: c.id, quantity: 2 })), // 115 rows (> 100)
+    ambiguousEntries: [{ rawCardId: 'stage7-colliding', quantity: 25 }], // qty > 20
+    unresolvedEntries: [{ rawCardId: longUnresolvedId, quantity: 30 }], // qty > 20 & id > 128
+  });
+
+  const inspectedJson = inspectDeckRecoveryInput(oversizedJson, catalog);
+  assert.equal(inspectedJson.format, 'json');
+  assert.equal(inspectedJson.error, undefined);
+  const recovered = inspectedJson.recoveredDeck!;
+  assert.equal(recovered.name, 'Lossless Local Backup');
+  assert.equal(recovered.format, 'Standard');
+  assert.equal(recovered.archetype, 'Custom Preserved Archetype');
+  assert.equal('category' in recovered, false);
+  assert.equal('folderId' in recovered, false);
+  assert.equal(recovered.entries.length, 117);
+  assert.equal(
+    recovered.entries.some((e) => e.cardId === longUnresolvedId && e.quantity === 30),
+    true
+  );
+  assert.equal(
+    recovered.entries.some((e) => e.cardId === 'stage7-colliding' && e.quantity === 25),
+    true
+  );
+
+  // buildLocalRecoveredDeckEntries: new & replace modes keep every entry verbatim without Firestore caps
+  const localNew = buildLocalRecoveredDeckEntries({
+    recoveredEntries: recovered.entries,
+    existingEntries: [{ cardId: 'bulk-card-001', quantity: 3 }],
+    mode: 'new',
+    catalog,
+  });
+  assert.equal(localNew.entries.length, 117);
+  assert.equal(localNew.cappedCards.length, 0);
+  assert.equal(localNew.entries.find((e) => e.cardId === longUnresolvedId)?.quantity, 30);
+
+  const localReplace = buildLocalRecoveredDeckEntries({
+    recoveredEntries: recovered.entries,
+    existingEntries: [{ cardId: 'existing-only', quantity: 1 }],
+    mode: 'replace',
+    catalog,
+  });
+  assert.equal(localReplace.entries.length, 117);
+
+  // Merge mode combines resolved cards under copy caps while preserving ALL existing & incoming unresolved/ambiguous verbatim
+  const existingUnresolvedLong = `existing-raw-${'y'.repeat(140)}`;
+  const localMerge = buildLocalRecoveredDeckEntries({
+    recoveredEntries: recovered.entries,
+    existingEntries: [
+      { cardId: 'bulk-card-001', quantity: 2 },
+      { cardId: existingUnresolvedLong, quantity: 22 },
+    ],
+    mode: 'merge',
+    catalog,
+  });
+  // Existing bulk-card-001 (2) + incoming (2) caps at 3 for Standard/Eternal 3-copy limit
+  assert.equal(localMerge.entries.find((e) => e.cardId === 'bulk-card-001')?.quantity, 3);
+  assert.equal(localMerge.cappedCards.includes('Bulk Spirit 1'), true);
+  // Both >128 char unresolved entries (>20 qty) and >100 total rows survive merge verbatim
+  assert.equal(localMerge.entries.length, 118);
+  assert.equal(localMerge.entries.find((e) => e.cardId === existingUnresolvedLong)?.quantity, 22);
+  assert.equal(localMerge.entries.find((e) => e.cardId === longUnresolvedId)?.quantity, 30);
+  assert.equal(localMerge.entries.find((e) => e.cardId === 'stage7-colliding')?.quantity, 25);
+});
+
+test('Stage 7B: File validation (2 MB cap, extension, unreadable error) & format mismatch SSR warnings', async () => {
+  // File validation boundary checks
+  assert.equal(validateDeckImportFile({ name: 'exact.json', size: MAX_DECK_IMPORT_FILE_BYTES }), null);
+  const tooLargeErr = validateDeckImportFile({
+    name: 'huge.json',
+    size: MAX_DECK_IMPORT_FILE_BYTES + 1,
+  });
+  assert.equal(Boolean(tooLargeErr && tooLargeErr.includes('2 MB')), true);
+
+  const badExtErr = validateDeckImportFile({ name: 'deck.pdf', size: 512 });
+  assert.equal(Boolean(badExtErr && badExtErr.includes('.json, .csv, or .txt')), true);
+
+  const emptyFileErr = validateDeckImportFile({ name: 'empty.csv', size: 0 });
+  assert.equal(Boolean(emptyFileErr && emptyFileErr.includes('empty')), true);
+
+  const unreadableResult = await readAndValidateDeckImportFile({
+    name: 'locked.json',
+    size: 120,
+    text: async () => {
+      throw new Error('EACCES');
+    },
+  });
+  assert.equal(
+    Boolean(unreadableResult.error && unreadableResult.error.includes('Unable to read "locked.json"')),
+    true
+  );
+
+  // Format mismatch warning in replace & merge modes keeps active deck format intact
+  const stdCard = makeSyntheticCard({
+    id: 'std-dragon',
+    cardNumber: 'SD68-001',
+    setCode: 'SD68',
+    name: 'Standard Dragon',
+    formats: ['Standard', 'Eternal'],
+    blockIcon: 'A',
+  });
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: { [stdCard.id]: stdCard },
+    allCards: [stdCard],
+  });
+  const activeEternalDeck: Deck = {
+    id: 'active-etn-deck',
+    name: 'My Eternal List',
+    format: 'Eternal',
+    archetype: 'Eternal Control',
+    updatedAt: '2026-12-09',
+    entries: [{ cardId: stdCard.id, quantity: 3 }],
+  };
+  const stdJsonBackup = buildDeckJsonString(
+    {
+      id: 'backup-std',
+      name: 'Standard Backup',
+      format: 'Standard',
+      archetype: 'Standard Aggro',
+      updatedAt: '2026-12-09',
+      entries: [{ cardId: stdCard.id, quantity: 3 }],
+    },
+    [{ quantity: 3, card: stdCard }]
+  );
+
+  for (const mode of ['replace', 'merge'] as const) {
+    const html = renderToStaticMarkup(
+      React.createElement(DeckBuilderView, {
+        decks: [activeEternalDeck],
+        activeDeckId: activeEternalDeck.id,
+        cardsById: catalog.cardsById,
+        allCards: catalog.allCards,
+        resolutionCatalog: catalog,
+        onSelectDeck: () => {},
+        onCreateDeck: () => {},
+        onChangeDeckFormat: () => {},
+        onRemoveIllegalCards: () => {},
+        onDeleteDeck: () => {},
+        onUpdateCardQty: () => {},
+        onImportDeckEntries: () => {},
+        onInspectCard: () => {},
+        onBrowseCatalog: () => {},
+        initialImporting: true,
+        initialImportText: stdJsonBackup,
+        initialImportFileName: 'backup.json',
+        initialImportMode: mode,
+      })
+    );
+    assert.equal(html.includes('Format mismatch:'), true);
+    assert.equal(html.includes(`Confirming in ${mode} mode keeps`), true);
+    assert.equal(html.includes('Recovery Preview: JSON Deck Backup'), true);
+    assert.equal(html.includes('Standard Backup'), true);
+  }
+
+  // Error banner SSR rendering (unreadable / malformed JSON error)
+  const errHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [activeEternalDeck],
+      activeDeckId: activeEternalDeck.id,
+      cardsById: catalog.cardsById,
+      allCards: catalog.allCards,
+      resolutionCatalog: catalog,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+      initialImporting: true,
+      initialImportText: '{invalid json',
+      initialImportFileName: 'corrupt.json',
+    })
+  );
+  assert.equal(errHtml.includes('Invalid JSON deck backup: malformed JSON syntax.'), true);
+});
+
+test('Stage 7C: Duplicate card-number disambiguation exposes candidates, excludes unresolved lines, and updates totals on selection', () => {
+  const dupOrigA = makeSyntheticCard({
+    id: 'bs01-001-orig-a',
+    cardNumber: 'BS01-001',
+    setCode: 'BS01',
+    setName: 'BS01 Dawn',
+    name: 'Lizardman Scout',
+    formats: ['Eternal'],
+  });
+  const dupOrigB = makeSyntheticCard({
+    id: 'sd01-001-alt-b',
+    cardNumber: 'BS01-001',
+    setCode: 'SD01',
+    setName: 'SD01 Starter Reprint',
+    name: 'Flame Lizard',
+    formats: ['Standard', 'Eternal'],
+    blockIcon: 'A',
+    restriction: 'Restricted <1>',
+  });
+  const dupRevival = makeSyntheticCard({
+    id: 'bs01-001-rv-c',
+    cardNumber: 'BS01-001',
+    setCode: 'BS35',
+    setName: 'BS35 Revival Pack',
+    name: 'Flame Lizard [Revival]',
+    isRevival: true,
+    formats: ['Eternal'],
+  });
+  const normalCard = makeSyntheticCard({
+    id: 'bs70-010-normal',
+    cardNumber: 'BS70-010',
+    setCode: 'BS70',
+    setName: 'BS70 Core',
+    name: 'Clear Sky Dragon',
+    formats: ['Standard', 'Eternal'],
+    blockIcon: 'A',
+  });
+  const allFourCards = [dupOrigA, dupOrigB, dupRevival, normalCard];
+  const catalog = buildDeckResolutionCatalog({
+    cardsById: Object.fromEntries(allFourCards.map((c) => [c.id, c])),
+    allCards: allFourCards,
+  });
+
+  // Line 1: ambiguous card number with mismatched/unhelpful name -> exposes deduplicated candidates
+  // Line 2: non-ambiguous exact card number -> matched immediately
+  const parsed = parseDecklistText(
+    '3x Mystery Reprint [BS01-001]\n2x Clear Sky Dragon [BS70-010]',
+    allFourCards,
+    'Standard'
+  );
+
+  assert.equal(parsed.totalMatchedCards, 2);
+  assert.equal(parsed.matchedLines.length, 1);
+  assert.equal(parsed.unmatchedLines.length, 1);
+  assert.equal(parsed.aggregatedEntries.length, 1);
+  assert.equal(parsed.aggregatedEntries[0].card.id, normalCard.id);
+
+  const ambigLine = parsed.lines[0];
+  assert.equal(ambigLine.blockedByAmbiguousNumber, true);
+  assert.equal(Array.isArray(ambigLine.ambiguousCandidates), true);
+  assert.equal(ambigLine.ambiguousCandidates?.length, 3);
+  // Non-ambiguous line preserves standard behavior
+  assert.equal(parsed.lines[1].blockedByAmbiguousNumber, undefined);
+  assert.equal(parsed.lines[1].ambiguousCandidates, undefined);
+
+  // Applying a candidate selection resolves line 1, recomputes totals & aggregation, and preserves candidate list for switching
+  const selectedPreview = applyImportLineCandidateSelections(parsed, {
+    [ambigLine.lineNumber]: dupOrigB.id,
+  });
+  assert.equal(selectedPreview.totalMatchedCards, 5);
+  assert.equal(selectedPreview.matchedLines.length, 2);
+  assert.equal(selectedPreview.unmatchedLines.length, 0);
+  assert.equal(selectedPreview.lines[0].matchedCard?.id, dupOrigB.id);
+  assert.equal(selectedPreview.lines[0].blockedByAmbiguousNumber, false);
+  assert.equal(selectedPreview.lines[0].ambiguousCandidates?.length, 3);
+
+  // Switching to Revival candidate dynamically swaps aggregation
+  const switchedPreview = applyImportLineCandidateSelections(parsed, {
+    [ambigLine.lineNumber]: dupRevival.id,
+  });
+  assert.equal(switchedPreview.totalMatchedCards, 5);
+  assert.equal(
+    switchedPreview.aggregatedEntries.some((e) => e.card.id === dupRevival.id && e.quantity === 3),
+    true
+  );
+
+  // Multiple matching printings with identical cardNumber + name + Revival hint also expose candidates
+  const sameNamePrint1 = makeSyntheticCard({
+    id: 'p24-05-alpha',
+    cardNumber: 'P24-05',
+    setCode: 'P24',
+    setName: 'Promo 2024',
+    name: 'Shared Promo Knight',
+  });
+  const sameNamePrint2 = makeSyntheticCard({
+    id: 'ex24-05-beta',
+    cardNumber: 'P24-05',
+    setCode: 'EX24',
+    setName: 'Extra Box 2024',
+    name: 'Shared Promo Knight',
+  });
+  const dupSameNameParsed = parseDecklistText(
+    '3x Shared Promo Knight [P24-05]',
+    [sameNamePrint1, sameNamePrint2],
+    'Eternal'
+  );
+  assert.equal(dupSameNameParsed.lines[0].blockedByAmbiguousNumber, true);
+  assert.equal(dupSameNameParsed.lines[0].ambiguousCandidates?.length, 2);
+
+  // SSR Match Preview renders inline Duplicate Card Number Disambiguation cards and distinguishing metadata
+  const deckForUi: Deck = {
+    id: 'deck-7c-ui',
+    name: 'UI Disambiguation Deck',
+    format: 'Standard',
+    archetype: 'Standard Build',
+    updatedAt: '2026-12-09',
+    entries: [{ cardId: normalCard.id, quantity: 2 }],
+  };
+  const uiHtml = renderToStaticMarkup(
+    React.createElement(DeckBuilderView, {
+      decks: [deckForUi],
+      activeDeckId: deckForUi.id,
+      cardsById: catalog.cardsById,
+      allCards: catalog.allCards,
+      resolutionCatalog: catalog,
+      onSelectDeck: () => {},
+      onCreateDeck: () => {},
+      onChangeDeckFormat: () => {},
+      onRemoveIllegalCards: () => {},
+      onDeleteDeck: () => {},
+      onUpdateCardQty: () => {},
+      onImportDeckEntries: () => {},
+      onInspectCard: () => {},
+      onBrowseCatalog: () => {},
+      initialImporting: true,
+      initialImportText: '3x Mystery Reprint [BS01-001]\n2x Clear Sky Dragon [BS70-010]',
+    })
+  );
+  assert.equal(uiHtml.includes('Duplicate Card Number Disambiguation'), true);
+  assert.equal(
+    uiHtml.includes('Unresolved ambiguous lines are excluded from resolved imports until you select a printing.'),
+    true
+  );
+  assert.equal(uiHtml.includes('Lizardman Scout'), true);
+  assert.equal(uiHtml.includes('BS01-001 · BS01 · Original'), true);
+  assert.equal(uiHtml.includes('BS01-001 · SD01 · Original'), true);
+  assert.equal(uiHtml.includes('BS01-001 · BS35 · Revival'), true);
+  assert.equal(uiHtml.includes('Restricted &lt;1&gt;'), true);
+  assert.equal(uiHtml.includes('ETN Only'), true);
+  assert.equal(uiHtml.includes('2 matched'), false);
+  assert.equal(uiHtml.includes('1 matched'), true);
+  assert.equal(uiHtml.includes('1 unmatched'), true);
+});

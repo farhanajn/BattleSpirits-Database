@@ -22,6 +22,7 @@ import {
   List,
   Maximize2,
   Cloud,
+  Upload,
 } from 'lucide-react';
 import {
   BattleSpiritsCard,
@@ -41,19 +42,24 @@ import { DeckD3Charts } from './DeckD3Charts';
 import { TestHandPanel } from './TestHandPanel';
 import { useWikiImagePrefetch } from '../hooks/useWikiImagePrefetch';
 import { buildShareDeckUrl } from '../utils/deckShare';
-import { getMaxCardCopies, isTokenCard } from '../utils/cardRules';
+import { getMaxCardCopies, isRevivalCard, isTokenCard } from '../utils/cardRules';
 import {
   buildDeckTextString,
+  buildLocalRecoveredDeckEntries,
   getDeckImageExportPreflight,
+  inspectDeckRecoveryInput,
 } from '../utils/deckDataExporter';
 import {
+  applyImportLineCandidateSelections,
   buildImportedDeckEntries,
-  parseDecklistText,
 } from '../utils/decklistImport';
 import {
   aggregateDeckEntriesWithSourceIndex,
+  formatCloudSyncOversizedWarning,
   getCardFormatLegality,
   getVerifiedCardFormats,
+  inspectDeckCloudSyncLimits,
+  inspectDecksCloudSyncLimits,
   type DeckCardResolutionCatalog,
   type IndexedPreservedDeckEntry,
   type IndexedResolvedDeckSummary,
@@ -94,6 +100,60 @@ function doRawEntriesMatchSnapshot(
     if (!Object.is(a.quantity, b.quantity)) return false;
   }
   return true;
+}
+
+export const MAX_DECK_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+const SUPPORTED_IMPORT_FILE_EXTENSIONS = ['.json', '.csv', '.txt'] as const;
+
+export function validateDeckImportFile(
+  file: { name?: string; size?: number } | null | undefined
+): string | null {
+  if (!file) {
+    return 'No file selected.';
+  }
+  const lowerName = (file.name || '').trim().toLowerCase();
+  const hasSupportedExt = SUPPORTED_IMPORT_FILE_EXTENSIONS.some((ext) =>
+    lowerName.endsWith(ext)
+  );
+  if (!hasSupportedExt) {
+    return 'Unsupported file type. Upload a .json, .csv, or .txt deck backup or decklist file.';
+  }
+  const size = Number(file.size ?? 0);
+  if (!Number.isFinite(size) || size < 0) {
+    return 'Unable to verify the selected file size.';
+  }
+  if (size === 0) {
+    return 'The selected file is empty.';
+  }
+  if (size > MAX_DECK_IMPORT_FILE_BYTES) {
+    const sizeMb = (size / (1024 * 1024)).toFixed(2);
+    return `File is too large (${sizeMb} MB). Maximum supported file size is 2 MB.`;
+  }
+  return null;
+}
+
+export async function readAndValidateDeckImportFile(
+  file: { name?: string; size?: number; text?: () => Promise<string> } | null | undefined
+): Promise<{ content?: string; filename?: string; error?: string }> {
+  const fileErr = validateDeckImportFile(file);
+  if (fileErr) {
+    return { filename: file?.name || undefined, error: fileErr };
+  }
+  if (!file || typeof file.text !== 'function') {
+    return {
+      filename: file?.name || undefined,
+      error: `Unable to read "${file?.name || 'file'}". Please check file permissions or paste its contents directly.`,
+    };
+  }
+  try {
+    const content = await file.text();
+    return { content, filename: file.name };
+  } catch {
+    return {
+      filename: file.name,
+      error: `Unable to read "${file.name}". Please check file permissions or paste its contents directly.`,
+    };
+  }
 }
 
 export function getDeckLegalityStatusInfo(params: {
@@ -196,6 +256,11 @@ interface DeckBuilderViewProps {
   onSignInGoogle?: () => void;
   onSyncNow?: () => void;
   onNotify?: (message: string) => void;
+  initialImporting?: boolean;
+  initialImportText?: string;
+  initialImportFileName?: string | null;
+  initialImportMode?: 'replace' | 'merge' | 'new';
+  initialImportFileError?: string | null;
 }
 
 const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
@@ -221,17 +286,29 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   onSignInGoogle,
   onSyncNow,
   onNotify,
+  initialImporting = false,
+  initialImportText = '',
+  initialImportFileName = null,
+  initialImportMode = 'replace',
+  initialImportFileError = null,
 }) => {
   const [creating, setCreating] = useState(false);
   const [newDeckName, setNewDeckName] = useState('');
   const [newDeckFormat, setNewDeckFormat] = useState<GameFormat>('Standard');
   const [newArchetype, setNewArchetype] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [importText, setImportText] = useState('');
-  const [importMode, setImportMode] = useState<'replace' | 'merge' | 'new'>('replace');
+  const [importing, setImporting] = useState(initialImporting);
+  const [importText, setImportText] = useState(initialImportText);
+  const [importFileName, setImportFileName] = useState<string | null>(initialImportFileName);
+  const [importFileError, setImportFileError] = useState<string | null>(initialImportFileError);
+  const [isDraggingImportFile, setIsDraggingImportFile] = useState(false);
+  const [selectedImportCandidates, setSelectedImportCandidates] = useState<
+    Record<number, string>
+  >({});
+  const [importMode, setImportMode] = useState<'replace' | 'merge' | 'new'>(initialImportMode);
   const [importDeckName, setImportDeckName] = useState('');
   const [importDeckFormat, setImportDeckFormat] = useState<GameFormat | null>(null);
   const importTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const importFileInputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const [showTextExport, setShowTextExport] = useState(false);
   const [showExportOptions, setShowExportOptions] = useState(false);
@@ -271,18 +348,6 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     );
   }, [decks, deckSearchQuery]);
 
-  const effectiveImportMode: 'replace' | 'merge' | 'new' = activeDeck ? importMode : 'new';
-  const targetImportFormat: GameFormat =
-    effectiveImportMode === 'new' ? importDeckFormat || activeFormat : activeFormat;
-
-  const importPreview = useMemo(() => {
-    if (!importText.trim()) return null;
-    return parseDecklistText(importText, allCardsList, targetImportFormat);
-  }, [importText, allCardsList, targetImportFormat]);
-
-  const resolvedNewImportFormat: GameFormat =
-    importDeckFormat || importPreview?.detectedFormat || 'Eternal';
-
   const effectiveResolutionCatalog = useMemo<DeckCardResolutionCatalog>(
     () =>
       resolutionCatalog ?? {
@@ -290,6 +355,53 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
         allCards: allCardsList,
       },
     [resolutionCatalog, cardsById, allCardsList]
+  );
+
+  const effectiveImportMode: 'replace' | 'merge' | 'new' = activeDeck ? importMode : 'new';
+  const targetImportFormat: GameFormat =
+    effectiveImportMode === 'new' ? importDeckFormat || activeFormat : activeFormat;
+
+  const recoveryInspection = useMemo(
+    () =>
+      inspectDeckRecoveryInput(importText, effectiveResolutionCatalog, {
+        filename: importFileName ?? undefined,
+        preferredFormat: targetImportFormat,
+      }),
+    [importText, effectiveResolutionCatalog, importFileName, targetImportFormat]
+  );
+
+  const recoveredDeck =
+    !importFileError && !recoveryInspection.error
+      ? recoveryInspection.recoveredDeck ?? null
+      : null;
+
+  const importPreview = useMemo(() => {
+    if (
+      importFileError ||
+      recoveryInspection.error ||
+      recoveryInspection.format !== 'plain-text' ||
+      !recoveryInspection.textImportPreview
+    ) {
+      return null;
+    }
+    return applyImportLineCandidateSelections(
+      recoveryInspection.textImportPreview,
+      selectedImportCandidates
+    );
+  }, [importFileError, recoveryInspection, selectedImportCandidates]);
+
+  const resolvedNewImportFormat: GameFormat =
+    importDeckFormat || recoveredDeck?.format || importPreview?.detectedFormat || 'Eternal';
+
+  const detectedSourceFormat: GameFormat | undefined =
+    recoveredDeck?.format ?? importPreview?.detectedFormat;
+  const hasFormatMismatchWarning = Boolean(
+    !importFileError &&
+      !recoveryInspection.error &&
+      (effectiveImportMode === 'replace' || effectiveImportMode === 'merge') &&
+      activeDeck &&
+      detectedSourceFormat &&
+      detectedSourceFormat !== activeFormat
   );
 
   const safeDeckEntries = Array.isArray(activeDeck?.entries) ? activeDeck.entries : [];
@@ -526,12 +638,30 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     }
   };
 
+  const updateImportTextValue = (nextText: string, filename: string | null = null) => {
+    setImportText(nextText);
+    setImportFileName(filename);
+    setImportFileError(null);
+    setSelectedImportCandidates({});
+  };
+
+  const handleLoadImportFile = async (file: File | null | undefined) => {
+    const result = await readAndValidateDeckImportFile(file);
+    if (result.error || typeof result.content !== 'string') {
+      setImportFileError(result.error || 'Unable to read the selected file.');
+      setImportFileName(result.filename ?? null);
+      return;
+    }
+    updateImportTextValue(result.content, result.filename ?? null);
+    onNotify?.(`Loaded "${result.filename || 'deck file'}" for recovery preview`);
+  };
+
   const handlePasteFromClipboard = async () => {
     if (navigator.clipboard?.readText) {
       try {
         const clip = await navigator.clipboard.readText();
         if (clip.trim()) {
-          setImportText(clip);
+          updateImportTextValue(clip, null);
           onNotify?.('Pasted deck list from clipboard');
           return;
         }
@@ -543,47 +673,121 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
     onNotify?.('Paste your deck list text directly into the box');
   };
 
+  const canApplyImport = Boolean(
+    !importFileError &&
+      !recoveryInspection.error &&
+      recoveryInspection.format !== 'empty' &&
+      ((recoveredDeck && recoveredDeck.entries.length > 0) ||
+        (importPreview && importPreview.totalMatchedCards > 0))
+  );
+
   const handleApplyImport = () => {
-    if (!importPreview || importPreview.aggregatedEntries.length === 0) return;
+    if (!canApplyImport) return;
 
     const existingEntries = activeDeck ? activeDeck.entries : [];
-    const { entries, cappedCards } = buildImportedDeckEntries(
-      importPreview.aggregatedEntries,
-      existingEntries,
-      effectiveImportMode,
-      effectiveResolutionCatalog
-    );
 
-    const resolvedFormat: GameFormat =
-      effectiveImportMode === 'new' ? resolvedNewImportFormat : activeFormat;
+    if (recoveredDeck && recoveredDeck.entries.length > 0) {
+      const { entries, cappedCards: mergeCappedCards } = buildLocalRecoveredDeckEntries({
+        recoveredEntries: recoveredDeck.entries,
+        existingEntries,
+        mode: effectiveImportMode,
+        catalog: effectiveResolutionCatalog,
+      });
 
-    const resolvedName =
-      importDeckName.trim() ||
-      importPreview.detectedDeckName ||
-      `Imported ${resolvedFormat} Deck`;
-
-    onImportDeckEntries({
-      mode: effectiveImportMode,
-      entries,
-      newDeckName: resolvedName,
-      newDeckFormat: resolvedFormat,
-      newDeckArchetype: 'Imported List',
-    });
-
-    if (cappedCards.length > 0) {
-      onNotify?.(
-        `Applied restriction/3-copy cap to: ${cappedCards.slice(0, 3).join(', ')}${
-          cappedCards.length > 3 ? ` +${cappedCards.length - 3} more` : ''
-        }`
+      const resolvedFormat: GameFormat =
+        effectiveImportMode === 'new' ? resolvedNewImportFormat : activeFormat;
+      const resolvedName =
+        importDeckName.trim() ||
+        recoveredDeck.name ||
+        `Imported ${resolvedFormat} Deck`;
+      const combinedCapped = Array.from(
+        new Set([...recoveredDeck.cappedCards, ...mergeCappedCards])
       );
+
+      onImportDeckEntries({
+        mode: effectiveImportMode,
+        entries,
+        newDeckName: resolvedName,
+        newDeckFormat: resolvedFormat,
+        newDeckArchetype: recoveredDeck.archetype,
+      });
+
+      if (combinedCapped.length > 0) {
+        onNotify?.(
+          `Applied restriction/3-copy cap to: ${combinedCapped.slice(0, 3).join(', ')}${
+            combinedCapped.length > 3 ? ` +${combinedCapped.length - 3} more` : ''
+          }`
+        );
+      }
+    } else if (importPreview && importPreview.aggregatedEntries.length > 0) {
+      const { entries, cappedCards } = buildImportedDeckEntries(
+        importPreview.aggregatedEntries,
+        existingEntries,
+        effectiveImportMode,
+        effectiveResolutionCatalog
+      );
+
+      const resolvedFormat: GameFormat =
+        effectiveImportMode === 'new' ? resolvedNewImportFormat : activeFormat;
+
+      const resolvedName =
+        importDeckName.trim() ||
+        importPreview.detectedDeckName ||
+        `Imported ${resolvedFormat} Deck`;
+
+      onImportDeckEntries({
+        mode: effectiveImportMode,
+        entries,
+        newDeckName: resolvedName,
+        newDeckFormat: resolvedFormat,
+        newDeckArchetype: 'Imported List',
+      });
+
+      if (cappedCards.length > 0) {
+        onNotify?.(
+          `Applied restriction/3-copy cap to: ${cappedCards.slice(0, 3).join(', ')}${
+            cappedCards.length > 3 ? ` +${cappedCards.length - 3} more` : ''
+          }`
+        );
+      }
+    } else {
+      return;
     }
 
     setImportText('');
+    setImportFileName(null);
+    setImportFileError(null);
+    setSelectedImportCandidates({});
     setImportDeckName('');
     setImportDeckFormat(null);
     setImporting(false);
   };
 
+  const libraryCloudLimitReport = useMemo(() => inspectDecksCloudSyncLimits(decks), [decks]);
+  const activeDeckCloudLimitReport = useMemo(
+    () => (activeDeck ? inspectDeckCloudSyncLimits(activeDeck) : null),
+    [activeDeck]
+  );
+  const cloudLimitBannerMessage = useMemo(() => {
+    if (activeDeckCloudLimitReport?.exceedsLimits) {
+      return formatCloudSyncOversizedWarning(activeDeckCloudLimitReport);
+    }
+    if (libraryCloudLimitReport.hasOversizedDecks) {
+      return formatCloudSyncOversizedWarning(libraryCloudLimitReport);
+    }
+    return '';
+  }, [activeDeckCloudLimitReport, libraryCloudLimitReport]);
+  const recoveredDeckCloudLimitReport = useMemo(
+    () =>
+      recoveredDeck
+        ? inspectDeckCloudSyncLimits({
+            id: 'recovery-preview',
+            name: recoveredDeck.name,
+            entries: recoveredDeck.entries,
+          })
+        : null,
+    [recoveredDeck]
+  );
   const deckLegalityStatus = getDeckLegalityStatusInfo({
     activeFormat,
     resolvedTotalCards,
@@ -604,15 +808,31 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 type="button"
                 onClick={onSyncNow}
                 disabled={cloudSyncing}
-                className="min-h-[28px] px-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100 disabled:opacity-60"
-                title={`Synced with ${cloudUserEmail}`}
+                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                  !cloudSyncing && libraryCloudLimitReport.hasOversizedDecks
+                    ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                }`}
+                title={
+                  !cloudSyncing && cloudLimitBannerMessage
+                    ? cloudLimitBannerMessage
+                    : `Synced with ${cloudUserEmail}`
+                }
               >
                 {cloudSyncing ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
+                ) : libraryCloudLimitReport.hasOversizedDecks ? (
+                  <AlertTriangle className="w-3 h-3" />
                 ) : (
                   <Cloud className="w-3 h-3" />
                 )}
-                <span>{cloudSyncing ? 'Syncing Cloud...' : 'Saved to Google Cloud'}</span>
+                <span>
+                  {cloudSyncing
+                    ? 'Syncing Cloud...'
+                    : libraryCloudLimitReport.hasOversizedDecks
+                    ? 'Partial Cloud Sync'
+                    : 'Saved to Google Cloud'}
+                </span>
               </button>
             ) : (
               onSignInGoogle && (
@@ -684,17 +904,29 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
         </div>
       </div>
 
+      {cloudLimitBannerMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>{cloudLimitBannerMessage}</span>
+        </div>
+      )}
+
       {importing && (
         <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900">
-                Import Deck List from Text
+                Import / Recover Deck
               </h2>
               <p className="text-xs text-slate-500">
-                Paste a deck list using Card Name + Number (e.g.{' '}
-                <code className="font-mono text-slate-700">3x Petristar [26RBS01-001]</code> or{' '}
-                <code className="font-mono text-slate-700">3 26RBS01-001 Petristar</code>) to match against the database.
+                Upload or paste a{' '}
+                <code className="font-mono text-slate-700">.json</code>,{' '}
+                <code className="font-mono text-slate-700">.csv</code>, Stage 5 annotated{' '}
+                <code className="font-mono text-slate-700">.txt</code> backup, or a plain-text deck list (max 2 MB).
               </p>
             </div>
             <button
@@ -750,7 +982,11 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     type="text"
                     value={importDeckName}
                     onChange={(e) => setImportDeckName(e.target.value)}
-                    placeholder={importPreview?.detectedDeckName || 'e.g., Imported Red Dragon'}
+                    placeholder={
+                      recoveredDeck?.name ||
+                      importPreview?.detectedDeckName ||
+                      'e.g., Imported Red Dragon'
+                    }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-600"
                   />
                 </div>
@@ -783,17 +1019,80 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               <div className="sm:col-span-7 flex items-center min-h-[44px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
                 {effectiveImportMode === 'replace' ? (
                   <span>
-                    Will replace cards in{' '}
-                    <strong className="text-slate-900">{activeDeck?.name}</strong> ({activeFormat})
+                    Will replace entries in{' '}
+                    <strong className="text-slate-900">{activeDeck?.name}</strong> (keeping{' '}
+                    <strong className="text-slate-900">{activeFormat}</strong>)
                   </span>
                 ) : (
                   <span>
-                    Will add matched cards to{' '}
-                    <strong className="text-slate-900">{activeDeck?.name}</strong> (enforcing copy limits)
+                    Will merge entries into{' '}
+                    <strong className="text-slate-900">{activeDeck?.name}</strong> (keeping{' '}
+                    <strong className="text-slate-900">{activeFormat}</strong> &amp; preserving unresolved rows)
                   </span>
                 )}
               </div>
             )}
+          </div>
+
+          {/* Drag-and-drop & File Upload */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingImportFile(true);
+            }}
+            onDragLeave={() => setIsDraggingImportFile(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingImportFile(false);
+              const droppedFile = e.dataTransfer?.files?.[0];
+              if (droppedFile) {
+                void handleLoadImportFile(droppedFile);
+              }
+            }}
+            className={`p-3 rounded-xl border border-dashed transition-colors flex flex-wrap items-center justify-between gap-2.5 ${
+              isDraggingImportFile
+                ? 'border-red-500 bg-red-50/60'
+                : 'border-slate-300 bg-slate-50/70'
+            }`}
+          >
+            <div className="text-xs text-slate-600 min-w-0">
+              {importFileName ? (
+                <span>
+                  Loaded file:{' '}
+                  <strong className="font-mono text-slate-900">{importFileName}</strong>
+                </span>
+              ) : (
+                <span>
+                  Drop a <code className="font-mono">.json</code>,{' '}
+                  <code className="font-mono">.csv</code>, or{' '}
+                  <code className="font-mono">.txt</code> deck file here (max 2 MB)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".json,.csv,.txt,application/json,text/csv,text/plain"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  if (chosen) {
+                    void handleLoadImportFile(chosen);
+                  }
+                  e.target.value = '';
+                }}
+                className="sr-only"
+                aria-label="Upload deck backup file"
+              />
+              <button
+                type="button"
+                onClick={() => importFileInputRef.current?.click()}
+                className="min-h-[34px] px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload File</span>
+              </button>
+            </div>
           </div>
 
           {/* Paste Textarea */}
@@ -803,13 +1102,13 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 htmlFor="decklist-import-textarea"
                 className="text-xs font-semibold text-slate-700"
               >
-                Deck List Text
+                Deck Backup or List Text
               </label>
               <div className="flex items-center gap-2">
-                {importText && (
+                {(importText || importFileName || importFileError) && (
                   <button
                     type="button"
-                    onClick={() => setImportText('')}
+                    onClick={() => updateImportTextValue('', null)}
                     className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
                     Clear
@@ -829,14 +1128,94 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               ref={importTextareaRef}
               id="decklist-import-textarea"
               value={importText}
-              onChange={(e) => setImportText(e.target.value)}
+              onChange={(e) => updateImportTextValue(e.target.value, null)}
               rows={6}
-              placeholder={`// Example formats:\n3x Petristar [26RBS01-001]\n3 RP26-01 The ThunderEmperorDragon Siegwurm\n2x Flame Dance (26RBS01-085)\n3x Blizzard Wall [BSC22-144]`}
+              placeholder={`// Paste JSON backup, CSV backup, Stage 5 annotated export, or plain decklist:\n3x Petristar [26RBS01-001]\n3 RP26-01 The ThunderEmperorDragon Siegwurm\n2x Flame Dance (26RBS01-085)`}
               className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50/50 font-mono text-xs text-slate-800 leading-relaxed focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-600"
             />
           </div>
 
-          {/* Live Automatic Match Preview */}
+          {(importFileError || recoveryInspection.error) && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2 text-xs text-red-900"
+            >
+              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              <span>{importFileError || recoveryInspection.error}</span>
+            </div>
+          )}
+
+          {hasFormatMismatchWarning && detectedSourceFormat && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>
+                <strong>Format mismatch:</strong> source deck is{' '}
+                <strong>{detectedSourceFormat}</strong>, while &ldquo;{activeDeck?.name}&rdquo; is{' '}
+                <strong>{activeFormat}</strong>. Confirming in {effectiveImportMode} mode keeps{' '}
+                &ldquo;{activeDeck?.name}&rdquo; in <strong>{activeFormat}</strong> (switch Import Target to New Deck to create a {detectedSourceFormat} deck).
+              </span>
+            </div>
+          )}
+
+          {/* Structured Backup Recovery Preview (JSON / CSV / Stage 5 Annotated Text) */}
+          {recoveredDeck && (
+            <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-emerald-950">
+                  Recovery Preview:{' '}
+                  {recoveryInspection.format === 'json'
+                    ? 'JSON Deck Backup'
+                    : recoveryInspection.format === 'csv'
+                    ? 'CSV Deck Backup'
+                    : 'Stage 5 Annotated Text Export'}
+                </div>
+                <span className="font-mono text-[11px] font-bold text-emerald-900 tabular-nums">
+                  {recoveredDeck.summary.rawTotalCards} cards ({recoveredDeck.entries.length} entries)
+                </span>
+              </div>
+              <div className="text-[11px] text-emerald-900 flex flex-wrap gap-x-4 gap-y-1">
+                <span>
+                  Name: <strong>{recoveredDeck.name}</strong>
+                </span>
+                <span>
+                  Source Format: <strong>{recoveredDeck.format}</strong>
+                </span>
+                <span>
+                  Archetype: <strong>{recoveredDeck.archetype}</strong>
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+                <span>
+                  Resolved: <strong className="font-mono">{recoveredDeck.summary.resolvedTotalCards}</strong>
+                </span>
+                <span>
+                  Preserved Ambiguous:{' '}
+                  <strong className="font-mono">{recoveredDeck.preservedAmbiguousCount}</strong>
+                </span>
+                <span>
+                  Preserved Unresolved:{' '}
+                  <strong className="font-mono">{recoveredDeck.preservedUnresolvedCount}</strong>
+                </span>
+              </div>
+              {recoveredDeck.cappedCards.length > 0 && (
+                <div className="text-[11px] text-amber-800">
+                  Copy limit / Token / Banned rules applied to:{' '}
+                  {recoveredDeck.cappedCards.join(', ')}
+                </div>
+              )}
+              {recoveredDeckCloudLimitReport?.exceedsLimits && (
+                <div className="pt-1 text-[11px] text-amber-900 flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                  <span>{formatCloudSyncOversizedWarning(recoveredDeckCloudLimitReport)}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Live Automatic Match Preview for Standard Plain-Text Lists */}
           {importPreview && importPreview.totalParsedLines > 0 && (
             <div className="space-y-3 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -854,6 +1233,140 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   )
                 </div>
               </div>
+
+              {importPreview.lines.some(
+                (line) =>
+                  Array.isArray(line.ambiguousCandidates) &&
+                  line.ambiguousCandidates.length > 0
+              ) && (
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-amber-950">
+                      Duplicate Card Number Disambiguation
+                    </span>
+                    <span className="text-[11px] text-amber-800">
+                      Unresolved ambiguous lines are excluded from resolved imports until you select a printing.
+                    </span>
+                  </div>
+
+                  {importPreview.lines
+                    .filter(
+                      (line) =>
+                        Array.isArray(line.ambiguousCandidates) &&
+                        line.ambiguousCandidates.length > 0
+                    )
+                    .map((line) => {
+                      const selectedCard = line.matchedCard;
+                      return (
+                        <div
+                          key={`ambig-import-${line.lineNumber}`}
+                          className="p-2.5 rounded-xl bg-white border border-amber-200 space-y-2 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono font-bold text-slate-900">
+                                Line {line.lineNumber} (×{line.quantity}):
+                              </span>{' '}
+                              <span className="font-mono text-slate-700">{line.rawText}</span>
+                            </div>
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                selectedCard ? 'text-emerald-700' : 'text-amber-800'
+                              }`}
+                            >
+                              {selectedCard
+                                ? `Selected: ${selectedCard.name} (${selectedCard.setCode})`
+                                : 'Needs printing selection (excluded until chosen)'}
+                            </span>
+                          </div>
+                          {!selectedCard && line.reason && (
+                            <div className="text-[11px] text-amber-900">{line.reason}</div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {line.ambiguousCandidates!.map((candidate) => {
+                              const isChosen = selectedCard?.id === candidate.id;
+                              const candIsToken = isTokenCard(candidate);
+                              const candMax = getMaxCardCopies(candidate);
+                              const candIsBanned = !candIsToken && candMax === 0;
+                              const candLegality = getCardFormatLegality(
+                                candidate,
+                                targetImportFormat
+                              );
+                              return (
+                                <div
+                                  key={`import-cand-${line.lineNumber}-${candidate.id}`}
+                                  className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                                    isChosen
+                                      ? 'border-emerald-400 bg-emerald-50/50'
+                                      : 'border-slate-200 bg-slate-50/50'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => onInspectCard(candidate)}
+                                    className="min-w-0 flex-1 flex items-center gap-2 text-left cursor-pointer group"
+                                  >
+                                    <div className="w-9 h-12 rounded-md bg-slate-950 overflow-hidden shrink-0 border border-slate-200">
+                                      <CardArtwork
+                                        card={candidate}
+                                        fit="contain"
+                                        className="w-full h-full bg-slate-950"
+                                      />
+                                    </div>
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="text-xs font-semibold text-slate-900 truncate group-hover:text-red-700">
+                                        {candidate.name}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-slate-600 truncate">
+                                        {candidate.cardNumber} · {candidate.setCode} ·{' '}
+                                        {isRevivalCard(candidate) ? 'Revival' : 'Original'}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 truncate">
+                                        {candidate.setName}
+                                        {candIsToken
+                                          ? ' · Token'
+                                          : candIsBanned
+                                          ? ' · Banned'
+                                          : candidate.restriction &&
+                                            candidate.restriction !== 'Unlimited'
+                                          ? ` · ${candidate.restriction}`
+                                          : ''}
+                                        {targetImportFormat === 'Standard' &&
+                                        candLegality === 'illegal'
+                                          ? ' · ETN Only'
+                                          : candLegality === 'unknown'
+                                          ? ' · Legality unverified'
+                                          : ''}
+                                      </div>
+                                    </div>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedImportCandidates((prev) => ({
+                                        ...prev,
+                                        [line.lineNumber]: candidate.id,
+                                      }))
+                                    }
+                                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer ${
+                                      isChosen
+                                        ? 'bg-emerald-700 text-white'
+                                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                                    }`}
+                                    aria-label={`Choose ${candidate.name} (${candidate.setCode}) for line ${line.lineNumber}`}
+                                  >
+                                    {isChosen ? 'Selected' : 'Select'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
 
               {importPreview.matchedLines.length > 0 && (
                 <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
@@ -921,6 +1434,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     {importPreview.unmatchedLines.map((line) => (
                       <li key={`unmatched-${line.lineNumber}`} className="truncate">
                         Line {line.lineNumber}: {line.rawText}
+                        {line.blockedByAmbiguousNumber
+                          ? ' (excluded until ambiguous number printing selected)'
+                          : ''}
                       </li>
                     ))}
                   </ul>
@@ -940,10 +1456,16 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
             <button
               type="button"
               onClick={handleApplyImport}
-              disabled={!importPreview || importPreview.totalMatchedCards === 0}
+              disabled={!canApplyImport}
               className="min-h-[44px] px-5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
-              {effectiveImportMode === 'new'
+              {recoveredDeck
+                ? effectiveImportMode === 'new'
+                  ? `Recover Deck (${recoveredDeck.summary.rawTotalCards} Cards)`
+                  : effectiveImportMode === 'merge'
+                  ? `Merge Backup (${recoveredDeck.summary.rawTotalCards} Cards)`
+                  : `Restore Deck (${recoveredDeck.summary.rawTotalCards} Cards)`
+                : effectiveImportMode === 'new'
                 ? `Create Deck (${importPreview?.totalMatchedCards || 0} Cards)`
                 : effectiveImportMode === 'merge'
                 ? `Add ${importPreview?.totalMatchedCards || 0} Cards`

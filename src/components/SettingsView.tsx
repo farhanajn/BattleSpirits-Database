@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Cloud,
   Loader2,
   LogIn,
@@ -18,6 +19,10 @@ import {
   onCloudQuotaCleared,
   onCloudQuotaExhausted,
 } from '../utils/firestoreQuota';
+import {
+  formatCloudSyncOversizedWarning,
+  type CloudSyncLibraryLimitReport,
+} from '../utils/deckCardResolution';
 import { RulingsView } from './RulingsView';
 import { PWAInstallButton } from './PWAControls';
 import { AppLogo } from './AppLogo';
@@ -35,6 +40,7 @@ interface SettingsViewProps {
   signingIn: boolean;
   cloudSyncing: boolean;
   deckCount: number;
+  cloudSyncLimitReport?: CloudSyncLibraryLimitReport;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onSyncNow: () => void;
@@ -97,6 +103,7 @@ const SettingsViewInner: React.FC<SettingsViewProps> = ({
   signingIn,
   cloudSyncing,
   deckCount,
+  cloudSyncLimitReport,
   onSignInGoogle,
   onSignOutGoogle,
   onSyncNow,
@@ -274,6 +281,17 @@ const SettingsViewInner: React.FC<SettingsViewProps> = ({
 
             {cloudQuotaPaused && canRenderAdminTools && <CloudQuotaWarningBanner />}
 
+            {cloudSyncLimitReport?.hasOversizedDecks && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>{formatCloudSyncOversizedWarning(cloudSyncLimitReport)}</span>
+              </div>
+            )}
+
             {currentUser ? (
               <button
                 type="button"
@@ -285,6 +303,8 @@ const SettingsViewInner: React.FC<SettingsViewProps> = ({
                 <span>
                   {cloudQuotaPaused
                     ? 'Cloud Sync Paused Until Daily Reset'
+                    : cloudSyncLimitReport?.hasOversizedDecks
+                    ? 'Sync Normal Entries (Oversized Kept Local)'
                     : `Backup ${deckCount} Decks to Google Cloud`}
                 </span>
               </button>

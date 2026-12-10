@@ -19,10 +19,12 @@ import {
   aggregateDeckEntries,
   getCardFormatLegality,
   getVerifiedCardFormats,
+  resolveDeckEntries,
   resolveDeckEntryCard,
   type AggregatedResolvedDeckRow,
   type DeckCardFormatLegality,
   type DeckCardResolutionCatalog,
+  type DeckEntryResolution,
   type ResolvedDeckSummary,
 } from './deckCardResolution.ts';
 import {
@@ -32,6 +34,7 @@ import {
   parsePreservedTextMetadataLine,
   parseResolvedTextMetadataLine,
   verifyResolvedTextMetadataCard,
+  type DecklistImportResult,
   type PreservedTextMetadata,
   type ResolvedTextMetadata,
 } from './decklistImport.ts';
@@ -98,6 +101,24 @@ export interface RecoveredExportedDeck {
   preservedAmbiguousCount: number;
   preservedUnresolvedCount: number;
   cappedCards: string[];
+}
+
+export type DeckRecoveryDetectedFormat =
+  | 'empty'
+  | 'annotated-text'
+  | 'json'
+  | 'csv'
+  | 'plain-text';
+
+export interface DeckRecoveryInspectionResult {
+  format: DeckRecoveryDetectedFormat;
+  error?: string;
+  recoveredDeck?: RecoveredExportedDeck;
+  textImportPreview?: DecklistImportResult;
+}
+
+export function stripUtf8Bom(raw: string): string {
+  return String(raw ?? '').replace(/^\uFEFF/, '');
 }
 
 const ALL_EXPORT_TYPES: CardType[] = ['Spirit', 'Ultimate', 'Brave', 'Nexus', 'Magic'];
@@ -788,13 +809,19 @@ export function recoverDeckFromJsonString(
   catalog: DeckCardResolutionCatalog
 ): RecoveredExportedDeck | null {
   try {
-    const parsed = JSON.parse(jsonString) as {
+    const normalized = stripUtf8Bom(jsonString);
+    const parsed = JSON.parse(normalized) as {
       deck?: { name?: string; format?: string; archetype?: string };
       cards?: Array<{ cardId?: string; quantity?: number }>;
       ambiguousEntries?: Array<{ rawCardId?: string; cardId?: string; quantity?: number }>;
       unresolvedEntries?: Array<{ rawCardId?: string; cardId?: string; quantity?: number }>;
     };
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cards)) {
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      !Array.isArray(parsed.cards)
+    ) {
       return null;
     }
 
@@ -846,12 +873,13 @@ export function recoverDeckFromJsonString(
   }
 }
 
-function parseCsvRows(csvString: string): string[][] {
-  const input = csvString.replace(/^\uFEFF/, '');
+function validateAndParseCsvRows(csvString: string): { rows: string[][]; error?: string } {
+  const input = stripUtf8Bom(csvString);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let inQuotes = false;
+  let justClosedQuote = false;
 
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
@@ -862,6 +890,7 @@ function parseCsvRows(csvString: string): string[][] {
           i++;
         } else {
           inQuotes = false;
+          justClosedQuote = true;
         }
       } else {
         cell += ch;
@@ -869,7 +898,40 @@ function parseCsvRows(csvString: string): string[][] {
       continue;
     }
 
+    if (justClosedQuote) {
+      if (ch === ',') {
+        row.push(cell);
+        cell = '';
+        justClosedQuote = false;
+      } else if (ch === '\r') {
+        if (input[i + 1] === '\n') i++;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+        justClosedQuote = false;
+      } else if (ch === '\n') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+        justClosedQuote = false;
+      } else {
+        return {
+          rows: [],
+          error: 'Malformed CSV backup: unexpected character after closing quote.',
+        };
+      }
+      continue;
+    }
+
     if (ch === '"') {
+      if (cell.length > 0) {
+        return {
+          rows: [],
+          error: 'Malformed CSV backup: unexpected quote inside an unquoted cell.',
+        };
+      }
       inQuotes = true;
     } else if (ch === ',') {
       row.push(cell);
@@ -890,20 +952,27 @@ function parseCsvRows(csvString: string): string[][] {
     }
   }
 
+  if (inQuotes) {
+    return {
+      rows: [],
+      error: 'Malformed CSV backup: unterminated quoted cell.',
+    };
+  }
+
   if (cell.length > 0 || row.length > 0) {
     row.push(cell);
     rows.push(row);
   }
 
-  return rows;
+  return { rows };
 }
 
 export function recoverDeckFromCsvString(
   csvString: string,
   catalog: DeckCardResolutionCatalog
 ): RecoveredExportedDeck | null {
-  const rows = parseCsvRows(csvString);
-  if (rows.length === 0) return null;
+  const { rows, error } = validateAndParseCsvRows(csvString);
+  if (error || rows.length === 0) return null;
 
   const headers = rows[0].map((h) => h.trim());
   const idxDeckName = headers.indexOf('Deck Name');
@@ -987,10 +1056,11 @@ export function recoverDeckFromTextExport(
   text: string,
   catalog: DeckCardResolutionCatalog
 ): RecoveredExportedDeck {
+  const normalizedText = stripUtf8Bom(text);
   const allCards = Array.isArray(catalog.allCards)
     ? catalog.allCards
     : Object.values(catalog.cardsById || {});
-  const rawLines = String(text ?? '').split(/\r\n|\r|\n|\u2028|\u2029/);
+  const rawLines = normalizedText.split(/\r\n|\r|\n|\u2028|\u2029/);
 
   const resolvedMetas: ResolvedTextMetadata[] = [];
   const preservedMetas: PreservedTextMetadata[] = [];
@@ -1021,7 +1091,7 @@ export function recoverDeckFromTextExport(
     }
   }
 
-  const parsed = parseDecklistText(text, allCards);
+  const parsed = parseDecklistText(normalizedText, allCards);
   const rawItems: { cardId: string; quantity: number; isPreservedRaw?: boolean }[] = [];
 
   if (resolvedMetas.length > 0) {
@@ -1100,6 +1170,354 @@ export function recoverDeckFromTextExport(
     summary,
     preservedAmbiguousCount: summary.ambiguousTotalCards,
     preservedUnresolvedCount: summary.unresolvedTotalCards,
+    cappedCards,
+  };
+}
+
+const STAGE5_ANNOTATED_TEXT_REGEX = /^\s*\/\/\s*\[(DECK|RESOLVED|AMBIGUOUS|UNRESOLVED)\]/m;
+const KNOWN_CSV_HEADER_NAMES = new Set([
+  'deck name',
+  'format',
+  'quantity',
+  'qty',
+  'card number',
+  'card name',
+  'japanese name',
+  'type',
+  'colors',
+  'cost',
+  'rarity',
+  'set code',
+  'set name',
+  'restriction',
+  'legal formats',
+  'version',
+  'status',
+  'card id',
+  'cardid',
+  'resolution notes',
+]);
+
+function looksLikeCsvHeaderText(normalizedInput: string): boolean {
+  const lines = normalizedInput.split(/\r\n|\r|\n/);
+  const firstNonEmpty = lines.find((line) => line.trim().length > 0);
+  if (!firstNonEmpty || !firstNonEmpty.includes(',')) return false;
+
+  // Decklist lines starting with quantities like "3x Dragon, Red [BS01-001]" must remain plain text
+  const trimmedFirst = firstNonEmpty.trim();
+  if (/^\d+\s*[x×]\s+/i.test(trimmedFirst) || /^[x×]\d+\s+/i.test(trimmedFirst)) {
+    return false;
+  }
+
+  const headerCheck = validateAndParseCsvRows(firstNonEmpty);
+  if (headerCheck.error || headerCheck.rows.length === 0) {
+    return false;
+  }
+  const cells = headerCheck.rows[0].map((c) => c.trim().toLowerCase());
+  if (cells.length < 2) return false;
+
+  const hasBothRequired = cells.includes('quantity') && cells.includes('card id');
+  if (hasBothRequired) return true;
+
+  const knownHeaderMatches = cells.filter((c) => KNOWN_CSV_HEADER_NAMES.has(c)).length;
+  return knownHeaderMatches >= 2;
+}
+
+export function inspectDeckRecoveryInput(
+  rawInput: string,
+  catalog: DeckCardResolutionCatalog,
+  options?: { filename?: string; preferredFormat?: GameFormat }
+): DeckRecoveryInspectionResult {
+  const normalizedInput = stripUtf8Bom(rawInput);
+  const trimmed = normalizedInput.trim();
+  const normalizedFilename = (options?.filename || '').trim().toLowerCase();
+  const isCsvFile = normalizedFilename.endsWith('.csv');
+  const isJsonFile = normalizedFilename.endsWith('.json');
+
+  // 1. Blank / whitespace-only input
+  if (!trimmed) {
+    return { format: 'empty' };
+  }
+
+  const isJsonShaped = trimmed.startsWith('{') || trimmed.startsWith('[');
+
+  // 2. Stage 5 annotated text (only when not JSON-shaped and not explicit JSON/CSV file upload)
+  if (
+    !isJsonShaped &&
+    !isJsonFile &&
+    !isCsvFile &&
+    STAGE5_ANNOTATED_TEXT_REGEX.test(normalizedInput)
+  ) {
+    const recoveredDeck = recoverDeckFromTextExport(normalizedInput, catalog);
+    if (recoveredDeck.entries.length === 0) {
+      return {
+        format: 'annotated-text',
+        recoveredDeck,
+        error: 'Annotated deck export contains no recoverable card entries.',
+      };
+    }
+    return {
+      format: 'annotated-text',
+      recoveredDeck,
+    };
+  }
+
+  // 3. JSON deck backup (JSON-shaped input or .json upload; never falls back to plain-text)
+  if (isJsonShaped || isJsonFile) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(normalizedInput);
+    } catch {
+      return {
+        format: 'json',
+        error: 'Invalid JSON deck backup: malformed JSON syntax.',
+      };
+    }
+
+    if (Array.isArray(parsed)) {
+      return {
+        format: 'json',
+        error: 'Invalid JSON deck backup: expected an object with a "cards" array, not a top-level array.',
+      };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return {
+        format: 'json',
+        error: 'Invalid JSON deck backup: expected a JSON object containing a "cards" array.',
+      };
+    }
+
+    const record = parsed as Record<string, unknown>;
+    if (!Array.isArray(record.cards)) {
+      return {
+        format: 'json',
+        error: 'Invalid JSON deck backup: missing required "cards" array.',
+      };
+    }
+
+    const recoveredDeck = recoverDeckFromJsonString(normalizedInput, catalog);
+    if (!recoveredDeck) {
+      return {
+        format: 'json',
+        error: 'Invalid JSON deck backup: failed to recover backup structure.',
+      };
+    }
+
+    if (recoveredDeck.entries.length === 0) {
+      return {
+        format: 'json',
+        recoveredDeck,
+        error: 'JSON deck backup contains no card entries to import.',
+      };
+    }
+
+    return {
+      format: 'json',
+      recoveredDeck,
+    };
+  }
+
+  // 4. CSV deck backup (.csv upload or detected CSV header; never falls back to plain-text)
+  if (isCsvFile || looksLikeCsvHeaderText(normalizedInput)) {
+    const csvCheck = validateAndParseCsvRows(normalizedInput);
+    if (csvCheck.error) {
+      return {
+        format: 'csv',
+        error: csvCheck.error,
+      };
+    }
+
+    if (csvCheck.rows.length === 0) {
+      return {
+        format: 'csv',
+        error: 'Invalid CSV deck backup: file contains no rows.',
+      };
+    }
+
+    const headers = csvCheck.rows[0].map((h) => h.trim());
+    const missingColumns: string[] = [];
+    if (!headers.includes('Quantity')) missingColumns.push('Quantity');
+    if (!headers.includes('Card ID')) missingColumns.push('Card ID');
+
+    if (missingColumns.length > 0) {
+      return {
+        format: 'csv',
+        error: `Invalid CSV deck backup: missing required column(s): ${missingColumns.join(', ')}.`,
+      };
+    }
+
+    const recoveredDeck = recoverDeckFromCsvString(normalizedInput, catalog);
+    if (!recoveredDeck) {
+      return {
+        format: 'csv',
+        error: 'Invalid CSV deck backup: could not parse CSV deck rows.',
+      };
+    }
+
+    if (recoveredDeck.entries.length === 0) {
+      return {
+        format: 'csv',
+        recoveredDeck,
+        error: 'CSV deck backup contains no valid card rows to import.',
+      };
+    }
+
+    return {
+      format: 'csv',
+      recoveredDeck,
+    };
+  }
+
+  // 5. Standard plain-text decklists
+  const allCards = Array.isArray(catalog.allCards)
+    ? catalog.allCards
+    : Object.values(catalog.cardsById || {});
+  const textImportPreview = parseDecklistText(normalizedInput, allCards, options?.preferredFormat);
+  return {
+    format: 'plain-text',
+    textImportPreview,
+  };
+}
+
+export function buildLocalRecoveredDeckEntries(params: {
+  recoveredEntries: DeckEntry[];
+  existingEntries: DeckEntry[];
+  mode: 'replace' | 'merge' | 'new';
+  catalog?: DeckCardResolutionCatalog;
+}): { entries: DeckEntry[]; cappedCards: string[] } {
+  const safeIncoming = Array.isArray(params.recoveredEntries) ? params.recoveredEntries : [];
+  const safeExisting = Array.isArray(params.existingEntries) ? params.existingEntries : [];
+  const effectiveCatalog = params.catalog ?? { cardsById: {}, allCards: [] };
+
+  // Replace / New mode: preserve full fidelity (resolved, ambiguous, unresolved, >128-char IDs, >20 qty, >100 rows)
+  if (params.mode !== 'merge') {
+    const entries: DeckEntry[] = [];
+    for (const item of safeIncoming) {
+      if (!item || typeof item.cardId !== 'string') continue;
+      const qty = sanitizePositiveQuantity(item.quantity);
+      if (!item.cardId.trim() || qty <= 0) continue;
+      entries.push({
+        cardId: item.cardId,
+        quantity: qty,
+      });
+    }
+    return {
+      entries,
+      cappedCards: [],
+    };
+  }
+
+  // Merge mode: combine resolved canonical counts under copy caps while keeping ALL preserved
+  // (ambiguous & unresolved) entries from both existing and incoming decks verbatim without Firestore limits
+  const existingResolutions: DeckEntryResolution[] = resolveDeckEntries(
+    safeExisting,
+    effectiveCatalog
+  );
+  const incomingResolutions: DeckEntryResolution[] = resolveDeckEntries(
+    safeIncoming,
+    effectiveCatalog
+  );
+
+  const workingQtyByCanonicalId = new Map<string, number>();
+  for (const res of existingResolutions) {
+    if (res.status === 'resolved') {
+      workingQtyByCanonicalId.set(
+        res.canonicalCardId,
+        (workingQtyByCanonicalId.get(res.canonicalCardId) || 0) + res.quantity
+      );
+    }
+  }
+
+  const touchedCanonicalIds = new Set<string>();
+  const addedCanonicalOrder: string[] = [];
+  const cappedCards: string[] = [];
+  const incomingPreserved: DeckEntry[] = [];
+
+  for (const res of incomingResolutions) {
+    if (res.status !== 'resolved') {
+      incomingPreserved.push({
+        cardId: res.rawCardId,
+        quantity: res.quantity,
+      });
+      continue;
+    }
+
+    const maxCopies = getMaxCardCopies(res.card);
+    if (maxCopies === 0) {
+      const label = isTokenCard(res.card)
+        ? `${res.card.name} (Token — outside deck)`
+        : `${res.card.name} (Banned)`;
+      if (!cappedCards.includes(label)) cappedCards.push(label);
+      continue;
+    }
+
+    const prevQty = workingQtyByCanonicalId.get(res.canonicalCardId) || 0;
+    const combined = prevQty + res.quantity;
+    const clamped = prevQty >= maxCopies ? prevQty : Math.min(maxCopies, combined);
+    if (combined > maxCopies && !cappedCards.includes(res.card.name)) {
+      cappedCards.push(res.card.name);
+    }
+
+    if (clamped > 0) {
+      workingQtyByCanonicalId.set(res.canonicalCardId, clamped);
+      touchedCanonicalIds.add(res.canonicalCardId);
+      if (!addedCanonicalOrder.includes(res.canonicalCardId)) {
+        addedCanonicalOrder.push(res.canonicalCardId);
+      }
+    }
+  }
+
+  const entries: DeckEntry[] = [];
+  const emittedCanonicalIds = new Set<string>();
+
+  for (const res of existingResolutions) {
+    if (res.status !== 'resolved') {
+      entries.push({
+        cardId: res.rawCardId,
+        quantity: res.quantity,
+      });
+      continue;
+    }
+
+    if (!touchedCanonicalIds.has(res.canonicalCardId)) {
+      entries.push({
+        cardId: res.rawCardId,
+        quantity: res.quantity,
+      });
+      continue;
+    }
+
+    if (!emittedCanonicalIds.has(res.canonicalCardId)) {
+      const mergedQty = workingQtyByCanonicalId.get(res.canonicalCardId) || 0;
+      if (mergedQty > 0) {
+        entries.push({
+          cardId: res.canonicalCardId,
+          quantity: mergedQty,
+        });
+      }
+      emittedCanonicalIds.add(res.canonicalCardId);
+    }
+  }
+
+  for (const canonicalId of addedCanonicalOrder) {
+    if (emittedCanonicalIds.has(canonicalId)) continue;
+    const qty = workingQtyByCanonicalId.get(canonicalId) || 0;
+    if (qty > 0) {
+      entries.push({
+        cardId: canonicalId,
+        quantity: qty,
+      });
+      emittedCanonicalIds.add(canonicalId);
+    }
+  }
+
+  for (const preserved of incomingPreserved) {
+    entries.push(preserved);
+  }
+
+  return {
+    entries,
     cappedCards,
   };
 }
