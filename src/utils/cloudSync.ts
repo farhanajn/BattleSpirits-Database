@@ -29,6 +29,7 @@ import {
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
   isFirestoreOfflineError,
+  isFirestorePermissionError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 } from './firestoreQuota';
@@ -50,6 +51,7 @@ export {
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
   isFirestoreOfflineError,
+  isFirestorePermissionError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
   CLOUD_SYNC_MAX_CARD_ID_LENGTH,
@@ -101,6 +103,7 @@ function rethrowFirestoreError(
 const syncedAccountSignatureByUid = new Map<string, string>();
 const syncedFolderSnapshotByUid = new Map<string, Map<string, string>>();
 const syncedDeckSnapshotByUid = new Map<string, Map<string, string>>();
+const syncQueueByUid = new Map<string, Promise<void>>();
 
 function getUidSnapshotMap(store: Map<string, Map<string, string>>, uid: string): Map<string, string> {
   let map = store.get(uid);
@@ -328,6 +331,28 @@ export async function fetchUserCloudLibrary(
 }
 
 export async function syncAllDecksAndFoldersToCloud(
+  uid: string,
+  folders: DeckFolder[],
+  decks: Deck[],
+  options?: { force?: boolean; store?: CloudSyncStoreAdapter }
+): Promise<void> {
+  if (!uid) return;
+  const previous = syncQueueByUid.get(uid) ?? Promise.resolve();
+  const task = previous
+    .catch(() => {})
+    .then(() => runSyncAllDecksAndFoldersToCloud(uid, folders, decks, options));
+  const queueTail = task.catch(() => {});
+  syncQueueByUid.set(uid, queueTail);
+  try {
+    return await task;
+  } finally {
+    if (syncQueueByUid.get(uid) === queueTail) {
+      syncQueueByUid.delete(uid);
+    }
+  }
+}
+
+async function runSyncAllDecksAndFoldersToCloud(
   uid: string,
   folders: DeckFolder[],
   decks: Deck[],

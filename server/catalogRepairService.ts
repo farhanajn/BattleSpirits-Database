@@ -1758,6 +1758,8 @@ async function runStrictArtworkOnlyRepairBatch(params: {
   };
 }
 
+let repairMutex = false;
+
 export async function runCatalogRepairBatch(
   options?: {
     mode?: RepairMode;
@@ -1768,6 +1770,11 @@ export async function runCatalogRepairBatch(
   },
   deps?: RepairDependencies
 ): Promise<CatalogRepairBatchResult> {
+  if (repairMutex) {
+    throw new Error('Catalog repair batch is already running. Wait for the current batch to finish.');
+  }
+  repairMutex = true;
+  try {
   const mode: RepairMode = options?.mode || 'all_incomplete';
   const batchSize = Math.max(1, Math.min(500, options?.batchSize ?? 120));
   const updatePublic = options?.updatePublicCardsJson !== false;
@@ -1804,7 +1811,7 @@ export async function runCatalogRepairBatch(
   }
 
   if (effectiveMode === 'artwork_only') {
-    return runStrictArtworkOnlyRepairBatch({
+    return await runStrictArtworkOnlyRepairBatch({
       requestedMode: mode,
       batchSize,
       updatePublic,
@@ -2341,6 +2348,9 @@ export async function runCatalogRepairBatch(
     reprocessResult,
     repairState,
   };
+  } finally {
+    repairMutex = false;
+  }
 }
 
 export function getCatalogRepairStatus(deps?: RepairDependencies): CatalogRepairState {

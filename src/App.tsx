@@ -65,6 +65,7 @@ import {
   isBrowserOffline,
   isCloudWriteCooldownActive,
   isFirestoreOfflineError,
+  isFirestorePermissionError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
 } from './utils/firestoreQuota';
@@ -2027,7 +2028,7 @@ export default function App({
                 }
               }
 
-              if (localUnsavedDecks.length > 0) {
+              if (localUnsavedDecks.length > 0 && user.emailVerified) {
                 await cloudSyncMod.syncAllDecksAndFoldersToCloud(
                   user.uid,
                   [],
@@ -2047,6 +2048,12 @@ export default function App({
                 );
                 cloudHydratedUidRef.current = user.uid;
                 showToast('Firestore daily free-tier quota limit reached — decks remain available locally');
+              } else if (isFirestorePermissionError(err)) {
+                lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
+                  decksRef.current
+                );
+                cloudHydratedUidRef.current = user.uid;
+                showToast('Cloud sync unavailable for this account — decks remain available locally');
               } else if (isFirestoreOfflineError(err)) {
                 lastSyncedLibrarySignatureRef.current = buildLibrarySyncSignature(
                   decksRef.current
@@ -2083,7 +2090,7 @@ export default function App({
       decks,
       lastSyncedSignature: lastSyncedLibrarySignatureRef.current,
     });
-    if (!decision.shouldSync || !currentUser) return;
+    if (!decision.shouldSync || !currentUser || !currentUser.emailVerified) return;
 
     const currentSignature = decision.nextSignature;
     const uid = currentUser.uid;
@@ -2110,6 +2117,9 @@ export default function App({
             markCloudQuotaExhausted();
             lastSyncedLibrarySignatureRef.current = currentSignature;
             showToast('Firestore daily free-tier quota limit reached (resets tomorrow) — decks saved locally');
+          } else if (isFirestorePermissionError(err)) {
+            lastSyncedLibrarySignatureRef.current = currentSignature;
+            showToast('Cloud sync unavailable for this account — decks saved locally');
           } else if (isFirestoreOfflineError(err)) {
             // Offline — keep changes locally without noisy warnings
           } else {
@@ -3169,6 +3179,10 @@ export default function App({
 
   const handleManualCloudSync = useCallback(async () => {
     if (!currentUser || cloudSyncing) return;
+    if (!currentUser.emailVerified) {
+      showToast('Verify your email address to enable cloud sync — decks remain saved locally');
+      return;
+    }
     if (isCloudWriteCooldownActive()) {
       showToast('Firestore daily free-tier quota reached (resets tomorrow) — decks saved locally');
       return;
@@ -3198,6 +3212,8 @@ export default function App({
       if (isFirestoreQuotaError(err)) {
         markCloudQuotaExhausted();
         showToast('Firestore daily free-tier quota limit reached (resets tomorrow) — decks remain saved locally');
+      } else if (isFirestorePermissionError(err)) {
+        showToast('Cloud sync unavailable for this account — decks remain saved locally');
       } else if (isFirestoreOfflineError(err)) {
         showToast('Cloud is offline — decks remain saved locally');
       } else {

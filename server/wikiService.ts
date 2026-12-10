@@ -26,6 +26,7 @@ import {
   listManualCardMappings,
   type ManualCardMapping,
 } from './manualCardMappings.ts';
+import { validateSafeExternalHttpUrl } from './urlSafety.ts';
 import {
   type ArtworkDiagnosticRecord,
   buildAlternateTitleCandidates,
@@ -59,6 +60,28 @@ const imageUrlCache = new Map<string, CacheEntry<string | null>>();
 
 const CACHE_TTL_MS = 1000 * 60 * 60; // 1 hour
 const BANLIST_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
+const MAX_SET_CACHE_ENTRIES = 300;
+const MAX_TEXT_BUNDLE_CACHE_ENTRIES = 4000;
+const MAX_PROXY_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function setBoundedCacheEntry<T>(
+  map: Map<string, CacheEntry<T>>,
+  key: string,
+  value: T,
+  ttlMs: number,
+  maxEntries: number
+) {
+  if (map.size >= maxEntries && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, {
+    value,
+    expiresAt: Date.now() + ttlMs,
+  });
+}
 
 const ALL_COLORS: CardColor[] = ['Red', 'Purple', 'White', 'Yellow', 'Green', 'Blue'];
 
@@ -2029,14 +2052,20 @@ export async function batchFetchWikiPages(titles: string[]): Promise<Map<string,
               pageImages: Array.from(accumulated.pageImagesSet),
             };
             result.set(origTitle, bundle);
-            pageBundleCache.set(origTitle, {
-              value: bundle,
-              expiresAt: Date.now() + CACHE_TTL_MS,
-            });
-            cardWikitextCache.set(origTitle, {
-              value: bundle.wikitext,
-              expiresAt: Date.now() + CACHE_TTL_MS,
-            });
+            setBoundedCacheEntry(
+              pageBundleCache,
+              origTitle,
+              bundle,
+              CACHE_TTL_MS,
+              MAX_TEXT_BUNDLE_CACHE_ENTRIES
+            );
+            setBoundedCacheEntry(
+              cardWikitextCache,
+              origTitle,
+              bundle.wikitext,
+              CACHE_TTL_MS,
+              MAX_TEXT_BUNDLE_CACHE_ENTRIES
+            );
           }
         }
       } catch (err) {
@@ -3391,10 +3420,13 @@ async function getWikiTokenSet(baseMeta: ProductSet): Promise<{
     ...baseMeta,
     totalCardsInSet: cards.length,
   });
-  setCache.set('TOKENS', {
-    value: { set: enrichedSet, cards },
-    expiresAt: Date.now() + CACHE_TTL_MS,
-  });
+  setBoundedCacheEntry(
+    setCache,
+    'TOKENS',
+    { set: enrichedSet, cards },
+    CACHE_TTL_MS,
+    MAX_SET_CACHE_ENTRIES
+  );
   return { set: enrichedSet, cards, totalInSet: cards.length };
 }
 
@@ -3599,10 +3631,13 @@ async function getWikiRevivalSet(
     totalCardsInSet: cards.length,
   });
   if (cards.length >= 200) {
-    setCache.set('REVIVAL', {
-      value: { set: enrichedSet, cards },
-      expiresAt: Date.now() + CACHE_TTL_MS,
-    });
+    setBoundedCacheEntry(
+      setCache,
+      'REVIVAL',
+      { set: enrichedSet, cards },
+      CACHE_TTL_MS,
+      MAX_SET_CACHE_ENTRIES
+    );
   }
   return { set: enrichedSet, cards, totalInSet: cards.length };
 }
@@ -3689,10 +3724,13 @@ export async function getWikiSet(
       : updatedBase;
   });
 
-  setCache.set(codeKey, {
-    value: { set: enrichedSet, cards: hydratedCards },
-    expiresAt: Date.now() + CACHE_TTL_MS,
-  });
+  setBoundedCacheEntry(
+    setCache,
+    codeKey,
+    { set: enrichedSet, cards: hydratedCards },
+    CACHE_TTL_MS,
+    MAX_SET_CACHE_ENTRIES
+  );
 
   return {
     set: enrichedSet,
@@ -5859,22 +5897,51 @@ export async function fetchWikiImageBytes(
   }
 
   const downloadValidatedImage = async (targetUrl: string): Promise<{ buffer: Buffer; contentType: string } | null> => {
+    const urlCheck = validateSafeExternalHttpUrl(targetUrl);
+    if (!urlCheck.ok || !urlCheck.url) return null;
+
     const res = await withCdnImageSemaphore(() =>
-      fetchBinaryFn(targetUrl, {
+      fetchBinaryFn(urlCheck.url!.toString(), {
         headers: {
           'User-Agent': USER_AGENT,
           Referer: 'https://battle-spirits.fandom.com/',
         },
       })
     );
+    if (res.url && !validateSafeExternalHttpUrl(res.url).ok) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        // ignore
+      }
+      return null;
+    }
     if (!res.ok) return null;
     const rawContentType = (res.headers.get('content-type') || '').trim();
     const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'image/jpeg';
     if (rawContentType && !contentType.startsWith('image/')) {
       return null;
     }
+    const contentLengthHeader = res.headers.get('content-length');
+    if (contentLengthHeader) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_PROXY_IMAGE_BYTES) {
+        try {
+          await res.body?.cancel();
+        } catch {
+          // ignore
+        }
+        return null;
+      }
+    }
     const arrayBuf = await res.arrayBuffer();
-    if (!arrayBuf || arrayBuf.byteLength === 0) return null;
+    if (
+      !arrayBuf ||
+      arrayBuf.byteLength === 0 ||
+      arrayBuf.byteLength > MAX_PROXY_IMAGE_BYTES
+    ) {
+      return null;
+    }
     return { buffer: Buffer.from(arrayBuf), contentType };
   };
 

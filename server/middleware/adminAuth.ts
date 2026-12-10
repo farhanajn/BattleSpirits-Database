@@ -35,12 +35,16 @@ export const ADMIN_EMAILS = new Set(['farhana.jn2000@gmail.com']);
 const GOOGLE_SECURETOKEN_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
+const CERT_FETCH_TIMEOUT_MS = 6000;
+const FIRESTORE_ADMIN_CHECK_TIMEOUT_MS = 5000;
+
 interface CertCache {
   certs: Record<string, string>;
   expiresAtMs: number;
 }
 
 let certCache: CertCache | null = null;
+let inflightCertFetch: Promise<Record<string, string>> | null = null;
 
 function decodeBase64UrlJson<T = Record<string, unknown>>(segment: string): T {
   const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
@@ -59,23 +63,45 @@ async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<stri
   if (!forceRefresh && certCache && now < certCache.expiresAtMs) {
     return certCache.certs;
   }
-
-  const res = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Firebase public certificates (HTTP ${res.status})`);
+  if (!forceRefresh && inflightCertFetch) {
+    return inflightCertFetch;
   }
 
-  const certs = (await res.json()) as Record<string, string>;
-  const cacheControl = res.headers.get('cache-control') || '';
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
-  const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
-  certCache = {
-    certs,
-    expiresAtMs: now + maxAgeSec * 1000,
-  };
-  return certs;
+  let task: Promise<Record<string, string>> | null = null;
+  task = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error('Firebase public certificate request timed out')),
+      CERT_FETCH_TIMEOUT_MS
+    );
+    try {
+      const res = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch Firebase public certificates (HTTP ${res.status})`);
+      }
+
+      const certs = (await res.json()) as Record<string, string>;
+      const cacheControl = res.headers.get('cache-control') || '';
+      const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+      const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+      certCache = {
+        certs,
+        expiresAtMs: Date.now() + maxAgeSec * 1000,
+      };
+      return certs;
+    } finally {
+      clearTimeout(timer);
+      if (inflightCertFetch === task) {
+        inflightCertFetch = null;
+      }
+    }
+  })();
+
+  inflightCertFetch = task;
+  return task;
 }
 
 export interface VerifiedFirebaseTokenPayload {
@@ -126,13 +152,21 @@ export async function verifyFirebaseIdToken(
   if (payload.iss !== expectedIssuer) {
     throw new Error('Firebase ID token issuer mismatch');
   }
-  if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 128) {
+  if (
+    typeof payload.sub !== 'string' ||
+    !payload.sub.trim() ||
+    payload.sub.length > 128 ||
+    /\s/.test(payload.sub)
+  ) {
     throw new Error('Firebase ID token missing valid subject');
   }
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
     throw new Error('Firebase ID token has expired');
   }
-  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+  if (typeof payload.nbf === 'number' && (!Number.isFinite(payload.nbf) || payload.nbf > nowSec + 300)) {
+    throw new Error('Firebase ID token is not yet valid');
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) {
     throw new Error('Firebase ID token issued-at time is invalid');
   }
   if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
@@ -183,6 +217,11 @@ async function defaultCheckFirestoreAdminRecord(
   databaseId: string
 ): Promise<boolean> {
   if (!uid || !rawIdToken) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error('Firestore admin record check timed out')),
+    FIRESTORE_ADMIN_CHECK_TIMEOUT_MS
+  );
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
@@ -192,6 +231,7 @@ async function defaultCheckFirestoreAdminRecord(
         Authorization: `Bearer ${rawIdToken}`,
         Accept: 'application/json',
       },
+      signal: controller.signal,
     });
     if (!res.ok) return false;
     const data = (await res.json()) as {
@@ -200,6 +240,8 @@ async function defaultCheckFirestoreAdminRecord(
     return data?.fields?.role?.stringValue === 'admin';
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

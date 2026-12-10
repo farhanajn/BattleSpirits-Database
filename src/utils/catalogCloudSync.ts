@@ -309,8 +309,14 @@ export function invalidatePublishedCatalogCache(): void {
   }
 }
 
+let inflightPublishedCatalogFetch: Promise<{
+  sets: ProductSet[];
+  cards: BattleSpiritsCard[];
+}> | null = null;
+
 export async function fetchPublishedCatalogAdditions(options?: {
   forceRefresh?: boolean;
+  fetchImpl?: () => Promise<{ sets: ProductSet[]; cards: BattleSpiritsCard[] }>;
 }): Promise<{
   sets: ProductSet[];
   cards: BattleSpiritsCard[];
@@ -326,150 +332,186 @@ export async function fetchPublishedCatalogAdditions(options?: {
   ) {
     return { sets: cached.sets, cards: cached.cards };
   }
-
-  const sets: ProductSet[] = [];
-  const cards: BattleSpiritsCard[] = [];
-  let hadError = false;
-
-  try {
-    const setsSnap = await getDocs(
-      query(collection(db, 'catalogSets'), where('isPublished', '==', true))
-    );
-    for (const d of setsSnap.docs) {
-      const data = d.data();
-      sets.push({
-        setCode: String(data.setCode || d.id),
-        name: String(data.name || data.setCode || d.id),
-        jpName: String(data.jpName || ''),
-        category: String(data.category || 'Supplementary') as ProductSet['category'],
-        productType: String(data.productType || 'Supplementary Set') as ProductSet['productType'],
-        releaseDate: String(data.releaseDate || ''),
-        formats: normalizeValidFormats(data.formats),
-        blockLabel: String(data.blockLabel || 'Wiki'),
-        tagline: String(data.tagline || ''),
-        featuredCardId: String(data.featuredCardId || ''),
-        colors: Array.isArray(data.colors)
-          ? (data.colors.filter((c) => VALID_COLORS.includes(c)) as CardColor[])
-          : [],
-        totalCardsInSet: Number(data.totalCardsInSet || 0),
-        wikiUrl: String(data.wikiUrl || ''),
-        isNumberOnly: Boolean(data.isNumberOnly),
-      });
-    }
-  } catch (err) {
-    hadError = true;
-    if (isFirestoreQuotaError(err)) {
-      markCloudQuotaExhausted();
-      return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
-    }
-    // Non-fatal on offline or fresh project
+  if (!options?.forceRefresh && !options?.fetchImpl && inflightPublishedCatalogFetch) {
+    return inflightPublishedCatalogFetch;
   }
 
-  try {
-    const cardsSnap = await getDocs(
-      query(collection(db, 'catalogCards'), where('isPublished', '==', true))
-    );
-    const extractDocTimestampIso = (rawTs: unknown): string | undefined => {
-      if (!rawTs) return undefined;
-      if (typeof rawTs === 'string' && rawTs.trim()) return rawTs.trim();
-      if (typeof rawTs === 'number' && Number.isFinite(rawTs) && rawTs > 0) {
-        return new Date(rawTs).toISOString();
-      }
-      if (typeof rawTs === 'object') {
-        const tsObj = rawTs as { toMillis?: () => number; seconds?: number };
-        if (typeof tsObj.toMillis === 'function') {
-          const ms = tsObj.toMillis();
-          if (Number.isFinite(ms) && ms > 0) return new Date(ms).toISOString();
+  const runFetch = async (): Promise<{
+    sets: ProductSet[];
+    cards: BattleSpiritsCard[];
+  }> => {
+    if (options?.fetchImpl) {
+      try {
+        const res = await options.fetchImpl();
+        writePublishedCatalogCache(res.sets, res.cards);
+        return res;
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) {
+          markCloudQuotaExhausted();
         }
-        if (typeof tsObj.seconds === 'number' && Number.isFinite(tsObj.seconds)) {
-          return new Date(tsObj.seconds * 1000).toISOString();
-        }
+        return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
       }
-      return undefined;
-    };
+    }
 
-    for (const d of cardsSnap.docs) {
-      const data = d.data();
-      const docCreatedIso = extractDocTimestampIso(data.createdAt);
-      const docImportedIso = extractDocTimestampIso(data.importedAt);
-      if (typeof data.payloadJson === 'string' && data.payloadJson.trim()) {
-        try {
-          const parsed = JSON.parse(data.payloadJson) as BattleSpiritsCard;
-          if (parsed && parsed.id && parsed.name) {
-            const normalized = normalizeCardForCatalog(parsed);
-            if (!normalized.createdAt && docCreatedIso) {
-              normalized.createdAt = docCreatedIso;
-            }
-            if (!normalized.importedAt && docImportedIso) {
-              normalized.importedAt = docImportedIso;
-            }
-            cards.push(normalized);
-            continue;
+    const sets: ProductSet[] = [];
+    const cards: BattleSpiritsCard[] = [];
+    let hadError = false;
+
+    try {
+      const setsSnap = await getDocs(
+        query(collection(db, 'catalogSets'), where('isPublished', '==', true))
+      );
+      for (const d of setsSnap.docs) {
+        const data = d.data();
+        sets.push({
+          setCode: String(data.setCode || d.id),
+          name: String(data.name || data.setCode || d.id),
+          jpName: String(data.jpName || ''),
+          category: String(data.category || 'Supplementary') as ProductSet['category'],
+          productType: String(data.productType || 'Supplementary Set') as ProductSet['productType'],
+          releaseDate: String(data.releaseDate || ''),
+          formats: normalizeValidFormats(data.formats),
+          blockLabel: String(data.blockLabel || 'Wiki'),
+          tagline: String(data.tagline || ''),
+          featuredCardId: String(data.featuredCardId || ''),
+          colors: Array.isArray(data.colors)
+            ? (data.colors.filter((c) => VALID_COLORS.includes(c)) as CardColor[])
+            : [],
+          totalCardsInSet: Number(data.totalCardsInSet || 0),
+          wikiUrl: String(data.wikiUrl || ''),
+          isNumberOnly: Boolean(data.isNumberOnly),
+        });
+      }
+    } catch (err) {
+      hadError = true;
+      if (isFirestoreQuotaError(err)) {
+        markCloudQuotaExhausted();
+        return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
+      }
+      // Non-fatal on offline or fresh project
+    }
+
+    try {
+      const cardsSnap = await getDocs(
+        query(collection(db, 'catalogCards'), where('isPublished', '==', true))
+      );
+      const extractDocTimestampIso = (rawTs: unknown): string | undefined => {
+        if (!rawTs) return undefined;
+        if (typeof rawTs === 'string' && rawTs.trim()) return rawTs.trim();
+        if (typeof rawTs === 'number' && Number.isFinite(rawTs) && rawTs > 0) {
+          return new Date(rawTs).toISOString();
+        }
+        if (typeof rawTs === 'object') {
+          const tsObj = rawTs as { toMillis?: () => number; seconds?: number };
+          if (typeof tsObj.toMillis === 'function') {
+            const ms = tsObj.toMillis();
+            if (Number.isFinite(ms) && ms > 0) return new Date(ms).toISOString();
           }
-        } catch {
-          // fall back to structured summary fields
+          if (typeof tsObj.seconds === 'number' && Number.isFinite(tsObj.seconds)) {
+            return new Date(tsObj.seconds * 1000).toISOString();
+          }
         }
+        return undefined;
+      };
+
+      for (const d of cardsSnap.docs) {
+        const data = d.data();
+        const docCreatedIso = extractDocTimestampIso(data.createdAt);
+        const docImportedIso = extractDocTimestampIso(data.importedAt);
+        if (typeof data.payloadJson === 'string' && data.payloadJson.trim()) {
+          try {
+            const parsed = JSON.parse(data.payloadJson) as BattleSpiritsCard;
+            if (parsed && parsed.id && parsed.name) {
+              const normalized = normalizeCardForCatalog(parsed);
+              if (!normalized.createdAt && docCreatedIso) {
+                normalized.createdAt = docCreatedIso;
+              }
+              if (!normalized.importedAt && docImportedIso) {
+                normalized.importedAt = docImportedIso;
+              }
+              cards.push(normalized);
+              continue;
+            }
+          } catch {
+            // fall back to structured summary fields
+          }
+        }
+        const parsedColors = normalizeCardColors({
+          color: data.color,
+          secondaryColor: data.secondaryColor,
+          colors: data.colors,
+        });
+        const parsedTypes = normalizeCardTypes({
+          type: data.type,
+          subtypeLabel: data.subtypeLabel,
+        });
+        const parsedCost = normalizeCardCost(data.cost);
+        cards.push({
+          id: String(data.id || d.id),
+          cardNumber: String(data.cardNumber || d.id),
+          name: String(data.name || d.id),
+          jpName: String(data.jpName || ''),
+          color: parsedColors[0] || 'Red',
+          ...(parsedColors[1] ? { secondaryColor: parsedColors[1] } : {}),
+          ...(parsedColors.length > 0 ? { colors: parsedColors } : {}),
+          type: parsedTypes[0] || 'Spirit',
+          subtypeLabel: data.subtypeLabel ? String(data.subtypeLabel) : undefined,
+          rarity: String(data.rarity || 'C') as BattleSpiritsCard['rarity'],
+          setCode: String(data.setCode || 'WIKI'),
+          setName: String(data.setName || data.setCode || 'Wiki Set'),
+          formats: normalizeValidFormats(data.formats),
+          blockIcon: String(data.blockIcon || 'Wiki'),
+          restriction: String(data.restriction || 'Unlimited') as BattleSpiritsCard['restriction'],
+          isRevival: Boolean(data.isRevival),
+          isToken: Boolean(data.isToken),
+          cost: parsedCost !== null ? parsedCost : Number.NaN,
+          reduction: {},
+          symbols: {},
+          families: normalizeCardFamilies(data.families),
+          effects: [],
+          keywords: Array.isArray(data.keywords)
+            ? data.keywords.map((k: unknown) => String(k || '').trim()).filter(Boolean)
+            : [],
+          flavorText: '',
+          illustrator: '',
+          artworkImage: '',
+          artVariant: 'dragon',
+          wikiUrl: '',
+          isWikiLoaded: false,
+          ...(docCreatedIso ? { createdAt: docCreatedIso } : {}),
+          ...(docImportedIso ? { importedAt: docImportedIso } : {}),
+          rulings: [],
+        });
       }
-      const parsedColors = normalizeCardColors({
-        color: data.color,
-        secondaryColor: data.secondaryColor,
-        colors: data.colors,
-      });
-      const parsedTypes = normalizeCardTypes({
-        type: data.type,
-        subtypeLabel: data.subtypeLabel,
-      });
-      const parsedCost = normalizeCardCost(data.cost);
-      cards.push({
-        id: String(data.id || d.id),
-        cardNumber: String(data.cardNumber || d.id),
-        name: String(data.name || d.id),
-        jpName: String(data.jpName || ''),
-        color: parsedColors[0] || 'Red',
-        ...(parsedColors[1] ? { secondaryColor: parsedColors[1] } : {}),
-        ...(parsedColors.length > 0 ? { colors: parsedColors } : {}),
-        type: parsedTypes[0] || 'Spirit',
-        subtypeLabel: data.subtypeLabel ? String(data.subtypeLabel) : undefined,
-        rarity: String(data.rarity || 'C') as BattleSpiritsCard['rarity'],
-        setCode: String(data.setCode || 'WIKI'),
-        setName: String(data.setName || data.setCode || 'Wiki Set'),
-        formats: normalizeValidFormats(data.formats),
-        blockIcon: String(data.blockIcon || 'Wiki'),
-        restriction: String(data.restriction || 'Unlimited') as BattleSpiritsCard['restriction'],
-        isRevival: Boolean(data.isRevival),
-        isToken: Boolean(data.isToken),
-        cost: parsedCost !== null ? parsedCost : Number.NaN,
-        reduction: {},
-        symbols: {},
-        families: normalizeCardFamilies(data.families),
-        effects: [],
-        keywords: Array.isArray(data.keywords)
-          ? data.keywords.map((k: unknown) => String(k || '').trim()).filter(Boolean)
-          : [],
-        flavorText: '',
-        illustrator: '',
-        artworkImage: '',
-        artVariant: 'dragon',
-        wikiUrl: '',
-        isWikiLoaded: false,
-        ...(docCreatedIso ? { createdAt: docCreatedIso } : {}),
-        ...(docImportedIso ? { importedAt: docImportedIso } : {}),
-        rulings: [],
-      });
+    } catch (err) {
+      hadError = true;
+      if (isFirestoreQuotaError(err)) {
+        markCloudQuotaExhausted();
+        return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
+      }
+      // Non-fatal on offline or fresh project
     }
-  } catch (err) {
-    hadError = true;
-    if (isFirestoreQuotaError(err)) {
-      markCloudQuotaExhausted();
-      return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
+
+    if (hadError && cached) {
+      return { sets: cached.sets, cards: cached.cards };
     }
-    // Non-fatal on offline or fresh project
+    if (!hadError) {
+      writePublishedCatalogCache(sets, cards);
+    }
+    return { sets, cards };
+  };
+
+  if (!options?.forceRefresh && !options?.fetchImpl) {
+    const task = runFetch().finally(() => {
+      if (inflightPublishedCatalogFetch === task) {
+        inflightPublishedCatalogFetch = null;
+      }
+    });
+    inflightPublishedCatalogFetch = task;
+    return task;
   }
 
-  if (!hadError) {
-    writePublishedCatalogCache(sets, cards);
-  }
-  return { sets, cards };
+  return runFetch();
 }
 
 function utf8ByteLength(str: string): number {

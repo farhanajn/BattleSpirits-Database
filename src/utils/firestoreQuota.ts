@@ -134,6 +134,27 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   );
 }
 
+export function isFirestorePermissionError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+      ? error
+      : String(error);
+  return (
+    code === 'permission-denied' ||
+    code === 'unauthenticated' ||
+    /missing or insufficient permissions|permission-denied|\bunauthenticated\b/i.test(
+      message
+    )
+  );
+}
+
 export function getCloudQuotaCooldownUntil(): number {
   const now = Date.now();
   if (now < cloudQuotaCooldownUntil) return cloudQuotaCooldownUntil;

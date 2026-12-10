@@ -389,6 +389,10 @@ const GENERIC_PROMO_HUB_CODES = new Set([
 ]);
 
 let scanMutex = false;
+let setDiscoveryMutex = false;
+let globalDiscoveryMutex = false;
+let importMutex = false;
+let reprocessMutex = false;
 
 export function normalizeCompareText(raw?: string): string {
   return (raw || '')
@@ -1279,6 +1283,11 @@ export async function discoverAllWikiSets(
   sets: DiscoveredSetRecord[];
   errors: CatalogScanErrorLog[];
 }> {
+  if (setDiscoveryMutex) {
+    throw new Error('Wiki set discovery is already running. Wait for the current run to finish.');
+  }
+  setDiscoveryMutex = true;
+  try {
   const fetchFn = deps?.fetchWikiJsonFn || fetchWikiJson;
   const state = getActiveCatalogState(deps?.stateFilePath);
   const existingDirectory = getSyncedWikiDirectory().sets;
@@ -1715,6 +1724,9 @@ export async function discoverAllWikiSets(
     sets: allSets,
     errors,
   };
+  } finally {
+    setDiscoveryMutex = false;
+  }
 }
 
 /**
@@ -3617,6 +3629,11 @@ export function executeCatalogImport(
   },
   deps?: CatalogDependencies
 ): ImportExecutionResult {
+  if (importMutex) {
+    throw new Error('Catalog import is already running. Wait for the current import to finish.');
+  }
+  importMutex = true;
+  try {
   const resolvedStatePath = resolveStateFilePath(deps?.stateFilePath);
   const state = getActiveCatalogState(resolvedStatePath);
   const validation = validateCatalogImport(options, deps);
@@ -3929,6 +3946,9 @@ export function executeCatalogImport(
     const msg = err instanceof Error ? err.message : 'Batch import interrupted';
     markImportBatchInterrupted(resolvedStatePath, batchJournal, msg);
     throw err;
+  }
+  } finally {
+    importMutex = false;
   }
 }
 
@@ -4252,6 +4272,11 @@ export async function reprocessAndRetryCatalogEntries(
   retrySummary: CatalogRetrySummary;
   diagnostics: CatalogDiagnosticsSnapshot;
 }> {
+  if (reprocessMutex) {
+    throw new Error('Catalog reprocessing is already running. Wait for the current run to finish.');
+  }
+  reprocessMutex = true;
+  try {
   const state = getActiveCatalogState(deps?.stateFilePath);
   const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
   const scopedSetCodes = options?.setCodes?.length
@@ -4876,6 +4901,9 @@ export async function reprocessAndRetryCatalogEntries(
     retrySummary,
     diagnostics,
   };
+  } finally {
+    reprocessMutex = false;
+  }
 }
 
 function hydrateDiscoveredEntryFromBundle(
@@ -5311,6 +5339,11 @@ export async function discoverAllWikiCardsGlobal(
   },
   deps?: CatalogDependencies
 ): Promise<GlobalCardDiscoveryResult> {
+  if (globalDiscoveryMutex) {
+    throw new Error('Global card discovery is already running. Wait for the current run to finish.');
+  }
+  globalDiscoveryMutex = true;
+  try {
   const fetchFn = deps?.fetchWikiJsonFn || fetchWikiJson;
   const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
   const state = getActiveCatalogState(deps?.stateFilePath);
@@ -5721,6 +5754,9 @@ export async function discoverAllWikiCardsGlobal(
     overview: getCatalogOverview(deps),
     warnings,
   };
+  } finally {
+    globalDiscoveryMutex = false;
+  }
 }
 
 export function recordCloudSyncFailureStats(

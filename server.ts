@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +44,15 @@ import {
 } from './server/manualUrlValidator.ts';
 import { artworkValidationRouter } from './server/controllers/artworkValidationController.ts';
 import { requireAdminMiddleware } from './server/middleware/adminAuth.ts';
+import {
+  inspectServerStartupConfig,
+  isPlainObject,
+  isValidSetCodeParam,
+  parseBoundedIntParam,
+  parseOptionalBoundedString,
+  parseOptionalStringArray,
+  sanitizePublicErrorMessage,
+} from './server/requestValidation.ts';
 import type { BattleSpiritsCard } from './src/types/card.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,9 +60,19 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 
-async function startServer() {
+export interface CreateServerAppOptions {
+  includeStaticOrVite?: boolean;
+  adminMiddleware?: express.RequestHandler;
+}
+
+export async function createServerApp(
+  options?: CreateServerAppOptions
+): Promise<express.Express> {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '2mb' }));
+
+  const adminGuard = options?.adminMiddleware ?? requireAdminMiddleware;
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ ok: true, service: 'spiritsdex', timestamp: new Date().toISOString() });
@@ -68,35 +88,87 @@ async function startServer() {
       const banlist = await getWikiBanList();
       res.json(banlist);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load banlist';
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: sanitizePublicErrorMessage(err, 'Failed to load banlist') });
     }
   });
 
   app.get('/api/wiki/sets/:setCode', async (req, res) => {
     try {
-      const setCode = req.params.setCode;
-      const hydrateLimit = Math.min(1000, Math.max(20, Number(req.query.hydrate || 180)));
-      const data = await getWikiSet(setCode, hydrateLimit);
+      const setCode = String(req.params.setCode || '').trim();
+      if (!isValidSetCodeParam(setCode)) {
+        res.status(400).json({ error: 'Invalid set code parameter' });
+        return;
+      }
+      const hydrateParsed = parseBoundedIntParam(req.query.hydrate, {
+        fieldName: 'hydrate',
+        defaultValue: 180,
+        min: 20,
+        max: 1000,
+      });
+      if (!hydrateParsed.ok) {
+        res.status(400).json({ error: hydrateParsed.error });
+        return;
+      }
+      const data = await getWikiSet(setCode, hydrateParsed.value ?? 180);
       res.json(data);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load wiki set';
-      res.status(404).json({ error: message });
+      const rawMessage = err instanceof Error ? err.message : '';
+      const status = /unknown set code/i.test(rawMessage) ? 404 : 500;
+      res.status(status).json({ error: sanitizePublicErrorMessage(err, 'Failed to load wiki set') });
     }
   });
 
   app.get('/api/wiki/card', async (req, res) => {
     try {
-      const title = String(req.query.title || '').trim();
-      if (!title) {
+      const titleParsed = parseOptionalBoundedString(req.query.title, {
+        maxLength: 300,
+        fieldName: 'title',
+      });
+      if (!titleParsed.ok) {
+        res.status(400).json({ error: titleParsed.error });
+        return;
+      }
+      if (!titleParsed.value) {
         res.status(400).json({ error: 'Missing title parameter' });
         return;
       }
-      const card = await getWikiCardDetail(title, {
-        name: req.query.name ? String(req.query.name) : undefined,
-        cardNumber: req.query.cardNumber ? String(req.query.cardNumber) : undefined,
-        setCode: req.query.setCode ? String(req.query.setCode) : undefined,
-        setName: req.query.setName ? String(req.query.setName) : undefined,
+      const nameParsed = parseOptionalBoundedString(req.query.name, {
+        maxLength: 200,
+        fieldName: 'name',
+      });
+      if (!nameParsed.ok) {
+        res.status(400).json({ error: nameParsed.error });
+        return;
+      }
+      const cardNumberParsed = parseOptionalBoundedString(req.query.cardNumber, {
+        maxLength: 64,
+        fieldName: 'cardNumber',
+      });
+      if (!cardNumberParsed.ok) {
+        res.status(400).json({ error: cardNumberParsed.error });
+        return;
+      }
+      const setCodeParsed = parseOptionalBoundedString(req.query.setCode, {
+        maxLength: 64,
+        fieldName: 'setCode',
+      });
+      if (!setCodeParsed.ok) {
+        res.status(400).json({ error: setCodeParsed.error });
+        return;
+      }
+      const setNameParsed = parseOptionalBoundedString(req.query.setName, {
+        maxLength: 200,
+        fieldName: 'setName',
+      });
+      if (!setNameParsed.ok) {
+        res.status(400).json({ error: setNameParsed.error });
+        return;
+      }
+      const card = await getWikiCardDetail(titleParsed.value, {
+        name: nameParsed.value,
+        cardNumber: cardNumberParsed.value,
+        setCode: setCodeParsed.value,
+        setName: setNameParsed.value,
         isRevival:
           req.query.isRevival === 'true'
             ? true
@@ -106,40 +178,56 @@ async function startServer() {
       });
       res.json({ card });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load card details';
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: sanitizePublicErrorMessage(err, 'Failed to load card details') });
     }
   });
 
   app.post('/api/wiki/hydrate', async (req, res) => {
     try {
-      const cards = Array.isArray(req.body?.cards)
-        ? (req.body.cards as BattleSpiritsCard[])
-        : [];
+      if (!isPlainObject(req.body) || !Array.isArray(req.body.cards)) {
+        res.status(400).json({ error: 'Invalid hydrate payload: expected { cards: [...] }' });
+        return;
+      }
+      if (req.body.cards.length > 200) {
+        res.status(400).json({ error: 'Invalid hydrate payload: maximum 200 cards allowed' });
+        return;
+      }
+      for (const item of req.body.cards) {
+        if (!isPlainObject(item)) {
+          res.status(400).json({ error: 'Invalid hydrate payload: each card entry must be an object' });
+          return;
+        }
+      }
+      const cards = req.body.cards as BattleSpiritsCard[];
       const hydrated = await hydrateWikiCardsBatch(cards.slice(0, 100));
       res.json({ cards: hydrated });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to hydrate cards';
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: sanitizePublicErrorMessage(err, 'Failed to hydrate cards') });
     }
   });
 
   app.get('/api/wiki/search', async (req, res) => {
     try {
-      const q = String(req.query.q || '').trim();
+      const qParsed = parseOptionalBoundedString(req.query.q, {
+        maxLength: 160,
+        fieldName: 'q',
+      });
+      if (!qParsed.ok) {
+        res.status(400).json({ error: qParsed.error });
+        return;
+      }
       const format =
         req.query.format === 'Standard' || req.query.format === 'Eternal'
           ? req.query.format
           : 'All';
-      if (!q) {
+      if (!qParsed.value) {
         res.json({ cards: [] });
         return;
       }
-      const cards = await searchWikiCards(q, format);
+      const cards = await searchWikiCards(qParsed.value, format);
       res.json({ cards });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Wiki search failed';
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: sanitizePublicErrorMessage(err, 'Wiki search failed') });
     }
   });
 
@@ -148,15 +236,34 @@ async function startServer() {
     res.json({ count: mappings.length, mappings });
   });
 
-  app.get('/api/wiki/artwork-diagnostics', async (req, res) => {
+  app.get('/api/wiki/artwork-diagnostics', adminGuard, async (req, res) => {
     try {
-      const setCode = req.query.set ? String(req.query.set).trim() : undefined;
-      const limitRaw = req.query.limit ? Number(req.query.limit) : setCode ? 300 : 120;
-      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2500, limitRaw) : 120;
+      const setParsed = parseOptionalBoundedString(req.query.set, {
+        maxLength: 64,
+        fieldName: 'set',
+      });
+      if (!setParsed.ok) {
+        res.status(400).json({ ok: false, error: setParsed.error });
+        return;
+      }
+      if (setParsed.value && !isValidSetCodeParam(setParsed.value)) {
+        res.status(400).json({ ok: false, error: 'Invalid set parameter' });
+        return;
+      }
+      const limitParsed = parseBoundedIntParam(req.query.limit, {
+        fieldName: 'limit',
+        defaultValue: setParsed.value ? 300 : 120,
+        min: 1,
+        max: 2500,
+      });
+      if (!limitParsed.ok) {
+        res.status(400).json({ ok: false, error: limitParsed.error });
+        return;
+      }
       const onlyMissing = req.query.onlyMissing === 'true' || req.query.onlyMissing === '1';
       const report = await runMissingArtworkDiagnostic({
-        setCode,
-        limit,
+        setCode: setParsed.value,
+        limit: limitParsed.value ?? 120,
         onlyMissing,
       });
       res.json(report);
@@ -167,132 +274,181 @@ async function startServer() {
   });
 
   app.get('/api/wiki/image-url', async (req, res) => {
-    const file = String(req.query.file || '').trim();
-    const fallback = req.query.fallback ? String(req.query.fallback).trim() : undefined;
-    const title = req.query.title ? String(req.query.title).trim() : undefined;
-    const name = req.query.name ? String(req.query.name).trim() : undefined;
-    const jpName =
-      req.query.jp || req.query.jpName
-        ? String(req.query.jp || req.query.jpName).trim()
-        : undefined;
-    const setCode =
-      req.query.set || req.query.setCode
-        ? String(req.query.set || req.query.setCode).trim()
-        : undefined;
-    const id = req.query.id ? String(req.query.id).trim() : undefined;
-    const isRevival =
-      req.query.rv === '1' || req.query.rv === 'true' || req.query.isRevival === 'true';
-    const rawStage = String(req.query.stage || 'all').trim();
-    const stage =
-      rawStage === 'exact' ||
-      rawStage === 'normalized' ||
-      rawStage === 'set_number' ||
-      rawStage === 'japanese'
-        ? rawStage
-        : 'all';
+    try {
+      const fileParsed = parseOptionalBoundedString(req.query.file, { maxLength: 300, fieldName: 'file' });
+      if (!fileParsed.ok) {
+        res.status(400).json({ ok: false, error: fileParsed.error });
+        return;
+      }
+      const fallbackParsed = parseOptionalBoundedString(req.query.fallback, { maxLength: 100, fieldName: 'fallback' });
+      if (!fallbackParsed.ok) {
+        res.status(400).json({ ok: false, error: fallbackParsed.error });
+        return;
+      }
+      const titleParsed = parseOptionalBoundedString(req.query.title, { maxLength: 300, fieldName: 'title' });
+      if (!titleParsed.ok) {
+        res.status(400).json({ ok: false, error: titleParsed.error });
+        return;
+      }
+      const nameParsed = parseOptionalBoundedString(req.query.name, { maxLength: 200, fieldName: 'name' });
+      if (!nameParsed.ok) {
+        res.status(400).json({ ok: false, error: nameParsed.error });
+        return;
+      }
+      const jpParsed = parseOptionalBoundedString(req.query.jp ?? req.query.jpName, { maxLength: 200, fieldName: 'jpName' });
+      if (!jpParsed.ok) {
+        res.status(400).json({ ok: false, error: jpParsed.error });
+        return;
+      }
+      const setParsed = parseOptionalBoundedString(req.query.set ?? req.query.setCode, { maxLength: 64, fieldName: 'setCode' });
+      if (!setParsed.ok) {
+        res.status(400).json({ ok: false, error: setParsed.error });
+        return;
+      }
+      const idParsed = parseOptionalBoundedString(req.query.id, { maxLength: 160, fieldName: 'id' });
+      if (!idParsed.ok) {
+        res.status(400).json({ ok: false, error: idParsed.error });
+        return;
+      }
+      const isRevival =
+        req.query.rv === '1' || req.query.rv === 'true' || req.query.isRevival === 'true';
+      const rawStage = String(req.query.stage || 'all').trim();
+      const stage =
+        rawStage === 'exact' ||
+        rawStage === 'normalized' ||
+        rawStage === 'set_number' ||
+        rawStage === 'japanese'
+          ? rawStage
+          : 'all';
 
-    if (!file && !fallback && !title && !name && !jpName) {
-      res.status(400).json({ ok: false, error: 'Missing image lookup parameters' });
-      return;
+      if (!fileParsed.value && !fallbackParsed.value && !titleParsed.value && !nameParsed.value && !jpParsed.value) {
+        res.status(400).json({ ok: false, error: 'Missing image lookup parameters' });
+        return;
+      }
+
+      const meta = await resolveWikiCardImageMetadata({
+        id: idParsed.value,
+        fileName: fileParsed.value,
+        cardNumber: fallbackParsed.value,
+        wikiTitle: titleParsed.value,
+        name: nameParsed.value,
+        jpName: jpParsed.value,
+        setCode: setParsed.value,
+        isRevival: isRevival || undefined,
+        stage,
+      });
+      res.setHeader(
+        'Cache-Control',
+        meta.ok ? 'public, max-age=43200' : 'public, max-age=300'
+      );
+      res.json(meta);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: sanitizePublicErrorMessage(err, 'Failed to resolve image metadata') });
     }
-
-    const meta = await resolveWikiCardImageMetadata({
-      id,
-      fileName: file || undefined,
-      cardNumber: fallback,
-      wikiTitle: title,
-      name,
-      jpName,
-      setCode,
-      isRevival: isRevival || undefined,
-      stage,
-    });
-    res.setHeader(
-      'Cache-Control',
-      meta.ok ? 'public, max-age=43200' : 'public, max-age=300'
-    );
-    res.json(meta);
   });
 
   app.post('/api/wiki/image-urls', async (req, res) => {
-    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 32) : [];
-    if (items.length === 0) {
-      res.json({ results: [] });
-      return;
+    try {
+      if (!isPlainObject(req.body) || (req.body.items !== undefined && !Array.isArray(req.body.items))) {
+        res.status(400).json({ ok: false, error: 'Invalid image-urls payload' });
+        return;
+      }
+      const items = Array.isArray(req.body.items) ? req.body.items.slice(0, 32) : [];
+      if (items.length === 0) {
+        res.json({ results: [] });
+        return;
+      }
+      const results = await Promise.all(
+        items.map(async (raw: unknown) => {
+          if (!isPlainObject(raw)) {
+            return { id: undefined, ok: false, wikiUrl: null, proxyUrl: null };
+          }
+          const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 160) : undefined;
+          const fileName = typeof raw.file === 'string' ? raw.file.trim().slice(0, 300) : undefined;
+          const cardNumber = typeof raw.fallback === 'string' ? raw.fallback.trim().slice(0, 100) : undefined;
+          const wikiTitle = typeof raw.title === 'string' ? raw.title.trim().slice(0, 300) : undefined;
+          const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 200) : undefined;
+          const jpName = typeof raw.jp === 'string' ? raw.jp.trim().slice(0, 200) : undefined;
+          const setCode = typeof raw.set === 'string' ? raw.set.trim().slice(0, 64) : undefined;
+          const isRevival = Boolean(raw.rv);
+          if (!fileName && !cardNumber && !wikiTitle && !name && !jpName) {
+            return { id, ok: false, wikiUrl: null, proxyUrl: null };
+          }
+          const meta = await resolveWikiCardImageMetadata({
+            id,
+            fileName: fileName || undefined,
+            cardNumber,
+            wikiTitle,
+            name,
+            jpName,
+            setCode,
+            isRevival: isRevival || undefined,
+            stage: 'all',
+          });
+          return { id, ...meta };
+        })
+      );
+      res.json({ results });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: sanitizePublicErrorMessage(err, 'Failed to resolve image batch') });
     }
-    const results = await Promise.all(
-      items.map(async (raw: Record<string, unknown>) => {
-        const id = typeof raw?.id === 'string' ? raw.id.trim() : undefined;
-        const fileName = typeof raw?.file === 'string' ? raw.file.trim() : undefined;
-        const cardNumber = typeof raw?.fallback === 'string' ? raw.fallback.trim() : undefined;
-        const wikiTitle = typeof raw?.title === 'string' ? raw.title.trim() : undefined;
-        const name = typeof raw?.name === 'string' ? raw.name.trim() : undefined;
-        const jpName = typeof raw?.jp === 'string' ? raw.jp.trim() : undefined;
-        const setCode = typeof raw?.set === 'string' ? raw.set.trim() : undefined;
-        const isRevival = Boolean(raw?.rv);
-        if (!fileName && !cardNumber && !wikiTitle && !name && !jpName) {
-          return { id, ok: false, wikiUrl: null, proxyUrl: null };
-        }
-        const meta = await resolveWikiCardImageMetadata({
-          id,
-          fileName: fileName || undefined,
-          cardNumber,
-          wikiTitle,
-          name,
-          jpName,
-          setCode,
-          isRevival: isRevival || undefined,
-          stage: 'all',
-        });
-        return { id, ...meta };
-      })
-    );
-    res.json({ results });
   });
 
   app.get('/api/wiki/image', async (req, res) => {
-    const file = String(req.query.file || '').trim();
-    const fallback = req.query.fallback ? String(req.query.fallback).trim() : undefined;
-    const title = req.query.title ? String(req.query.title).trim() : undefined;
-    const name = req.query.name ? String(req.query.name).trim() : undefined;
-    const jpName =
-      req.query.jp || req.query.jpName
-        ? String(req.query.jp || req.query.jpName).trim()
-        : undefined;
-    const setCode =
-      req.query.set || req.query.setCode
-        ? String(req.query.set || req.query.setCode).trim()
-        : undefined;
-    const id = req.query.id ? String(req.query.id).trim() : undefined;
-    const isRevival =
-      req.query.rv === '1' || req.query.rv === 'true' || req.query.isRevival === 'true';
+    try {
+      const fileParsed = parseOptionalBoundedString(req.query.file, { maxLength: 300, fieldName: 'file' });
+      const fallbackParsed = parseOptionalBoundedString(req.query.fallback, { maxLength: 100, fieldName: 'fallback' });
+      const titleParsed = parseOptionalBoundedString(req.query.title, { maxLength: 300, fieldName: 'title' });
+      const nameParsed = parseOptionalBoundedString(req.query.name, { maxLength: 200, fieldName: 'name' });
+      const jpParsed = parseOptionalBoundedString(req.query.jp ?? req.query.jpName, { maxLength: 200, fieldName: 'jpName' });
+      const setParsed = parseOptionalBoundedString(req.query.set ?? req.query.setCode, { maxLength: 64, fieldName: 'setCode' });
+      const idParsed = parseOptionalBoundedString(req.query.id, { maxLength: 160, fieldName: 'id' });
+      if (
+        !fileParsed.ok ||
+        !fallbackParsed.ok ||
+        !titleParsed.ok ||
+        !nameParsed.ok ||
+        !jpParsed.ok ||
+        !setParsed.ok ||
+        !idParsed.ok
+      ) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).end();
+        return;
+      }
+      const isRevival =
+        req.query.rv === '1' || req.query.rv === 'true' || req.query.isRevival === 'true';
 
-    if (!file && !fallback && !title && !name && !jpName) {
+      if (!fileParsed.value && !fallbackParsed.value && !titleParsed.value && !nameParsed.value && !jpParsed.value) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).end();
+        return;
+      }
+
+      const result = await fetchWikiImageBytes({
+        id: idParsed.value,
+        fileName: fileParsed.value,
+        cardNumber: fallbackParsed.value,
+        wikiTitle: titleParsed.value,
+        name: nameParsed.value,
+        jpName: jpParsed.value,
+        setCode: setParsed.value,
+        isRevival: isRevival || undefined,
+      });
+      if (!result) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404).end();
+        return;
+      }
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      res.send(result.buffer);
+    } catch {
       res.setHeader('Cache-Control', 'no-store');
-      res.status(400).end();
-      return;
+      res.status(502).end();
     }
-
-    const result = await fetchWikiImageBytes({
-      id,
-      fileName: file || undefined,
-      cardNumber: fallback,
-      wikiTitle: title,
-      name,
-      jpName,
-      setCode,
-      isRevival: isRevival || undefined,
-    });
-    if (!result) {
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(404).end();
-      return;
-    }
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
-    res.send(result.buffer);
   });
 
   // --- Public Imported Catalog Feed (additive non-destructive Wiki additions) ---
@@ -302,8 +458,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-cache');
       res.json(payload);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load imported catalog';
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: sanitizePublicErrorMessage(err, 'Failed to load imported catalog') });
     }
   });
 
@@ -311,11 +466,29 @@ async function startServer() {
   app.use(artworkValidationRouter);
 
   // Enforce strict server-side Firebase Authentication & admin authorization on all other /api/admin/* routes
-  app.use('/api/admin', requireAdminMiddleware);
+  app.use('/api/admin', adminGuard);
 
   // --- Admin Wiki Catalog Discovery, Comparison & Safe Import Routes ---
   app.get('/api/admin/catalog/status', (req, res) => {
     try {
+      const limitParsed = parseBoundedIntParam(req.query.limit, {
+        fieldName: 'limit',
+        min: 1,
+        max: 5000,
+      });
+      if (!limitParsed.ok) {
+        res.status(400).json({ error: limitParsed.error });
+        return;
+      }
+      const offsetParsed = parseBoundedIntParam(req.query.offset, {
+        fieldName: 'offset',
+        min: 0,
+        max: 100_000,
+      });
+      if (!offsetParsed.ok) {
+        res.status(400).json({ error: offsetParsed.error });
+        return;
+      }
       const snapshot = getCatalogDashboardSnapshot({
         setFilter: req.query.setFilter ? String(req.query.setFilter) : undefined,
         classification: req.query.classification ? String(req.query.classification) : undefined,
@@ -324,8 +497,8 @@ async function startServer() {
           req.query.onlyMissingArtwork === 'true' || req.query.onlyMissingArtwork === '1',
         onlyIncomplete:
           req.query.onlyIncomplete === 'true' || req.query.onlyIncomplete === '1',
-        limit: req.query.limit ? Number(req.query.limit) : undefined,
-        offset: req.query.offset ? Number(req.query.offset) : undefined,
+        limit: limitParsed.value,
+        offset: offsetParsed.value,
       });
       res.json(snapshot);
     } catch (err) {
@@ -340,37 +513,57 @@ async function startServer() {
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Set discovery failed';
-      res.status(500).json({ error: message });
+      const status = /already running/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
   app.post('/api/admin/catalog/discover-cards', async (req, res) => {
     try {
-      const batchSize =
-        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
-          ? Math.min(500, Math.floor(req.body.batchSize))
-          : 150;
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const batchSizeParsed = parseBoundedIntParam(req.body?.batchSize, {
+        fieldName: 'batchSize',
+        defaultValue: 150,
+        min: 1,
+        max: 500,
+      });
+      if (!batchSizeParsed.ok) {
+        res.status(400).json({ error: batchSizeParsed.error });
+        return;
+      }
       const resume = req.body?.resume !== false;
       const resetCheckpoint = Boolean(req.body?.resetCheckpoint);
       const result = await discoverAllWikiCardsGlobal({
-        batchSize,
+        batchSize: batchSizeParsed.value ?? 150,
         resume,
         resetCheckpoint,
       });
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Global card discovery failed';
-      res.status(500).json({ error: message });
+      const status = /already running/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
   app.post('/api/admin/catalog/scan', async (req, res) => {
     try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
       const singleSetCode =
         typeof req.body?.setCode === 'string' && req.body.setCode.trim()
           ? req.body.setCode.trim()
           : '';
       if (singleSetCode) {
+        if (!isValidSetCodeParam(singleSetCode)) {
+          res.status(400).json({ error: 'Invalid setCode parameter' });
+          return;
+        }
         const result = await scanWikiSetByCode(singleSetCode);
         res.json({
           mode: 'single_set',
@@ -386,19 +579,31 @@ async function startServer() {
       const rawScope = String(req.body?.scope || 'all');
       const scope: 'all' | 'promo_special' =
         rawScope === 'promo_special' ? 'promo_special' : 'all';
-      const maxSetsPerRun =
-        typeof req.body?.maxSetsPerRun === 'number' && req.body.maxSetsPerRun > 0
-          ? Math.min(200, Math.floor(req.body.maxSetsPerRun))
-          : 15;
-      const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.slice(0, 200).map((s: unknown) => String(s))
-        : undefined;
+      const maxSetsParsed = parseBoundedIntParam(req.body?.maxSetsPerRun, {
+        fieldName: 'maxSetsPerRun',
+        defaultValue: 15,
+        min: 1,
+        max: 200,
+      });
+      if (!maxSetsParsed.ok) {
+        res.status(400).json({ error: maxSetsParsed.error });
+        return;
+      }
+      const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 200,
+        maxItemLength: 64,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ error: setCodesParsed.error });
+        return;
+      }
 
       const result = await runCatalogScanBatch({
         mode,
         scope,
-        maxSetsPerRun,
-        setCodes,
+        maxSetsPerRun: maxSetsParsed.value ?? 15,
+        setCodes: setCodesParsed.value,
       });
       res.json({ mode, scope, ...result });
     } catch (err) {
@@ -420,13 +625,24 @@ async function startServer() {
 
   app.post('/api/admin/catalog/review', (req, res) => {
     try {
-      const discoveryKey = String(req.body?.discoveryKey || '').trim();
-      const approved = Boolean(req.body?.approved);
-      if (!discoveryKey) {
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const keyParsed = parseOptionalBoundedString(req.body.discoveryKey, {
+        maxLength: 512,
+        fieldName: 'discoveryKey',
+      });
+      if (!keyParsed.ok) {
+        res.status(400).json({ error: keyParsed.error });
+        return;
+      }
+      const approved = Boolean(req.body.approved);
+      if (!keyParsed.value) {
         res.status(400).json({ error: 'Missing discoveryKey' });
         return;
       }
-      const updated = setDiscoveredCardApproval(discoveryKey, approved);
+      const updated = setDiscoveredCardApproval(keyParsed.value, approved);
       if (!updated) {
         res.status(404).json({ error: 'Discovered card entry not found' });
         return;
@@ -440,15 +656,31 @@ async function startServer() {
 
   app.post('/api/admin/catalog/validate-import', (req, res) => {
     try {
-      const discoveryKeys = Array.isArray(req.body?.discoveryKeys)
-        ? req.body.discoveryKeys.map((k: unknown) => String(k))
-        : undefined;
-      const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.map((s: unknown) => String(s))
-        : undefined;
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const discoveryKeysParsed = parseOptionalStringArray(req.body?.discoveryKeys, {
+        fieldName: 'discoveryKeys',
+        maxItems: 2000,
+        maxItemLength: 512,
+      });
+      if (!discoveryKeysParsed.ok) {
+        res.status(400).json({ error: discoveryKeysParsed.error });
+        return;
+      }
+      const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 500,
+        maxItemLength: 64,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ error: setCodesParsed.error });
+        return;
+      }
       const report = validateCatalogImport({
-        discoveryKeys,
-        setCodes,
+        discoveryKeys: discoveryKeysParsed.value,
+        setCodes: setCodesParsed.value,
         includeMissing: req.body?.includeMissing !== false,
         includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
       });
@@ -461,27 +693,52 @@ async function startServer() {
 
   app.post('/api/admin/catalog/import', (req, res) => {
     try {
-      const discoveryKeys = Array.isArray(req.body?.discoveryKeys)
-        ? req.body.discoveryKeys.map((k: unknown) => String(k))
-        : undefined;
-      const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.map((s: unknown) => String(s))
-        : undefined;
-      const batchSize =
-        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
-          ? Math.min(1000, Math.floor(req.body.batchSize))
-          : undefined;
-      const cursor =
-        typeof req.body?.cursor === 'string' && req.body.cursor.trim()
-          ? req.body.cursor.trim()
-          : undefined;
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const discoveryKeysParsed = parseOptionalStringArray(req.body?.discoveryKeys, {
+        fieldName: 'discoveryKeys',
+        maxItems: 2000,
+        maxItemLength: 512,
+      });
+      if (!discoveryKeysParsed.ok) {
+        res.status(400).json({ error: discoveryKeysParsed.error });
+        return;
+      }
+      const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 500,
+        maxItemLength: 64,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ error: setCodesParsed.error });
+        return;
+      }
+      const batchSizeParsed = parseBoundedIntParam(req.body?.batchSize, {
+        fieldName: 'batchSize',
+        min: 1,
+        max: 1000,
+      });
+      if (!batchSizeParsed.ok) {
+        res.status(400).json({ error: batchSizeParsed.error });
+        return;
+      }
+      const cursorParsed = parseOptionalBoundedString(req.body?.cursor, {
+        maxLength: 512,
+        fieldName: 'cursor',
+      });
+      if (!cursorParsed.ok) {
+        res.status(400).json({ error: cursorParsed.error });
+        return;
+      }
       const result = executeCatalogImport({
-        discoveryKeys,
-        setCodes,
+        discoveryKeys: discoveryKeysParsed.value,
+        setCodes: setCodesParsed.value,
         includeMissing: req.body?.includeMissing !== false,
         includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
-        batchSize,
-        cursor,
+        batchSize: batchSizeParsed.value,
+        cursor: cursorParsed.value,
       });
       res.json({
         ...result,
@@ -489,14 +746,28 @@ async function startServer() {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog import failed';
-      res.status(500).json({ error: message });
+      const status = /already running/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
   app.post('/api/admin/catalog/cloud-sync-report', (req, res) => {
     try {
-      const failedWritesCount = Number(req.body?.failedWritesCount) || 0;
-      const overview = recordCloudSyncFailureStats(failedWritesCount);
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const failedWritesParsed = parseBoundedIntParam(req.body.failedWritesCount, {
+        fieldName: 'failedWritesCount',
+        defaultValue: 0,
+        min: 0,
+        max: 1_000_000,
+      });
+      if (!failedWritesParsed.ok) {
+        res.status(400).json({ error: failedWritesParsed.error });
+        return;
+      }
+      const overview = recordCloudSyncFailureStats(failedWritesParsed.value ?? 0);
       res.json({ overview });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to update cloud sync report';
@@ -506,64 +777,110 @@ async function startServer() {
 
   app.post('/api/admin/catalog/reprocess', async (req, res) => {
     try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
       const rawMode = typeof req.body?.mode === 'string' ? req.body.mode.trim() : '';
       const mode =
         rawMode === 'single' || rawMode === 'needs_review' || rawMode === 'all' || rawMode === 'recoverable'
           ? rawMode
           : undefined;
-      const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.map((s: unknown) => String(s).trim()).filter(Boolean)
-        : undefined;
-      const discoveryKeys = Array.isArray(req.body?.discoveryKeys)
-        ? req.body.discoveryKeys.map((k: unknown) => String(k).trim()).filter(Boolean)
-        : undefined;
-      const discoveryKey =
-        typeof req.body?.discoveryKey === 'string' && req.body.discoveryKey.trim()
-          ? req.body.discoveryKey.trim()
-          : undefined;
-      const batchSize =
-        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
-          ? Math.min(250, Math.floor(req.body.batchSize))
-          : undefined;
-      const cursor =
-        typeof req.body?.cursor === 'string' && req.body.cursor.trim()
-          ? req.body.cursor.trim()
-          : undefined;
+      const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 500,
+        maxItemLength: 64,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ error: setCodesParsed.error });
+        return;
+      }
+      const discoveryKeysParsed = parseOptionalStringArray(req.body?.discoveryKeys, {
+        fieldName: 'discoveryKeys',
+        maxItems: 2000,
+        maxItemLength: 512,
+      });
+      if (!discoveryKeysParsed.ok) {
+        res.status(400).json({ error: discoveryKeysParsed.error });
+        return;
+      }
+      const discoveryKeyParsed = parseOptionalBoundedString(req.body?.discoveryKey, {
+        maxLength: 512,
+        fieldName: 'discoveryKey',
+      });
+      if (!discoveryKeyParsed.ok) {
+        res.status(400).json({ error: discoveryKeyParsed.error });
+        return;
+      }
+      const batchSizeParsed = parseBoundedIntParam(req.body?.batchSize, {
+        fieldName: 'batchSize',
+        min: 1,
+        max: 250,
+      });
+      if (!batchSizeParsed.ok) {
+        res.status(400).json({ error: batchSizeParsed.error });
+        return;
+      }
+      const cursorParsed = parseOptionalBoundedString(req.body?.cursor, {
+        maxLength: 512,
+        fieldName: 'cursor',
+      });
+      if (!cursorParsed.ok) {
+        res.status(400).json({ error: cursorParsed.error });
+        return;
+      }
 
       const result = await reprocessAndRetryCatalogEntries({
         mode,
-        discoveryKeys,
-        discoveryKey,
-        setCodes,
+        discoveryKeys: discoveryKeysParsed.value,
+        discoveryKey: discoveryKeyParsed.value,
+        setCodes: setCodesParsed.value,
         autoImport: req.body?.autoImport !== false,
         rehydrateSynthetic: req.body?.rehydrateSynthetic !== false,
-        batchSize,
-        cursor,
+        batchSize: batchSizeParsed.value,
+        cursor: cursorParsed.value,
       });
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog reprocessing failed';
-      res.status(500).json({ error: message });
+      const status = /already running/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
   app.get('/api/admin/catalog/audit', async (req, res) => {
     try {
-      const setCodes = req.query.setCodes
-        ? String(req.query.setCodes)
+      const setCodesStr = parseOptionalBoundedString(req.query.setCodes, {
+        maxLength: 1000,
+        fieldName: 'setCodes',
+      });
+      if (!setCodesStr.ok) {
+        res.status(400).json({ error: setCodesStr.error });
+        return;
+      }
+      const setCodes = setCodesStr.value
+        ? setCodesStr.value
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean)
+            .slice(0, 200)
         : undefined;
       const verifyArtworkOnline =
         req.query.verifyArtworkOnline === 'true' || req.query.verifyArtworkOnline === '1';
-      const maxOnlineVerifyCount = req.query.maxOnlineVerifyCount
-        ? Math.min(2500, Math.max(50, Number(req.query.maxOnlineVerifyCount)))
-        : 600;
+      const maxOnlineParsed = parseBoundedIntParam(req.query.maxOnlineVerifyCount, {
+        fieldName: 'maxOnlineVerifyCount',
+        defaultValue: 600,
+        min: 50,
+        max: 2500,
+      });
+      if (!maxOnlineParsed.ok) {
+        res.status(400).json({ error: maxOnlineParsed.error });
+        return;
+      }
       const report = await auditCatalogRecords({
         setCodes,
         verifyArtworkOnline,
-        maxOnlineVerifyCount,
+        maxOnlineVerifyCount: maxOnlineParsed.value ?? 600,
       });
       res.json(report);
     } catch (err) {
@@ -584,6 +901,10 @@ async function startServer() {
 
   app.post('/api/admin/catalog/repair', async (req, res) => {
     try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
       const rawMode = String(req.body?.mode || 'all_incomplete');
       const allowedModes: RepairMode[] = [
         'all_incomplete',
@@ -596,33 +917,62 @@ async function startServer() {
       const mode: RepairMode = allowedModes.includes(rawMode as RepairMode)
         ? (rawMode as RepairMode)
         : 'all_incomplete';
-      const setCodes = Array.isArray(req.body?.setCodes)
-        ? req.body.setCodes.map((s: unknown) => String(s).trim()).filter(Boolean)
-        : undefined;
-      const batchSize =
-        typeof req.body?.batchSize === 'number' && req.body.batchSize > 0
-          ? Math.min(400, Math.floor(req.body.batchSize))
-          : 120;
+      const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 500,
+        maxItemLength: 64,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ error: setCodesParsed.error });
+        return;
+      }
+      const batchSizeParsed = parseBoundedIntParam(req.body?.batchSize, {
+        fieldName: 'batchSize',
+        defaultValue: 120,
+        min: 1,
+        max: 400,
+      });
+      if (!batchSizeParsed.ok) {
+        res.status(400).json({ error: batchSizeParsed.error });
+        return;
+      }
       const result = await runCatalogRepairBatch({
         mode,
-        setCodes,
-        batchSize,
+        setCodes: setCodesParsed.value,
+        batchSize: batchSizeParsed.value ?? 120,
         updatePublicCardsJson: req.body?.updatePublicCardsJson !== false,
         autoImportRecovered: Boolean(req.body?.autoImportRecovered),
       });
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog repair failed';
-      res.status(500).json({ error: message });
+      const status = /already running/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
   // --- Admin Manual Artwork URL Background Validation Routes ---
   app.get('/api/admin/validation/status', (req, res) => {
     try {
+      const statusParsed = parseOptionalBoundedString(req.query.status, {
+        maxLength: 64,
+        fieldName: 'status',
+      });
+      const qParsed = parseOptionalBoundedString(req.query.q, {
+        maxLength: 160,
+        fieldName: 'q',
+      });
+      if (!statusParsed.ok) {
+        res.status(400).json({ error: statusParsed.error });
+        return;
+      }
+      if (!qParsed.ok) {
+        res.status(400).json({ error: qParsed.error });
+        return;
+      }
       const snapshot = getValidationDashboardSnapshot({
-        status: req.query.status ? String(req.query.status) : undefined,
-        q: req.query.q ? String(req.query.q) : undefined,
+        status: statusParsed.value,
+        q: qParsed.value,
       });
       res.json(snapshot);
     } catch (err) {
@@ -633,13 +983,23 @@ async function startServer() {
 
   app.post('/api/admin/validation/run', async (req, res) => {
     try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
       const retryFailedOnly = Boolean(req.body?.retryFailedOnly);
       const resumeInterrupted = Boolean(req.body?.resumeInterrupted);
-      const mappingKeys = Array.isArray(req.body?.mappingKeys)
-        ? req.body.mappingKeys.map((k: unknown) => String(k))
-        : undefined;
+      const mappingKeysParsed = parseOptionalStringArray(req.body?.mappingKeys, {
+        fieldName: 'mappingKeys',
+        maxItems: 2000,
+        maxItemLength: 512,
+      });
+      if (!mappingKeysParsed.ok) {
+        res.status(400).json({ error: mappingKeysParsed.error });
+        return;
+      }
       const result = await runManualValidationJob({
-        mappingKeys,
+        mappingKeys: mappingKeysParsed.value,
         retryFailedOnly,
         resumeInterrupted,
         triggerSource: retryFailedOnly ? 'retry_failed' : resumeInterrupted ? 'resume' : 'manual',
@@ -656,12 +1016,23 @@ async function startServer() {
 
   app.post('/api/admin/validation/check-one', async (req, res) => {
     try {
-      const mappingKey = String(req.body?.mappingKey || '').trim();
-      if (!mappingKey) {
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const keyParsed = parseOptionalBoundedString(req.body.mappingKey, {
+        maxLength: 512,
+        fieldName: 'mappingKey',
+      });
+      if (!keyParsed.ok) {
+        res.status(400).json({ error: keyParsed.error });
+        return;
+      }
+      if (!keyParsed.value) {
         res.status(400).json({ error: 'Missing mappingKey' });
         return;
       }
-      const record = await validateSingleMappingByKey(mappingKey);
+      const record = await validateSingleMappingByKey(keyParsed.value);
       if (!record) {
         res.status(404).json({ error: 'Manual mapping entry not found' });
         return;
@@ -676,9 +1047,21 @@ async function startServer() {
 
   app.post('/api/admin/validation/rehydrate', (req, res) => {
     try {
-      const records = Array.isArray(req.body?.records)
-        ? (req.body.records as ArtworkValidationRecord[])
-        : [];
+      if (!isPlainObject(req.body) || !Array.isArray(req.body.records)) {
+        res.status(400).json({ ok: false, error: 'Invalid rehydrate payload: expected { records: [...] }' });
+        return;
+      }
+      if (req.body.records.length > 10_000) {
+        res.status(400).json({ ok: false, error: 'Too many validation records in single rehydrate request' });
+        return;
+      }
+      for (const item of req.body.records) {
+        if (!isPlainObject(item)) {
+          res.status(400).json({ ok: false, error: 'Invalid validation record item in records array' });
+          return;
+        }
+      }
+      const records = req.body.records as unknown as ArtworkValidationRecord[];
       const result = mergeFirestoreValidationRecords(records);
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -691,6 +1074,35 @@ async function startServer() {
   app.use('/api', (_req, res) => {
     res.status(404).json({ ok: false, error: 'API route not found' });
   });
+
+  // Structured JSON error handling for malformed JSON bodies, payload limits, and /api errors
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const errObj = err as { type?: string; status?: number; statusCode?: number };
+    if (errObj?.type === 'entity.too.large' || errObj?.status === 413 || errObj?.statusCode === 413) {
+      res.status(413).json({ ok: false, error: 'Request payload too large' });
+      return;
+    }
+    if (
+      err instanceof SyntaxError &&
+      (errObj?.type === 'entity.parse.failed' || errObj?.status === 400 || errObj?.statusCode === 400)
+    ) {
+      res.status(400).json({ ok: false, error: 'Malformed JSON request body' });
+      return;
+    }
+    if (req.path.startsWith('/api')) {
+      res.status(500).json({ ok: false, error: 'Internal server error' });
+      return;
+    }
+    next(err);
+  });
+
+  if (options?.includeStaticOrVite === false) {
+    return app;
+  }
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -781,8 +1193,25 @@ export class ErrorOverlay extends BaseHTMLElement {}
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BattleSpirits Wiki server running on http://0.0.0.0:${PORT}`);
+  return app;
+}
+
+async function startServer() {
+  const startupDiag = inspectServerStartupConfig({ rootDir: __dirname });
+  for (const warning of startupDiag.warnings) {
+    console.warn(warning);
+  }
+  for (const errMsg of startupDiag.errors) {
+    console.error(errMsg);
+  }
+
+  const app = await createServerApp({ includeStaticOrVite: true });
+  const effectivePort = Number.isInteger(PORT) && PORT > 0 && PORT <= 65535 ? PORT : 3000;
+
+  app.listen(effectivePort, '0.0.0.0', () => {
+    console.log(
+      `BattleSpirits Wiki server running on http://0.0.0.0:${effectivePort} (mode=${startupDiag.nodeEnv})`
+    );
     if (process.env.DISABLE_VALIDATION_SCHEDULER !== '1') {
       try {
         startManualValidationScheduler();
@@ -796,7 +1225,18 @@ export class ErrorOverlay extends BaseHTMLElement {}
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+function isDirectServerEntrypoint(): boolean {
+  try {
+    if (!process.argv[1]) return false;
+    return fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(__filename);
+  } catch {
+    return false;
+  }
+}
+
+if (process.env.SPIRITSDEX_NO_LISTEN !== '1' && isDirectServerEntrypoint()) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

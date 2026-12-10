@@ -10,6 +10,15 @@ import {
 } from './manualCardMappings.ts';
 import { fetchWikiJson, WIKI_BASE } from './wikiService.ts';
 import { resolveCatalogRuntimeDir } from './catalogStorage.ts';
+import { validateSafeExternalHttpUrl } from './urlSafety.ts';
+
+const VALID_VALIDATION_STATUSES = new Set<ArtworkValidationStatus>([
+  'healthy',
+  'broken',
+  'redirected',
+  'unverified',
+  'temporarily_unavailable',
+]);
 
 export type ArtworkValidationStatus =
   | 'healthy'
@@ -518,8 +527,19 @@ export function mergeFirestoreValidationRecords(
   const { state } = syncMappingsIntoValidationState(deps);
   let mergedCount = 0;
 
-  for (const incoming of incomingRecords) {
-    if (!incoming || !incoming.mappingKey) continue;
+  const boundedIncoming = Array.isArray(incomingRecords)
+    ? incomingRecords.slice(0, 10_000)
+    : [];
+
+  for (const incoming of boundedIncoming) {
+    if (
+      !incoming ||
+      typeof incoming.mappingKey !== 'string' ||
+      !incoming.mappingKey ||
+      incoming.mappingKey.length > 512
+    ) {
+      continue;
+    }
     const local = state.records[incoming.mappingKey];
     if (!local) continue;
 
@@ -531,24 +551,74 @@ export function mergeFirestoreValidationRecords(
     if (!sameTarget) continue;
 
     const localCheckedMs = local.lastCheckedAt ? Date.parse(local.lastCheckedAt) : 0;
-    const incomingCheckedMs = incoming.lastCheckedAt ? Date.parse(incoming.lastCheckedAt) : 0;
-    if (local.status === 'unverified' || incomingCheckedMs > localCheckedMs) {
+    const incomingCheckedMs =
+      typeof incoming.lastCheckedAt === 'string' && incoming.lastCheckedAt
+        ? Date.parse(incoming.lastCheckedAt)
+        : 0;
+    const hasValidIncomingChecked =
+      Number.isFinite(incomingCheckedMs) && incomingCheckedMs > 0;
+    if (
+      local.status === 'unverified' ||
+      (hasValidIncomingChecked && incomingCheckedMs > (Number.isFinite(localCheckedMs) ? localCheckedMs : 0))
+    ) {
+      const nextStatus: ArtworkValidationStatus = VALID_VALIDATION_STATUSES.has(
+        incoming.status
+      )
+        ? incoming.status
+        : local.status;
+      const rawHttpStatus = Number(incoming.httpStatus);
+      const nextHttpStatus = Number.isFinite(rawHttpStatus)
+        ? Math.max(0, Math.min(999, Math.trunc(rawHttpStatus)))
+        : 0;
+      const rawFailures = Number(incoming.consecutiveFailures);
+      const nextFailures = Number.isFinite(rawFailures)
+        ? Math.max(0, Math.min(10_000, Math.trunc(rawFailures)))
+        : 0;
+      const safeFinalUrl =
+        typeof incoming.finalUrl === 'string' &&
+        incoming.finalUrl.trim() &&
+        validateSafeExternalHttpUrl(incoming.finalUrl.trim()).ok
+          ? incoming.finalUrl.trim().slice(0, 2048)
+          : local.finalUrl;
+      const safeRedirectedFrom =
+        typeof incoming.redirectedFrom === 'string' &&
+        incoming.redirectedFrom.trim() &&
+        validateSafeExternalHttpUrl(incoming.redirectedFrom.trim()).ok
+          ? incoming.redirectedFrom.trim().slice(0, 2048)
+          : local.redirectedFrom;
+      const nextCheckedAt = hasValidIncomingChecked
+        ? String(incoming.lastCheckedAt).slice(0, 64)
+        : local.lastCheckedAt;
+      const incomingSuccessMs =
+        typeof incoming.lastSuccessAt === 'string' && incoming.lastSuccessAt
+          ? Date.parse(incoming.lastSuccessAt)
+          : Number.NaN;
+      const nextSuccessAt = Number.isFinite(incomingSuccessMs)
+        ? String(incoming.lastSuccessAt).slice(0, 64)
+        : local.lastSuccessAt;
+
       state.records[incoming.mappingKey] = {
         ...local,
-        status: incoming.status || local.status,
-        httpStatus: Number(incoming.httpStatus) || 0,
-        finalUrl: incoming.finalUrl || local.finalUrl,
-        redirectedFrom: incoming.redirectedFrom || local.redirectedFrom,
-        lastCheckedAt: incoming.lastCheckedAt || local.lastCheckedAt,
-        lastSuccessAt: incoming.lastSuccessAt || local.lastSuccessAt,
-        consecutiveFailures: Math.max(0, Number(incoming.consecutiveFailures) || 0),
-        failureReason: incoming.failureReason || '',
-        lastCycleId: incoming.lastCycleId || local.lastCycleId,
+        status: nextStatus,
+        httpStatus: nextHttpStatus,
+        finalUrl: safeFinalUrl,
+        redirectedFrom: safeRedirectedFrom,
+        lastCheckedAt: nextCheckedAt,
+        lastSuccessAt: nextSuccessAt,
+        consecutiveFailures: nextFailures,
+        failureReason:
+          typeof incoming.failureReason === 'string'
+            ? incoming.failureReason.slice(0, 500)
+            : '',
+        lastCycleId:
+          typeof incoming.lastCycleId === 'string' && incoming.lastCycleId.trim()
+            ? incoming.lastCycleId.trim().slice(0, 128)
+            : local.lastCycleId,
       };
-      if (incoming.lastCheckedAt) {
+      if (hasValidIncomingChecked) {
         const prevSchedMs = state.lastScheduledRunAt ? Date.parse(state.lastScheduledRunAt) : 0;
-        if (incomingCheckedMs > prevSchedMs) {
-          state.lastScheduledRunAt = incoming.lastCheckedAt;
+        if (incomingCheckedMs > (Number.isFinite(prevSchedMs) ? prevSchedMs : 0)) {
+          state.lastScheduledRunAt = nextCheckedAt;
         }
       }
       mergedCount++;
@@ -617,7 +687,17 @@ async function probeHttpUrlWithRedirects(
   const maxRetries = deps?.maxRetries ?? 2;
   const sleepFn = deps?.sleepFn || defaultSleep;
 
-  let currentUrl = targetUrl;
+  const initialCheck = validateSafeExternalHttpUrl(targetUrl);
+  if (!initialCheck.ok) {
+    return {
+      status: 'broken',
+      httpStatus: 400,
+      finalUrl: targetUrl,
+      failureReason: initialCheck.reason || 'Disallowed target URL',
+    };
+  }
+
+  let currentUrl = initialCheck.url ? initialCheck.url.toString() : targetUrl;
   let redirectCount = 0;
   const maxHops = 5;
   let attempt = 0;
@@ -683,7 +763,29 @@ async function probeHttpUrlWithRedirects(
             failureReason: `Exceeded maximum redirect hops (${maxHops})`,
           };
         }
-        currentUrl = new URL(location, currentUrl).toString();
+        let nextUrl = '';
+        try {
+          nextUrl = new URL(location, currentUrl).toString();
+        } catch {
+          return {
+            status: 'broken',
+            httpStatus: res.status,
+            finalUrl: currentUrl,
+            redirectedFrom: targetUrl,
+            failureReason: 'Redirect contained malformed Location URL',
+          };
+        }
+        const redirectCheck = validateSafeExternalHttpUrl(nextUrl);
+        if (!redirectCheck.ok) {
+          return {
+            status: 'broken',
+            httpStatus: res.status,
+            finalUrl: currentUrl,
+            redirectedFrom: targetUrl,
+            failureReason: redirectCheck.reason || 'Blocked unsafe redirect destination',
+          };
+        }
+        currentUrl = redirectCheck.url ? redirectCheck.url.toString() : nextUrl;
         redirectCount++;
         continue;
       }
