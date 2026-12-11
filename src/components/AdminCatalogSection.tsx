@@ -19,7 +19,13 @@ import type { User } from 'firebase/auth';
 import type { BattleSpiritsCard, ProductSet } from '../types/card';
 import { useAdmin } from '../hooks/useAdmin';
 import {
+  runFirestoreConnectivityDiagnostic,
+  type FirestoreConnectivityCheckResult,
+} from '../firebase';
+import {
+  type CatalogCloudSyncSessionCache,
   type ClientArtworkValidationRecord,
+  createCatalogCloudSyncSessionCache,
   fetchValidationRecordsFromFirestore,
   invalidatePublishedCatalogCache,
   publishCatalogAdditionsToFirestore,
@@ -410,6 +416,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   const [repairState, setRepairState] = useState<CatalogRepairSummaryState | null>(null);
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairedBatchCards, setRepairedBatchCards] = useState<BattleSpiritsCard[]>([]);
+  const [connCheckBusy, setConnCheckBusy] = useState(false);
+  const [connCheckResult, setConnCheckResult] = useState<FirestoreConnectivityCheckResult | null>(null);
 
   const adminFetch = useCallback(
     async (url: string, init: RequestInit = {}) => {
@@ -447,6 +455,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       setDeadLinkRecords([]);
       setAuditReport(null);
       setRepairState(null);
+      setConnCheckResult(null);
       rehydratedValidationRef.current = false;
     }
   }, [currentUser, adminLoading, isAdmin]);
@@ -899,7 +908,11 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const syncAdditionsWithCloud = async (
     importedSets: ProductSet[],
-    importedCards: BattleSpiritsCard[]
+    importedCards: BattleSpiritsCard[],
+    syncOptions?: {
+      sessionCache?: CatalogCloudSyncSessionCache;
+      skipExistingOverwrite?: boolean;
+    }
   ): Promise<string> => {
     if (!isAdminCloud || !currentUser || (importedSets.length === 0 && importedCards.length === 0)) {
       return '';
@@ -911,7 +924,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       const synced = await publishCatalogAdditionsToFirestore(
         currentUser.uid,
         importedSets,
-        importedCards
+        importedCards,
+        syncOptions
       );
       const totalFailures = synced.failedCards.length + synced.failedSets.length;
       if (totalFailures > 0) {
@@ -1145,6 +1159,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     let totalUpdated = 0;
     let totalSets = 0;
     let lastCloudMsg = '';
+    const sessionCache = createCatalogCloudSyncSessionCache();
     try {
       for (let round = 0; round < 80; round++) {
         if (stopAutoImportRef.current) {
@@ -1172,7 +1187,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         if (importedSets.length > 0 || importedCards.length > 0) {
           onCatalogImported?.(importedSets, importedCards);
           invalidatePublishedCatalogCache();
-          lastCloudMsg = await syncAdditionsWithCloud(importedSets, importedCards);
+          lastCloudMsg = await syncAdditionsWithCloud(importedSets, importedCards, { sessionCache });
         }
 
         totalAdded += Number(data.addedCardsCount || 0);
@@ -1241,6 +1256,18 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       onNotify?.(err instanceof Error ? err.message : 'Cloud sync failed');
     } finally {
       setCatalogBusy(false);
+    }
+  };
+
+  const handleTestFirestoreConnection = async () => {
+    if (!isAdminCloud || connCheckBusy) return;
+    setConnCheckBusy(true);
+    try {
+      const result = await runFirestoreConnectivityDiagnostic();
+      setConnCheckResult(result);
+      onNotify?.(result.message);
+    } finally {
+      setConnCheckBusy(false);
     }
   };
 
@@ -1654,17 +1681,52 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                 )}
 
                 {isAdminCloud && (
-                  <button
-                    type="button"
-                    disabled={catalogBusy}
-                    onClick={() => void handleSyncAllImportedToCloud()}
-                    className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <CloudUpload className="w-3.5 h-3.5" />
-                    <span>Sync Imported to Cloud</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={catalogBusy}
+                      onClick={() => void handleSyncAllImportedToCloud()}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>Sync Imported to Cloud</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={connCheckBusy}
+                      onClick={() => void handleTestFirestoreConnection()}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {connCheckBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Database className="w-3.5 h-3.5" />
+                      )}
+                      <span>Test Firestore Connection</span>
+                    </button>
+                  </>
                 )}
               </div>
+
+              {connCheckResult && (
+                <div
+                  className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                    connCheckResult.status === 'connected'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : connCheckResult.status === 'quota_exceeded'
+                      ? 'bg-amber-50 border-amber-200 text-amber-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <span>
+                    <strong className="font-semibold">Firestore Connectivity:</strong>{' '}
+                    {connCheckResult.message}
+                  </span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    {connCheckResult.status} · {connCheckResult.latencyMs}ms
+                  </span>
+                </div>
+              )}
 
               {(autoImporting || importBatchProgress) && (
                 <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-950 flex flex-wrap items-center justify-between gap-2">

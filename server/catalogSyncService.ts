@@ -58,6 +58,7 @@ import {
   streamChunkedCatalogEntries,
   type StorageRecoveryReport,
 } from './catalogStorage.ts';
+import type { CatalogImportBatchRecord } from '../src/utils/catalogBackupAndRollback.ts';
 
 export {
   getDefaultCatalogStateFile,
@@ -363,9 +364,10 @@ export interface ImportExecutionResult {
   totalEligible: number;
   remainingToImport: number;
   nextCursor: string | null;
+  batchManifest?: CatalogImportBatchRecord;
 }
 
-function resolveStateFilePath(override?: string): string {
+export function resolveStateFilePath(override?: string): string {
   return override || getDefaultCatalogStateFile();
 }
 
@@ -990,13 +992,14 @@ let inMemoryStatePath: string | null = null;
 
 export function saveCatalogScanState(
   state: CatalogScanState,
-  stateFilePath?: string
+  stateFilePath?: string,
+  options?: { forceCompact?: boolean; createSnapshot?: boolean }
 ): void {
   const resolved = path.resolve(resolveStateFilePath(stateFilePath));
   if (inMemoryStatePath === resolved) {
     inMemoryState = state;
   }
-  saveCatalogScanStateToStorage(state, resolved);
+  saveCatalogScanStateToStorage(state, resolved, options);
 }
 
 export function getActiveCatalogState(stateFilePath?: string): CatalogScanState {
@@ -3585,7 +3588,7 @@ export function validateCatalogImport(
   };
 }
 
-function recalculateSetCountersFromMemory(state: CatalogScanState): void {
+export function recalculateSetCountersFromMemory(state: CatalogScanState): void {
   for (const s of Object.values(state.sets)) {
     s.discoveredCount = 0;
     s.existingCount = 0;
@@ -3626,6 +3629,10 @@ export function executeCatalogImport(
     includeApprovedUpdates?: boolean;
     batchSize?: number;
     cursor?: string | null;
+    initiatedByUid?: string;
+    initiatedByEmail?: string;
+    backupId?: string;
+    backupSha256?: string;
   },
   deps?: CatalogDependencies
 ): ImportExecutionResult {
@@ -3661,10 +3668,15 @@ export function executeCatalogImport(
       ? batchKeys[batchKeys.length - 1]
       : null;
 
+  const initiatedByUid = (options?.initiatedByUid || 'system').trim() || 'system';
   const batchJournal = beginImportBatchJournal(resolvedStatePath, {
     cursorBefore: options?.cursor ?? null,
     cursorAfter: nextCursor,
     plannedKeysCount: batchKeys.length,
+    initiatedByUid,
+    initiatedByEmail: options?.initiatedByEmail,
+    backupId: options?.backupId,
+    backupSha256: options?.backupSha256,
   });
 
   let addedSetsCount = 0;
@@ -3676,6 +3688,10 @@ export function executeCatalogImport(
   const touchedSets = new Set<string>();
   const changedDiscoveryKeys: string[] = [];
   const changedCardIds: string[] = [];
+  const createdCardIds: string[] = [];
+  const updatedCardIds: string[] = [];
+  const createdSetCodes: string[] = [];
+  const updatedSetCodes: string[] = [];
   const newlyImportedSignatures = new Map<string, string>();
   let setsDirty = false;
   const nowIso = new Date().toISOString();
@@ -3770,10 +3786,16 @@ export function executeCatalogImport(
               entry.card.effectStatus === 'no_printed_effect',
           }),
         };
+        const existedInRuntime = Boolean(state.importedCards[enriched.id]);
         state.importedCards[enriched.id] = enriched;
         existingById.set(enriched.id, enriched);
         importedCards.push(enriched);
         changedCardIds.push(enriched.id);
+        if (existedInRuntime) {
+          updatedCardIds.push(enriched.id);
+        } else {
+          createdCardIds.push(enriched.id);
+        }
         updatedMetadataCount++;
         newlyImportedSignatures.set(
           `${normalizeSetCode(enriched.setCode)}|${normalizeCardNumForCompare(
@@ -3830,6 +3852,7 @@ export function executeCatalogImport(
         existingById.set(finalCard.id, finalCard);
         importedCards.push(finalCard);
         changedCardIds.push(finalCard.id);
+        createdCardIds.push(finalCard.id);
         addedCardsCount++;
         newlyImportedSignatures.set(
           `${normalizeSetCode(finalCard.setCode)}|${normalizeCardNumForCompare(
@@ -3871,6 +3894,7 @@ export function executeCatalogImport(
     for (const code of touchedSets) {
       const s = state.sets[code];
       if (!s) continue;
+      updatedSetCodes.push(code);
       if (!s.inBsDatabase) {
         s.inBsDatabase = true;
         addedSetsCount++;
@@ -3908,6 +3932,11 @@ export function executeCatalogImport(
     );
     state.lastSuccessfulReconciliationAt = nowIso;
 
+    const uniqueCreatedCardIds = Array.from(new Set(createdCardIds));
+    const uniqueUpdatedCardIds = Array.from(new Set(updatedCardIds));
+    const uniqueCreatedSetCodes = Array.from(new Set(createdSetCodes));
+    const uniqueUpdatedSetCodes = Array.from(new Set(updatedSetCodes));
+
     commitCatalogImportBatchToStorage({
       state,
       stateFilePath: resolvedStatePath,
@@ -3921,7 +3950,29 @@ export function executeCatalogImport(
       addedCardsCount,
       updatedMetadataCount,
       remainingToImport,
+      initiatedByUid,
+      initiatedByEmail: options?.initiatedByEmail,
+      backupId: options?.backupId,
+      backupSha256: options?.backupSha256,
+      createdCardIds: uniqueCreatedCardIds,
+      updatedCardIds: uniqueUpdatedCardIds,
+      createdSetCodes: uniqueCreatedSetCodes,
+      updatedSetCodes: uniqueUpdatedSetCodes,
     });
+
+    const batchManifest: CatalogImportBatchRecord = {
+      batchId: batchJournal.batchId,
+      initiatedByUid,
+      ...(options?.initiatedByEmail ? { initiatedByEmail: options.initiatedByEmail } : {}),
+      createdAt: batchJournal.timestamp,
+      status: 'committed',
+      ...(options?.backupId ? { backupId: options.backupId } : {}),
+      ...(options?.backupSha256 ? { backupSha256: options.backupSha256 } : {}),
+      createdCardIds: uniqueCreatedCardIds,
+      updatedCardIds: uniqueUpdatedCardIds,
+      createdSetCodes: uniqueCreatedSetCodes,
+      updatedSetCodes: uniqueUpdatedSetCodes,
+    };
 
     return {
       addedSetsCount,
@@ -3941,6 +3992,7 @@ export function executeCatalogImport(
       totalEligible,
       remainingToImport,
       nextCursor,
+      batchManifest,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Batch import interrupted';

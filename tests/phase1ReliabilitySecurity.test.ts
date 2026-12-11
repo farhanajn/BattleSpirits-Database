@@ -226,10 +226,20 @@ describe('Phase 1 Reliability & Security Hardening', () => {
     const adminSrv = await startTempServer(adminPassApp);
 
     try {
-      // 1. Health omits X-Powered-By
+      // 1. Health omits X-Powered-By and returns expected bsdatabase identity without secrets
       const health = await fetch(`${strictSrv.baseUrl}/api/health`);
       assert.equal(health.status, 200);
       assert.equal(health.headers.get('x-powered-by'), null);
+      const healthBody = (await health.json()) as {
+        ok?: unknown;
+        service?: unknown;
+        timestamp?: unknown;
+      };
+      assert.equal(healthBody.ok, true);
+      assert.equal(healthBody.service, 'bsdatabase');
+      assert.equal(typeof healthBody.timestamp, 'string');
+      assert.ok(!Number.isNaN(Date.parse(String(healthBody.timestamp))));
+      assert.deepEqual(Object.keys(healthBody).sort(), ['ok', 'service', 'timestamp']);
 
       // 2. /api/wiki/artwork-diagnostics now enforces 401/403
       const diagLoggedOut = await fetch(`${strictSrv.baseUrl}/api/wiki/artwork-diagnostics`);

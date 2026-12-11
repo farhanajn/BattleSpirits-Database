@@ -43,7 +43,16 @@ import {
   type ArtworkValidationRecord,
 } from './server/manualUrlValidator.ts';
 import { artworkValidationRouter } from './server/controllers/artworkValidationController.ts';
-import { requireAdminMiddleware } from './server/middleware/adminAuth.ts';
+import {
+  requireAdminMiddleware,
+  type AuthenticatedAdminRequest,
+} from './server/middleware/adminAuth.ts';
+import {
+  createRuntimeCatalogBackup,
+  executeRuntimeCatalogRollback,
+  SelectiveRollbackError,
+} from './server/catalogBackupRollbackService.ts';
+import type { CatalogBackupBundle } from './src/utils/catalogBackupAndRollback.ts';
 import {
   inspectServerStartupConfig,
   isPlainObject,
@@ -54,6 +63,13 @@ import {
   sanitizePublicErrorMessage,
 } from './server/requestValidation.ts';
 import type { BattleSpiritsCard } from './src/types/card.ts';
+import {
+  DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC,
+  DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC,
+  getPublishedCatalogFeed,
+  invalidatePublishedCatalogServerCache,
+  type PublishedCatalogCacheOptions,
+} from './server/publishedCatalogCache.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,6 +79,8 @@ const PORT = Number(process.env.PORT || 3000);
 export interface CreateServerAppOptions {
   includeStaticOrVite?: boolean;
   adminMiddleware?: express.RequestHandler;
+  catalogStateFilePath?: string;
+  publishedCatalogOptions?: PublishedCatalogCacheOptions;
 }
 
 export async function createServerApp(
@@ -75,7 +93,7 @@ export async function createServerApp(
   const adminGuard = options?.adminMiddleware ?? requireAdminMiddleware;
 
   app.get('/api/health', (_req, res) => {
-    res.status(200).json({ ok: true, service: 'BSdatabase', timestamp: new Date().toISOString() });
+    res.status(200).json({ ok: true, service: 'bsdatabase', timestamp: new Date().toISOString() });
   });
 
   app.get('/api/wiki/directory', (_req, res) => {
@@ -462,6 +480,69 @@ export async function createServerApp(
     }
   });
 
+  // --- Public Server-Cached Published Firestore Catalog Feed (ETag + 304 + SWR) ---
+  app.get('/api/catalog/published', async (req, res) => {
+    try {
+      const sinceRevision =
+        typeof req.query.sinceRevision === 'string' ? req.query.sinceRevision.trim().slice(0, 64) : '';
+      const feed = await getPublishedCatalogFeed(options?.publishedCatalogOptions);
+      const cacheControl =
+        feed.stale || feed.quotaCooldownActive
+          ? `public, max-age=60, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`
+          : `public, max-age=${DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC}, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`;
+
+      res.setHeader('ETag', feed.etag);
+      res.setHeader('Cache-Control', cacheControl);
+      res.setHeader('X-BSDatabase-Catalog-Cache', feed.cacheStatus);
+      res.setHeader('Vary', 'Accept-Encoding');
+
+      const rawIfNoneMatch = typeof req.headers['if-none-match'] === 'string'
+        ? req.headers['if-none-match']
+        : '';
+      if (rawIfNoneMatch) {
+        const candidates = rawIfNoneMatch
+          .split(',')
+          .map((token) => token.trim().replace(/^W\//, ''))
+          .filter(Boolean);
+        const currentStrong = feed.etag.replace(/^W\//, '');
+        if (candidates.includes('*') || candidates.includes(currentStrong)) {
+          res.status(304).end();
+          return;
+        }
+      }
+
+      if (sinceRevision && sinceRevision === feed.revision) {
+        res.status(200).json({
+          unchanged: true,
+          revision: feed.revision,
+          etag: feed.etag,
+          cachedAtIso: feed.cachedAtIso,
+          cacheStatus: feed.cacheStatus,
+          stale: feed.stale,
+          quotaCooldownActive: feed.quotaCooldownActive,
+          setsCount: feed.sets.length,
+          cardsCount: feed.cards.length,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        sets: feed.sets,
+        cards: feed.cards,
+        revision: feed.revision,
+        etag: feed.etag,
+        cachedAtIso: feed.cachedAtIso,
+        cacheStatus: feed.cacheStatus,
+        stale: feed.stale,
+        quotaCooldownActive: feed.quotaCooldownActive,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to load published catalog'),
+      });
+    }
+  });
+
   // Scheduled cron validation authenticates with X-Validation-Cron-Secret header
   app.use(artworkValidationRouter);
 
@@ -732,22 +813,202 @@ export async function createServerApp(
         res.status(400).json({ error: cursorParsed.error });
         return;
       }
-      const result = executeCatalogImport({
-        discoveryKeys: discoveryKeysParsed.value,
-        setCodes: setCodesParsed.value,
-        includeMissing: req.body?.includeMissing !== false,
-        includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
-        batchSize: batchSizeParsed.value,
-        cursor: cursorParsed.value,
+      const backupIdParsed = parseOptionalBoundedString(req.body?.backupId, {
+        maxLength: 128,
+        fieldName: 'backupId',
       });
+      if (!backupIdParsed.ok) {
+        res.status(400).json({ error: backupIdParsed.error });
+        return;
+      }
+      const backupShaParsed = parseOptionalBoundedString(req.body?.backupSha256, {
+        maxLength: 128,
+        fieldName: 'backupSha256',
+      });
+      if (!backupShaParsed.ok) {
+        res.status(400).json({ error: backupShaParsed.error });
+        return;
+      }
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      const deps = options?.catalogStateFilePath
+        ? { stateFilePath: options.catalogStateFilePath }
+        : undefined;
+      const result = executeCatalogImport(
+        {
+          discoveryKeys: discoveryKeysParsed.value,
+          setCodes: setCodesParsed.value,
+          includeMissing: req.body?.includeMissing !== false,
+          includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
+          batchSize: batchSizeParsed.value,
+          cursor: cursorParsed.value,
+          initiatedByUid: adminUser?.uid,
+          initiatedByEmail: adminUser?.email,
+          backupId: backupIdParsed.value,
+          backupSha256: backupShaParsed.value,
+        },
+        deps
+      );
       res.json({
         ...result,
-        overview: getCatalogDashboardSnapshot().overview,
+        overview: getCatalogDashboardSnapshot(undefined, deps).overview,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog import failed';
       const status = /already running/i.test(message) ? 409 : 500;
       res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/catalog/backup', async (req, res) => {
+    try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ ok: false, error: 'Invalid request body' });
+        return;
+      }
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      if (!adminUser?.uid || !adminUser.emailVerified) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified Admin privileges required' });
+        return;
+      }
+      const saveToDisk = req.body?.saveToDisk !== false;
+      const { bundle, verification } = await createRuntimeCatalogBackup({
+        stateFilePath: options?.catalogStateFilePath,
+        initiatedByUid: adminUser.uid,
+        initiatedByEmail: adminUser.email,
+        saveToDisk,
+      });
+      res.json({
+        ok: true,
+        backupId: bundle.backupId,
+        verification,
+        backup: bundle,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: sanitizePublicErrorMessage(err, 'Failed to create catalog backup'),
+      });
+    }
+  });
+
+  app.post('/api/admin/catalog/rollback', async (req, res) => {
+    try {
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ ok: false, error: 'Invalid request body' });
+        return;
+      }
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      if (!adminUser?.uid || !adminUser.emailVerified) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified Admin privileges required' });
+        return;
+      }
+
+      const batchIdParsed = parseOptionalBoundedString(req.body.batchId, {
+        maxLength: 128,
+        fieldName: 'batchId',
+      });
+      if (!batchIdParsed.ok || !batchIdParsed.value) {
+        res.status(400).json({
+          ok: false,
+          error: batchIdParsed.ok ? 'Missing batchId' : batchIdParsed.error,
+        });
+        return;
+      }
+
+      const confirmationParsed = parseOptionalBoundedString(req.body.confirmation, {
+        maxLength: 128,
+        fieldName: 'confirmation',
+      });
+      if (!confirmationParsed.ok || !confirmationParsed.value) {
+        res.status(400).json({
+          ok: false,
+          error: confirmationParsed.ok ? 'Missing confirmation' : confirmationParsed.error,
+        });
+        return;
+      }
+
+      const confirmationBatchParsed = parseOptionalBoundedString(req.body.confirmationBatchId, {
+        maxLength: 128,
+        fieldName: 'confirmationBatchId',
+      });
+      if (!confirmationBatchParsed.ok || !confirmationBatchParsed.value) {
+        res.status(400).json({
+          ok: false,
+          error: confirmationBatchParsed.ok
+            ? 'Missing confirmationBatchId'
+            : confirmationBatchParsed.error,
+        });
+        return;
+      }
+
+      const backupIdParsed = parseOptionalBoundedString(req.body.backupId, {
+        maxLength: 128,
+        fieldName: 'backupId',
+      });
+      if (!backupIdParsed.ok) {
+        res.status(400).json({ ok: false, error: backupIdParsed.error });
+        return;
+      }
+
+      const cardIdsParsed = parseOptionalStringArray(req.body.cardIds, {
+        fieldName: 'cardIds',
+        maxItems: 5000,
+        maxItemLength: 128,
+      });
+      if (!cardIdsParsed.ok) {
+        res.status(400).json({ ok: false, error: cardIdsParsed.error });
+        return;
+      }
+
+      const setCodesParsed = parseOptionalStringArray(req.body.setCodes, {
+        fieldName: 'setCodes',
+        maxItems: 500,
+        maxItemLength: 128,
+      });
+      if (!setCodesParsed.ok) {
+        res.status(400).json({ ok: false, error: setCodesParsed.error });
+        return;
+      }
+
+      let backupObj: CatalogBackupBundle | undefined;
+      if (req.body.backup !== undefined && req.body.backup !== null) {
+        if (!isPlainObject(req.body.backup)) {
+          res.status(400).json({ ok: false, error: 'Invalid backup payload' });
+          return;
+        }
+        backupObj = req.body.backup as unknown as CatalogBackupBundle;
+      }
+
+      const audit = await executeRuntimeCatalogRollback({
+        caller: {
+          uid: adminUser.uid,
+          email: adminUser.email,
+          emailVerified: adminUser.emailVerified,
+        },
+        batchId: batchIdParsed.value,
+        requestedCardIds: cardIdsParsed.value || [],
+        requestedSetCodes: setCodesParsed.value || [],
+        confirmation: confirmationParsed.value,
+        confirmationBatchId: confirmationBatchParsed.value,
+        backup: backupObj,
+        backupId: backupIdParsed.value,
+        stateFilePath: options?.catalogStateFilePath,
+      });
+
+      res.json({ ok: true, audit });
+    } catch (err) {
+      if (err instanceof SelectiveRollbackError) {
+        res.status(err.statusCode).json({
+          ok: false,
+          error: sanitizePublicErrorMessage(err, 'Selective rollback rejected'),
+          audit: err.auditRecord,
+        });
+        return;
+      }
+      res.status(500).json({
+        ok: false,
+        error: sanitizePublicErrorMessage(err, 'Selective rollback failed'),
+      });
     }
   });
 
@@ -1067,6 +1328,59 @@ export async function createServerApp(
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to rehydrate validation state';
       res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  app.post('/api/admin/catalog/published-cache/invalidate', async (req, res) => {
+    try {
+      if (req.body !== undefined && !isPlainObject(req.body)) {
+        res.status(400).json({ ok: false, error: 'Invalid request body' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const upsertSets = Array.isArray(body.upsertSets) ? body.upsertSets.slice(0, 1000) : undefined;
+      const upsertCards = Array.isArray(body.upsertCards) ? body.upsertCards.slice(0, 5000) : undefined;
+      const deleteSetCodes = Array.isArray(body.deleteSetCodes)
+        ? body.deleteSetCodes.map(String).slice(0, 1000)
+        : undefined;
+      const deleteCardIds = Array.isArray(body.deleteCardIds)
+        ? body.deleteCardIds.map(String).slice(0, 5000)
+        : undefined;
+
+      const inv = invalidatePublishedCatalogServerCache({
+        cacheFilePath: options?.publishedCatalogOptions?.cacheFilePath,
+        projectId: options?.publishedCatalogOptions?.projectId,
+        databaseId: options?.publishedCatalogOptions?.databaseId,
+        ttlMs: options?.publishedCatalogOptions?.ttlMs,
+        upsertSets: upsertSets as never,
+        upsertCards: upsertCards as never,
+        deleteSetCodes,
+        deleteCardIds,
+      });
+
+      if (body.refresh === true) {
+        const refreshed = await getPublishedCatalogFeed({
+          ...options?.publishedCatalogOptions,
+          forceRefresh: true,
+        });
+        res.json({
+          ok: true,
+          ...inv,
+          refreshed: true,
+          revision: refreshed.revision,
+          etag: refreshed.etag,
+          setsCount: refreshed.sets.length,
+          cardsCount: refreshed.cards.length,
+        });
+        return;
+      }
+
+      res.json({ ok: true, ...inv, refreshed: false });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: sanitizePublicErrorMessage(err, 'Failed to invalidate published catalog cache'),
+      });
     }
   });
 

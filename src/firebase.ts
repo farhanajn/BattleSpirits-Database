@@ -17,6 +17,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import {
   isBrowserOffline,
   isCloudQuotaCooldownActive,
+  isFirestoreOfflineError,
   isFirestoreQuotaError,
   markCloudQuotaExhausted,
   onCloudQuotaCleared,
@@ -81,22 +82,72 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
-  if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
+export interface FirestoreConnectivityCheckResult {
+  status: 'connected' | 'offline' | 'quota_exceeded' | 'error';
+  latencyMs: number;
+  checkedAt: string;
+  message: string;
+}
+
+/**
+ * Explicit on-demand Firestore server connectivity diagnostic for administrators.
+ * Never runs automatically on browser startup and never loops on quota errors.
+ */
+export async function runFirestoreConnectivityDiagnostic(
+  probeFn: () => Promise<unknown> = () => getDocFromServer(doc(db, 'test', 'connection'))
+): Promise<FirestoreConnectivityCheckResult> {
+  const startedAt = Date.now();
+  const checkedAt = new Date(startedAt).toISOString();
+  if (isCloudQuotaCooldownActive()) {
+    return {
+      status: 'quota_exceeded',
+      latencyMs: 0,
+      checkedAt,
+      message: 'Firestore daily free-tier quota cooldown is active; server probe skipped.',
+    };
+  }
+  if (isBrowserOffline()) {
+    return {
+      status: 'offline',
+      latencyMs: 0,
+      checkedAt,
+      message: 'Browser is offline; Firestore server probe skipped.',
+    };
+  }
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await probeFn();
+    return {
+      status: 'connected',
+      latencyMs: Math.max(0, Date.now() - startedAt),
+      checkedAt,
+      message: 'Connected to Firestore backend.',
+    };
   } catch (error) {
+    const latencyMs = Math.max(0, Date.now() - startedAt);
     if (isFirestoreQuotaError(error)) {
       markCloudQuotaExhausted();
-      return;
+      return {
+        status: 'quota_exceeded',
+        latencyMs,
+        checkedAt,
+        message:
+          error instanceof Error ? error.message : 'Firestore daily free-tier quota exceeded.',
+      };
     }
-    if (isCloudQuotaCooldownActive() || isBrowserOffline()) return;
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.warn('Firestore connection check skipped while client is offline.');
+    if (isFirestoreOfflineError(error)) {
+      return {
+        status: 'offline',
+        latencyMs,
+        checkedAt,
+        message: error instanceof Error ? error.message : 'Firestore client is offline.',
+      };
     }
+    return {
+      status: 'error',
+      latencyMs,
+      checkedAt,
+      message: error instanceof Error ? error.message : String(error || 'Firestore probe failed'),
+    };
   }
 }
 
@@ -154,15 +205,6 @@ if (typeof document !== 'undefined') {
         void enableNetwork(db).catch(() => {});
       }
     });
-  }
-
-  const globalWin = typeof window !== 'undefined' ? (window as unknown as { __bsdatabaseFirebaseConnTested?: boolean }) : null;
-  if (globalWin && !globalWin.__bsdatabaseFirebaseConnTested) {
-    globalWin.__bsdatabaseFirebaseConnTested = true;
-    window.setTimeout(() => {
-      if (isBrowserOffline() || isCloudQuotaCooldownActive()) return;
-      void testConnection();
-    }, 1500);
   }
 }
 

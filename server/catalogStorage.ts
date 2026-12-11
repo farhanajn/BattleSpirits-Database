@@ -23,7 +23,7 @@ export const MAX_RETAINED_SNAPSHOTS = 3;
 export interface ImportBatchJournalRecord {
   batchId: string;
   batchNumber: number;
-  status: 'started' | 'committed' | 'interrupted';
+  status: 'started' | 'committed' | 'interrupted' | 'rolled_back';
   cursorBefore: string | null;
   cursorAfter: string | null;
   plannedKeysCount: number;
@@ -33,6 +33,16 @@ export interface ImportBatchJournalRecord {
   remainingToImport?: number;
   reason?: string;
   timestamp: string;
+  initiatedByUid?: string;
+  initiatedByEmail?: string;
+  backupId?: string;
+  backupSha256?: string;
+  createdCardIds?: string[];
+  updatedCardIds?: string[];
+  createdSetCodes?: string[];
+  updatedSetCodes?: string[];
+  rolledBackAt?: string | null;
+  rollbackId?: string | null;
 }
 
 export interface ReconciliationSummary {
@@ -86,6 +96,8 @@ export interface StorageLayoutPaths {
   rejectedRecordsFile: string;
   snapshotsDir: string;
   recoveryReportFile: string;
+  backupsDir: string;
+  rollbackAuditFile: string;
 }
 
 interface CheckpointMetadataFile {
@@ -193,6 +205,8 @@ export function resolveStorageLayout(stateFilePath?: string): StorageLayoutPaths
     rejectedRecordsFile: path.join(storeDir, 'rejected-records.jsonl'),
     snapshotsDir: path.join(storeDir, 'snapshots'),
     recoveryReportFile: path.join(storeDir, 'last-recovery.json'),
+    backupsDir: path.join(storeDir, 'backups'),
+    rollbackAuditFile: path.join(storeDir, 'rollback-audit.jsonl'),
   };
 }
 
@@ -1096,13 +1110,14 @@ export function loadCatalogScanStateFromStorage(stateFilePath?: string): {
     }
   }
 
-  // Replay batch journal to verify committed vs interrupted batches
+  // Replay batch journal to verify committed vs interrupted vs rolled_back batches
   const batchById = new Map<
     string,
     {
       started?: ImportBatchJournalRecord;
       committed?: ImportBatchJournalRecord;
       interrupted?: ImportBatchJournalRecord;
+      rolled_back?: ImportBatchJournalRecord;
     }
   >();
   let maxBatchNumber = 0;
@@ -1125,6 +1140,8 @@ export function loadCatalogScanStateFromStorage(stateFilePath?: string): {
       totalCommittedProcessed += (b.addedCardsCount || 0) + (b.updatedMetadataCount || 0);
     } else if (b.status === 'interrupted') {
       slot.interrupted = b;
+    } else if (b.status === 'rolled_back') {
+      slot.rolled_back = b;
     }
     batchById.set(b.batchId, slot);
   }
@@ -1458,6 +1475,10 @@ export function beginImportBatchJournal(
     cursorBefore: string | null;
     cursorAfter: string | null;
     plannedKeysCount: number;
+    initiatedByUid?: string;
+    initiatedByEmail?: string;
+    backupId?: string;
+    backupSha256?: string;
   }
 ): ImportBatchJournalRecord {
   const layout = resolveStorageLayout(stateFilePath);
@@ -1474,6 +1495,10 @@ export function beginImportBatchJournal(
     cursorBefore: params.cursorBefore,
     cursorAfter: params.cursorAfter,
     plannedKeysCount: params.plannedKeysCount,
+    ...(params.initiatedByUid ? { initiatedByUid: params.initiatedByUid } : {}),
+    ...(params.initiatedByEmail ? { initiatedByEmail: params.initiatedByEmail } : {}),
+    ...(params.backupId ? { backupId: params.backupId } : {}),
+    ...(params.backupSha256 ? { backupSha256: params.backupSha256 } : {}),
     timestamp: new Date().toISOString(),
   };
   appendJsonlLines(layout.importBatchesFile, [record]);
@@ -1510,6 +1535,14 @@ export function commitCatalogImportBatchToStorage(params: {
   updatedMetadataCount: number;
   remainingToImport: number;
   createSnapshot?: boolean;
+  initiatedByUid?: string;
+  initiatedByEmail?: string;
+  backupId?: string;
+  backupSha256?: string;
+  createdCardIds?: string[];
+  updatedCardIds?: string[];
+  createdSetCodes?: string[];
+  updatedSetCodes?: string[];
 }): void {
   const layout = resolveStorageLayout(params.stateFilePath);
   ensureDir(layout.storeDir);
@@ -1615,6 +1648,22 @@ export function commitCatalogImportBatchToStorage(params: {
     updatedMetadataCount: params.updatedMetadataCount,
     failedCount: params.failedImports.length,
     remainingToImport: params.remainingToImport,
+    ...(params.initiatedByUid || params.batchJournal.initiatedByUid
+      ? { initiatedByUid: params.initiatedByUid || params.batchJournal.initiatedByUid }
+      : {}),
+    ...(params.initiatedByEmail || params.batchJournal.initiatedByEmail
+      ? { initiatedByEmail: params.initiatedByEmail || params.batchJournal.initiatedByEmail }
+      : {}),
+    ...(params.backupId || params.batchJournal.backupId
+      ? { backupId: params.backupId || params.batchJournal.backupId }
+      : {}),
+    ...(params.backupSha256 || params.batchJournal.backupSha256
+      ? { backupSha256: params.backupSha256 || params.batchJournal.backupSha256 }
+      : {}),
+    ...(params.createdCardIds ? { createdCardIds: params.createdCardIds } : {}),
+    ...(params.updatedCardIds ? { updatedCardIds: params.updatedCardIds } : {}),
+    ...(params.createdSetCodes ? { createdSetCodes: params.createdSetCodes } : {}),
+    ...(params.updatedSetCodes ? { updatedSetCodes: params.updatedSetCodes } : {}),
     timestamp: nowIso,
   };
   appendJsonlLines(layout.importBatchesFile, [committedRecord]);
