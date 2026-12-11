@@ -35,7 +35,7 @@ import {
   INITIAL_FILTER_STATE,
 } from '../src/utils/cardFilterNormalization.ts';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-global-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-global-test-'));
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });

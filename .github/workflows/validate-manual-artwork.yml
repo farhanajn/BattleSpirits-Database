@@ -1,4 +1,4 @@
-name: Validate Spiritsdex Manual Artwork URLs
+name: Validate BSDatabase Manual Artwork URLs
 
 on:
   schedule:
@@ -8,7 +8,7 @@ on:
 
 # Prevent overlapping scheduled or manual validation runs
 concurrency:
-  group: spiritsdex-manual-artwork-validation
+  group: bsdatabase-manual-artwork-validation
   cancel-in-progress: false
 
 permissions: {}
@@ -22,13 +22,13 @@ jobs:
     steps:
       - name: Trigger scheduled manual artwork validation on backend
         env:
-          BASE_URL: ${{ vars.SPIRITSDEX_VALIDATION_URL }}
+          BASE_URL: ${{ vars.BSDATABASE_VALIDATION_URL }}
           VALIDATION_CRON_SECRET: ${{ secrets.VALIDATION_CRON_SECRET }}
         run: |
           set -euo pipefail
 
           if [ -z "${BASE_URL}" ]; then
-            echo "::error::Missing GitHub repository variable SPIRITSDEX_VALIDATION_URL."
+            echo "::error::Missing GitHub repository variable BSDATABASE_VALIDATION_URL."
             exit 1
           fi
 
@@ -41,7 +41,7 @@ jobs:
           case "${CLEAN_URL}" in
             https://*) ;;
             *)
-              echo "::error::SPIRITSDEX_VALIDATION_URL must start with https://."
+              echo "::error::BSDATABASE_VALIDATION_URL must start with https://."
               exit 1
               ;;
           esac
@@ -92,6 +92,6 @@ jobs:
               unverified: s.unverified ?? 0
             }));
             if ((s.broken ?? 0) > 0) {
-              console.log(`::warning::Detected ${s.broken} broken manual artwork URL(s). Open Settings -> Manual Artwork URLs in Spiritsdex to inspect.`);
+              console.log(`::warning::Detected ${s.broken} broken manual artwork URL(s). Open Settings -> Manual Artwork URLs in BSDatabase to inspect.`);
             }
           ' "${RESP_FILE}"

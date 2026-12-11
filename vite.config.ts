@@ -21,8 +21,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'SpiritsDex — Battle Spirits Card Database',
-          short_name: 'SpiritsDex',
+          name: 'Battle Spirits Card Database',
+          short_name: 'BSDatabase',
           description:
             '100% Offline-ready Battle Spirits trading card game English database, deck builder, and card browser.',
           theme_color: '#F7F8FA',

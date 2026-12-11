@@ -1,6 +1,6 @@
 import { BattleSpiritsCard, ProductSet } from '../types/card';
 
-const DB_NAME = 'spiritsdex_offline_db';
+const DB_NAME = 'bsdatabase_offline_db';
 const DB_VERSION = 1;
 const STORE_CARDS = 'cards';
 const STORE_META = 'meta';

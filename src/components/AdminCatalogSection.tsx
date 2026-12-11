@@ -45,7 +45,7 @@ interface SourceCoverageBucketRow {
 
 interface CatalogOverview {
   totalWikiSetsDiscovered: number;
-  totalSetsInSpiritsdex: number;
+  totalSetsInBsDatabase: number;
   setsScanned: number;
   setsPending: number;
   setsFailed: number;
@@ -89,7 +89,7 @@ interface DiscoveredSetRow extends ProductSet {
   sources: string[];
   aliases?: string[];
   isNumberOnly: boolean;
-  inSpiritsdex: boolean;
+  inBsDatabase: boolean;
   scanStatus: 'pending' | 'scanning' | 'completed' | 'failed';
   lastScanAt: string | null;
   lastError: string | null;
@@ -1445,7 +1445,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                 {[
                   { label: 'Wiki Sets Discovered', val: overview?.totalWikiSetsDiscovered ?? 0 },
-                  { label: 'Sets in Spiritsdex', val: overview?.totalSetsInSpiritsdex ?? 0 },
+                  { label: 'Sets in BSDatabase', val: overview?.totalSetsInBsDatabase ?? 0 },
                   { label: 'Sets Scanned', val: overview?.setsScanned ?? 0 },
                   { label: 'Sets Pending', val: overview?.setsPending ?? 0 },
                   { label: 'Sets Failed', val: overview?.setsFailed ?? 0 },

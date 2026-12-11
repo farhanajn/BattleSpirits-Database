@@ -75,7 +75,7 @@ export async function createServerApp(
   const adminGuard = options?.adminMiddleware ?? requireAdminMiddleware;
 
   app.get('/api/health', (_req, res) => {
-    res.status(200).json({ ok: true, service: 'spiritsdex', timestamp: new Date().toISOString() });
+    res.status(200).json({ ok: true, service: 'BSdatabase', timestamp: new Date().toISOString() });
   });
 
   app.get('/api/wiki/directory', (_req, res) => {
@@ -1234,7 +1234,7 @@ function isDirectServerEntrypoint(): boolean {
   }
 }
 
-if (process.env.SPIRITSDEX_NO_LISTEN !== '1' && isDirectServerEntrypoint()) {
+if (process.env.BSDATABASE_NO_LISTEN !== '1' && isDirectServerEntrypoint()) {
   startServer().catch((err) => {
     console.error('Failed to start server:', err);
     process.exit(1);

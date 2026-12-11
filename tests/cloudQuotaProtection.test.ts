@@ -178,7 +178,7 @@ describe('Firestore Read/Write Quota Protection & Cooldown', () => {
       ],
       cards: [],
     };
-    localStorage.setItem('spiritsdex_published_catalog_cache_v1', JSON.stringify(fakeCachePayload));
+    localStorage.setItem('bsdatabase_published_catalog_cache_v1', JSON.stringify(fakeCachePayload));
 
     const freshRes = await fetchPublishedCatalogAdditions();
     assert.equal(freshRes.sets.length, 1);
@@ -186,7 +186,7 @@ describe('Firestore Read/Write Quota Protection & Cooldown', () => {
 
     // Even if cache is expired, active quota cooldown returns cached fallback instead of hitting Firestore
     localStorage.setItem(
-      'spiritsdex_published_catalog_cache_v1',
+      'bsdatabase_published_catalog_cache_v1',
       JSON.stringify({ ...fakeCachePayload, fetchedAt: 0 })
     );
     markCloudQuotaExhausted(60_000);

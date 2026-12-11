@@ -832,7 +832,7 @@ test('14. Client localStorage cache & normalizeCardForCatalog evict stale UI ico
     });
 
     store.set(
-      'spiritsdex_wiki_resolved_url_v2',
+      'bsdatabase_wiki_resolved_url_v2',
       JSON.stringify({
         [getCardLookupKey(badCard)]: {
           ok: true,
@@ -854,7 +854,7 @@ test('14. Client localStorage cache & normalizeCardForCatalog evict stale UI ico
     );
 
     store.set(
-      'spiritsdex_wiki_img_cache_v2',
+      'bsdatabase_wiki_img_cache_v2',
       JSON.stringify({
         '/api/wiki/image?file=Main1.png&fallback=BSC49-088': { s: 'loaded', t: nowTs },
         '/api/wiki/image?file=Six-color+core.png': { s: 'loaded', t: nowTs },
@@ -1243,7 +1243,7 @@ test('18. Unnormalized CardDetailSheet card with /api/wiki/image?file=Main1.png 
     resetWikiImageClientCachesForTests();
     const cleanUnnormCard = { ...unnormalizedCard, artworkImage: '' };
     store.set(
-      'spiritsdex_wiki_resolved_url_v2',
+      'bsdatabase_wiki_resolved_url_v2',
       JSON.stringify({
         [getCardLookupKey(cleanUnnormCard)]: {
           ok: true,

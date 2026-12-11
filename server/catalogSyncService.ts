@@ -107,7 +107,7 @@ export interface DiscoveredSetRecord extends ProductSet {
   cardNumberPrefix?: string;
   categorySweepTitles?: string[];
   isNumberOnly: boolean;
-  inSpiritsdex: boolean;
+  inBsDatabase: boolean;
   scanStatus: SetScanStatus;
   lastScanAt: string | null;
   lastError: string | null;
@@ -254,7 +254,7 @@ export interface CatalogDependencies {
 
 export interface CatalogOverviewSummary {
   totalWikiSetsDiscovered: number;
-  totalSetsInSpiritsdex: number;
+  totalSetsInBsDatabase: number;
   setsScanned: number;
   setsPending: number;
   setsFailed: number;
@@ -1006,7 +1006,7 @@ export function getActiveCatalogState(stateFilePath?: string): CatalogScanState 
     inMemoryStatePath = resolved;
     // Register any previously imported/discovered sets in active wikiService directory
     for (const s of Object.values(inMemoryState.sets)) {
-      if (s.inSpiritsdex || s.discoveredCount > 0) {
+      if (s.inBsDatabase || s.discoveredCount > 0) {
         upsertStoredSetMetadata(s);
       }
     }
@@ -1021,7 +1021,7 @@ export function resetCachedStateForTests(stateFilePath?: string): void {
   scanMutex = false;
 }
 
-function getBaselineSpiritsdexCards(deps?: CatalogDependencies): BattleSpiritsCard[] {
+function getBaselineBsDatabaseCards(deps?: CatalogDependencies): BattleSpiritsCard[] {
   if (deps?.existingCardsProvider) {
     return deps.existingCardsProvider();
   }
@@ -1272,7 +1272,7 @@ export function parseCardSetsIndexWikitext(
 
 /**
  * Discovers ALL Battle Spirits Wiki sets across index pages, paginated categories,
- * promo subpages, and existing Spiritsdex sets (preserving number-only sets).
+ * promo subpages, and existing BsDatabase sets (preserving number-only sets).
  */
 export async function discoverAllWikiSets(
   deps?: CatalogDependencies
@@ -1294,7 +1294,7 @@ export async function discoverAllWikiSets(
   const existingDirByCode = new Map(
     existingDirectory.map((s) => [s.setCode.toUpperCase(), s])
   );
-  const baselineCards = getBaselineSpiritsdexCards(deps);
+  const baselineCards = getBaselineBsDatabaseCards(deps);
   const baselineSetCodes = new Set(
     baselineCards.map((c) => (c.setCode || '').trim().toUpperCase()).filter(Boolean)
   );
@@ -1314,7 +1314,7 @@ export async function discoverAllWikiSets(
       categorySweepTitles?: string[];
     },
     sourceLabel: string,
-    inSpiritsdexHint: boolean
+    inBsDatabaseHint: boolean
   ) => {
     const rawCode = input.setCode.trim().toUpperCase();
     const aliasCanonical = resolveLegacyPromoHubAlias(rawCode, input.wikiTitle, input.scanSection);
@@ -1329,7 +1329,7 @@ export async function discoverAllWikiSets(
       (dirMatch?.name && dirMatch.name.trim()) ||
       code;
     const isNumOnly = isNumberOnlySetIdentifier(code, fallbackDisplayName);
-    const inDex = Boolean(inSpiritsdexHint || dirMatch || baselineSetCodes.has(code));
+    const inDex = Boolean(inBsDatabaseHint || dirMatch || baselineSetCodes.has(code));
     const resolvedCategory = input.category || dirMatch?.category || 'Booster';
     const resolvedCollectionType = classifySetSourceCollection({
       setCode: code,
@@ -1373,7 +1373,7 @@ export async function discoverAllWikiSets(
         ...(input.categorySweepTitles?.length ? { categorySweepTitles: input.categorySweepTitles } : {}),
         ...(aliasToRecord ? { aliases: [aliasToRecord] } : {}),
         isNumberOnly: isNumOnly,
-        inSpiritsdex: inDex,
+        inBsDatabase: inDex,
         scanStatus: 'pending',
         lastScanAt: null,
         lastError: null,
@@ -1429,24 +1429,24 @@ export async function discoverAllWikiSets(
             : existing.categorySweepTitles,
         ...(mergedAliases?.length ? { aliases: mergedAliases } : {}),
         isNumberOnly: isNumberOnlySetIdentifier(code, chosenName),
-        inSpiritsdex: existing.inSpiritsdex || inDex,
+        inBsDatabase: existing.inBsDatabase || inDex,
         sources: mergedSources,
       };
       discoveredByCode.set(code, updated);
     }
   };
 
-  // Seed existing Spiritsdex directory sets (so pre-existing + number-only sets stay represented)
+  // Seed existing BsDatabase directory sets (so pre-existing + number-only sets stay represented)
   for (const s of existingDirectory) {
     registerDiscovered(
       { ...s, wikiTitle: s.wikiTitle || s.setCode },
-      'spiritsdex:directory',
+      'bsdatabase:directory',
       true
     );
   }
   for (const code of baselineSetCodes) {
     if (!discoveredByCode.has(code)) {
-      registerDiscovered({ setCode: code, wikiTitle: code, name: code }, 'spiritsdex:cards', true);
+      registerDiscovered({ setCode: code, wikiTitle: code, name: code }, 'bsdatabase:cards', true);
     }
   }
 
@@ -1881,7 +1881,7 @@ export function evaluateIncompleteMetadata(card: BattleSpiritsCard, rawArtHint: 
 }
 
 /**
- * Builds deterministic index keys over existing Spiritsdex cards for 7-signal comparison.
+ * Builds deterministic index keys over existing BsDatabase cards for 7-signal comparison.
  */
 function buildComparisonIndex(existingCards: BattleSpiritsCard[]) {
   const byNumber = new Map<string, BattleSpiritsCard[]>();
@@ -2306,7 +2306,7 @@ export function classifyDiscoveredCard(
 }
 
 /**
- * Re-compares all currently discovered cards against Spiritsdex baseline + imported catalog
+ * Re-compares all currently discovered cards against BsDatabase baseline + imported catalog
  * and updates per-set counters.
  */
 export function compareCatalogWithWiki(deps?: CatalogDependencies): {
@@ -2314,7 +2314,7 @@ export function compareCatalogWithWiki(deps?: CatalogDependencies): {
   entries: DiscoveredCardEntry[];
 } {
   const state = getActiveCatalogState(deps?.stateFilePath);
-  const existingCards = getBaselineSpiritsdexCards(deps);
+  const existingCards = getBaselineBsDatabaseCards(deps);
   const index = buildComparisonIndex(existingCards);
 
   const dupCounts = new Map<string, number>();
@@ -2699,7 +2699,7 @@ export async function scanWikiSetByCode(
               wikiTitle: rawTitle,
             }),
             isNumberOnly: isNumberOnlySetIdentifier(subSetCode, rawTitle),
-            inSpiritsdex: false,
+            inBsDatabase: false,
             scanStatus: 'completed',
             lastScanAt: new Date().toISOString(),
             lastError: null,
@@ -2959,7 +2959,7 @@ export async function scanWikiSetByCode(
                 wikiTitle: setRec.wikiTitle,
               }),
               isNumberOnly: isNumberOnlySetIdentifier(effectiveSourceSet, effectiveSourceSet),
-              inSpiritsdex: false,
+              inBsDatabase: false,
               scanStatus: 'completed',
               lastScanAt: new Date().toISOString(),
               lastError: null,
@@ -3565,7 +3565,7 @@ export function validateCatalogImport(
   let willAddSets = 0;
   for (const code of selectedSetCodes) {
     const s = state.sets[code];
-    if (s && !s.inSpiritsdex) willAddSets++;
+    if (s && !s.inBsDatabase) willAddSets++;
   }
 
   return {
@@ -3637,7 +3637,7 @@ export function executeCatalogImport(
   const resolvedStatePath = resolveStateFilePath(deps?.stateFilePath);
   const state = getActiveCatalogState(resolvedStatePath);
   const validation = validateCatalogImport(options, deps);
-  const existingCards = getBaselineSpiritsdexCards(deps);
+  const existingCards = getBaselineBsDatabaseCards(deps);
   const existingById = new Map(existingCards.map((c) => [c.id, c]));
 
   const sortedSelectedKeys = validation.selectedKeys
@@ -3871,8 +3871,8 @@ export function executeCatalogImport(
     for (const code of touchedSets) {
       const s = state.sets[code];
       if (!s) continue;
-      if (!s.inSpiritsdex) {
-        s.inSpiritsdex = true;
+      if (!s.inBsDatabase) {
+        s.inBsDatabase = true;
         addedSetsCount++;
         setsDirty = true;
       }
@@ -4165,7 +4165,7 @@ export function reprocessCachedCatalogEntries(
           category: meta.category,
         }),
         isNumberOnly: isNumberOnlySetIdentifier(effectiveSet, effectiveSet),
-        inSpiritsdex: false,
+        inBsDatabase: false,
         scanStatus: 'completed',
         lastScanAt: new Date().toISOString(),
         lastError: null,
@@ -4478,7 +4478,7 @@ export async function reprocessAndRetryCatalogEntries(
               wikiTitle: targetTitle,
             }),
             isNumberOnly: isNumberOnlySetIdentifier(subSetCode, targetTitle),
-            inSpiritsdex: false,
+            inBsDatabase: false,
             scanStatus: 'completed',
             lastScanAt: nowIso,
             lastError: null,
@@ -4644,7 +4644,7 @@ export async function reprocessAndRetryCatalogEntries(
               wikiTitle: spec.sourcePageTitle,
             }),
             isNumberOnly: isNumberOnlySetIdentifier(childSet, childSet),
-            inSpiritsdex: false,
+            inBsDatabase: false,
             scanStatus: 'completed',
             lastScanAt: nowIso,
             lastError: null,
@@ -5157,7 +5157,7 @@ export function getCatalogOverview(deps?: CatalogDependencies): CatalogOverviewS
 
   return {
     totalWikiSetsDiscovered: setsList.length,
-    totalSetsInSpiritsdex: setsList.filter((s) => s.inSpiritsdex).length,
+    totalSetsInBsDatabase: setsList.filter((s) => s.inBsDatabase).length,
     setsScanned,
     setsPending,
     setsFailed,
@@ -5224,7 +5224,7 @@ export function getCatalogDashboardSnapshot(
     if (options.setFilter === 'number_only') {
       sets = sets.filter((s) => s.isNumberOnly);
     } else if (options.setFilter === 'missing_from_db') {
-      sets = sets.filter((s) => !s.inSpiritsdex || s.missingCount > 0);
+      sets = sets.filter((s) => !s.inBsDatabase || s.missingCount > 0);
     } else if (options.setFilter === 'promo_special') {
       sets = sets.filter((s) =>
         PROMO_SPECIAL_COLLECTION_TYPES.has(classifySetSourceCollection(s)) || s.category === 'Promo'
@@ -5277,7 +5277,7 @@ export function getImportedCatalogPayload(deps?: CatalogDependencies): {
   sets: ProductSet[];
 } {
   const state = getActiveCatalogState(deps?.stateFilePath);
-  const sets = Object.values(state.sets).filter((s) => s.inSpiritsdex);
+  const sets = Object.values(state.sets).filter((s) => s.inBsDatabase);
   const discoveredByKey = new Map<string, string>();
   for (const d of Object.values(state.discoveredCards || {})) {
     if (d.imported && d.importedAt) {
@@ -5422,7 +5422,7 @@ export async function discoverAllWikiCardsGlobal(
           wikiTitle: fallbackName || cleanCode,
         }),
         isNumberOnly: isNumberOnlySetIdentifier(cleanCode, fallbackName || cleanCode),
-        inSpiritsdex: false,
+        inBsDatabase: false,
         scanStatus: 'completed',
         lastScanAt: new Date().toISOString(),
         lastError: null,

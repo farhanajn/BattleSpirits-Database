@@ -21,7 +21,7 @@ import {
 import { parseSetTableRows, type WikiPageBundle } from '../server/wikiService.ts';
 import { createRequireAdminMiddleware } from '../server/middleware/adminAuth.ts';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-diag-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-diag-test-'));
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -278,7 +278,7 @@ describe('Catalog Reprocess & Retry Recoverable + Needs Review + Express API', (
         sources: ['Category:Limited Pack'],
         sourceCollectionType: 'promo_list',
         isNumberOnly: false,
-        inSpiritsdex: false,
+        inBsDatabase: false,
         scanStatus: 'completed',
         lastScanAt: '2026-11-27T00:00:00.000Z',
         lastError: null,
@@ -309,7 +309,7 @@ describe('Catalog Reprocess & Retry Recoverable + Needs Review + Express API', (
         sources: ['Promo'],
         sourceCollectionType: 'promo_list',
         isNumberOnly: false,
-        inSpiritsdex: false,
+        inBsDatabase: false,
         scanStatus: 'completed',
         lastScanAt: '2026-11-27T00:00:00.000Z',
         lastError: null,
@@ -340,7 +340,7 @@ describe('Catalog Reprocess & Retry Recoverable + Needs Review + Express API', (
         sources: ['BS54'],
         sourceCollectionType: 'regular_booster',
         isNumberOnly: false,
-        inSpiritsdex: true,
+        inBsDatabase: true,
         scanStatus: 'completed',
         lastScanAt: '2026-11-27T00:00:00.000Z',
         lastError: null,
@@ -371,7 +371,7 @@ describe('Catalog Reprocess & Retry Recoverable + Needs Review + Express API', (
         sources: ['BS72'],
         sourceCollectionType: 'regular_booster',
         isNumberOnly: false,
-        inSpiritsdex: true,
+        inBsDatabase: true,
         scanStatus: 'completed',
         lastScanAt: '2026-11-27T00:00:00.000Z',
         lastError: null,
@@ -732,7 +732,7 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
         sources: ['BS73'],
         sourceCollectionType: 'regular_booster',
         isNumberOnly: false,
-        inSpiritsdex: true,
+        inBsDatabase: true,
         scanStatus: 'completed',
         lastScanAt: '2026-11-27T00:00:00.000Z',
         lastError: null,

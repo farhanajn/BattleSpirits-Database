@@ -215,7 +215,7 @@ export function resolveValidationRuntimeStorage(overrideDir?: string): Validatio
     };
   }
 
-  const tmpFallbackDir = path.join(os.tmpdir(), 'spiritsdex-validation');
+  const tmpFallbackDir = path.join(os.tmpdir(), 'bsdatabase-validation');
   const tmpStateFile = path.join(tmpFallbackDir, VALIDATION_STATE_FILENAME);
   if (canWriteDirectory(tmpFallbackDir)) {
     const reason = cloudRunDeployed
@@ -710,7 +710,7 @@ async function probeHttpUrlWithRedirects(
         {
           method,
           redirect: 'manual',
-          headers: { 'User-Agent': 'SpiritsdexLinkValidator/1.0' },
+          headers: { 'User-Agent': 'BSDatabaseLinkValidator/1.0' },
         },
         timeoutMs,
         fetchFn
@@ -730,7 +730,7 @@ async function probeHttpUrlWithRedirects(
             method,
             redirect: 'manual',
             headers: {
-              'User-Agent': 'SpiritsdexLinkValidator/1.0',
+              'User-Agent': 'BSDatabaseLinkValidator/1.0',
               Range: 'bytes=0-0',
             },
           },

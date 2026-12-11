@@ -72,7 +72,7 @@ function makeBaseCard(overrides: Partial<BattleSpiritsCard> = {}): BattleSpirits
 }
 
 function makeTempEnv() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-repair-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-repair-test-'));
   const publicCardsJsonPath = path.join(dir, 'cards.json');
   const stateFilePath = path.join(dir, 'catalog-sync-state.json');
   const repairStatePath = path.join(dir, 'catalog-repair-state.json');

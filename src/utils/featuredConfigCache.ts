@@ -3,8 +3,8 @@ import { DEFAULT_FEATURED_MODE, type FeaturedCardsMode } from './featuredCards';
 export const SHARED_FEATURED_CONFIG_COLLECTION = 'appConfig';
 export const SHARED_FEATURED_CONFIG_DOC_ID = 'featuredCards';
 export const SHARED_FEATURED_CONFIG_PATH = `${SHARED_FEATURED_CONFIG_COLLECTION}/${SHARED_FEATURED_CONFIG_DOC_ID}`;
-export const SHARED_FEATURED_CONFIG_CACHE_KEY = 'spiritsdex_shared_featured_config_v1';
-export const SHARED_FEATURED_CONFIG_EVENT = 'spiritsdex:shared-featured-config';
+export const SHARED_FEATURED_CONFIG_CACHE_KEY = 'bsdatabase_shared_featured_config_v1';
+export const SHARED_FEATURED_CONFIG_EVENT = 'bsdatabase:shared-featured-config';
 
 export interface SharedFeaturedConfigState {
   mode: FeaturedCardsMode;

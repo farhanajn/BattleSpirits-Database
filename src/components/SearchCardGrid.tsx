@@ -226,7 +226,7 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
                       onNotify(
                         isAdmin && !adminLoading
                           ? 'Live Wiki preview — import via Settings > Admin Tools to add to decks'
-                          : 'Live Wiki preview — not yet imported into the Spiritsdex deck catalog'
+                          : 'Live Wiki preview — not yet imported into the Battle Spirits Database deck catalog'
                       )
                     }
                   />

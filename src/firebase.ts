@@ -102,9 +102,9 @@ async function testConnection() {
 
 function installFirestoreQuotaErrorWatcher(): void {
   if (typeof window === 'undefined' || typeof console === 'undefined') return;
-  const globalAny = window as unknown as { __spiritsdexFirestoreQuotaHook?: boolean };
-  if (globalAny.__spiritsdexFirestoreQuotaHook) return;
-  globalAny.__spiritsdexFirestoreQuotaHook = true;
+  const globalAny = window as unknown as { __bsdatabaseFirestoreQuotaHook?: boolean };
+  if (globalAny.__bsdatabaseFirestoreQuotaHook) return;
+  globalAny.__bsdatabaseFirestoreQuotaHook = true;
 
   const originalConsoleError = console.error.bind(console);
   console.error = (...args: unknown[]) => {
@@ -156,9 +156,9 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  const globalWin = typeof window !== 'undefined' ? (window as unknown as { __spiritsdexFirebaseConnTested?: boolean }) : null;
-  if (globalWin && !globalWin.__spiritsdexFirebaseConnTested) {
-    globalWin.__spiritsdexFirebaseConnTested = true;
+  const globalWin = typeof window !== 'undefined' ? (window as unknown as { __bsdatabaseFirebaseConnTested?: boolean }) : null;
+  if (globalWin && !globalWin.__bsdatabaseFirebaseConnTested) {
+    globalWin.__bsdatabaseFirebaseConnTested = true;
     window.setTimeout(() => {
       if (isBrowserOffline() || isCloudQuotaCooldownActive()) return;
       void testConnection();

@@ -55,8 +55,8 @@ interface CachedSequentialEntry {
   expiresAt: number;
 }
 
-const STORAGE_KEY = 'spiritsdex_wiki_img_cache_v2';
-const RESOLVED_URL_STORAGE_KEY = 'spiritsdex_wiki_resolved_url_v2';
+const STORAGE_KEY = 'bsdatabase_wiki_img_cache_v2';
+const RESOLVED_URL_STORAGE_KEY = 'bsdatabase_wiki_resolved_url_v2';
 const LOADED_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const ERROR_TTL_MS = 1000 * 60 * 5; // 5 minutes
 const SESSION_FAIL_TTL_MS = 1000 * 60 * 15; // 15 minutes within active session

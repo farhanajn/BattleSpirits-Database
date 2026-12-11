@@ -1,4 +1,4 @@
-const QUOTA_COOLDOWN_STORAGE_KEY = 'spiritsdex_firestore_quota_cooldown_until_v1';
+const QUOTA_COOLDOWN_STORAGE_KEY = 'bsdatabase_firestore_quota_cooldown_until_v1';
 const MIN_COOLDOWN_MS = 30 * 60 * 1000;
 const FALLBACK_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const MAX_COOLDOWN_MS = 24 * 60 * 60 * 1000 + 60 * 1000;

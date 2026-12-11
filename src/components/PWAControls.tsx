@@ -18,7 +18,7 @@ export const PWAInstallButton: React.FC = () => {
         type="button"
         onClick={install}
         className="min-h-[36px] lg:min-h-[40px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-red-700 transition-colors cursor-pointer"
-        aria-label="Install SpiritsDex app for offline access"
+        aria-label="Install Battle Spirits Database app for offline access"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden sm:inline">Install App</span>
@@ -34,7 +34,7 @@ export const PWAInstallButton: React.FC = () => {
           type="button"
           onClick={() => setShowIOSGuide(true)}
           className="min-h-[36px] lg:min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-slate-50 transition-colors cursor-pointer"
-          aria-label="How to install SpiritsDex on iOS"
+          aria-label="How to install Battle Spirits Database on iOS"
         >
           <Smartphone className="w-3.5 h-3.5 shrink-0 text-red-600" />
           <span className="hidden sm:inline">Install on iOS</span>
@@ -60,7 +60,7 @@ export const PWAInstallButton: React.FC = () => {
                     id="ios-install-title"
                     className="font-display text-base font-bold text-slate-900"
                   >
-                    Install SpiritsDex on iOS
+                    Install Battle Spirits Database on iOS
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Save to your Home Screen for offline card &amp; deck browsing.

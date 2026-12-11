@@ -155,7 +155,7 @@ export function resolveCatalogRuntimeDir(overrideDir?: string): string {
     return path.resolve(overrideDir.trim());
   }
   const envDir =
-    process.env.SPIRITSDEX_RUNTIME_DIR?.trim() || process.env.CATALOG_RUNTIME_DIR?.trim();
+    process.env.BSDATABASE_RUNTIME_DIR?.trim() || process.env.CATALOG_RUNTIME_DIR?.trim();
   if (envDir) {
     return path.resolve(envDir);
   }
@@ -1059,8 +1059,8 @@ export function loadCatalogScanStateFromStorage(stateFilePath?: string): {
     }
     if (entry.imported) {
       const code = entry.sourceSetCode;
-      if (state.sets[code] && !state.sets[code].inSpiritsdex) {
-        state.sets[code].inSpiritsdex = true;
+      if (state.sets[code] && !state.sets[code].inBsDatabase) {
+        state.sets[code].inBsDatabase = true;
       }
     }
   }
@@ -1257,7 +1257,7 @@ function computeSetsFingerprint(sets: Record<string, DiscoveredSetRecord>): stri
   for (const k of keys) {
     const s = sets[k];
     hash.update(
-      `${k}|${s.scanStatus}|${s.inSpiritsdex ? 1 : 0}|${s.discoveredCount}|${s.existingCount}|${s.missingCount}|${s.updatedCount}|${s.lastScanAt || ''};`
+      `${k}|${s.scanStatus}|${s.inBsDatabase ? 1 : 0}|${s.discoveredCount}|${s.existingCount}|${s.missingCount}|${s.updatedCount}|${s.lastScanAt || ''};`
     );
   }
   return hash.digest('hex');

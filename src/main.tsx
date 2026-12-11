@@ -10,7 +10,7 @@ if (typeof window !== 'undefined') {
         registerSW({
           immediate: true,
           onOfflineReady() {
-            window.dispatchEvent(new CustomEvent('spiritsdex:offline-ready'));
+            window.dispatchEvent(new CustomEvent('bsdatabase:offline-ready'));
           },
           onRegisterError(error) {
             console.warn('Service worker registration skipped or failed:', error);

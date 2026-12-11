@@ -326,7 +326,7 @@ export function selectRandomFeaturedCards(
   const rng =
     options.rng ??
     createDeterministicRng(
-      `spiritsdex:featured:random:v3|${rotationWindow.dateKey}|${format}`
+      `bsdatabase:featured:random:v3|${rotationWindow.dateKey}|${format}`
     );
 
   let pool = collectEligibleFormatPool(cards, format, {

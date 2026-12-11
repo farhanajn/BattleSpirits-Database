@@ -330,9 +330,9 @@ function buildUrlSearch(tab: AppTab, filters: FilterState): string {
   return str ? `?${str}` : '';
 }
 
-const STORAGE_DECKS_KEY = 'spiritsdex_decks_v1';
-const STORAGE_ACTIVE_DECK_KEY = 'spiritsdex_active_deck_v1';
-const STORAGE_WIKI_CARDS_KEY = 'spiritsdex_wiki_cards_v5';
+const STORAGE_DECKS_KEY = 'bsdatabase_decks_v1';
+const STORAGE_ACTIVE_DECK_KEY = 'bsdatabase_active_deck_v1';
+const STORAGE_WIKI_CARDS_KEY = 'bsdatabase_wiki_cards_v5';
 const BUNDLED_CARD_ID_SET = new Set(BATTLE_SPIRITS_CARDS.map((c) => c.id));
 const BUNDLED_CARD_BY_ID = new Map(BATTLE_SPIRITS_CARDS.map((c) => [c.id, c]));
 
@@ -2424,7 +2424,7 @@ export default function App({
   useEffect(() => {
     const handleOfflineReady = () => {
       try {
-        const flagKey = 'spiritsdex_sw_cached_notified_v1';
+        const flagKey = 'bsdatabase_sw_cached_notified_v1';
         if (!localStorage.getItem(flagKey)) {
           localStorage.setItem(flagKey, '1');
           setToastMsg('Core card database cached for offline browsing');
@@ -2433,8 +2433,8 @@ export default function App({
         setToastMsg('Core card database cached for offline browsing');
       }
     };
-    window.addEventListener('spiritsdex:offline-ready', handleOfflineReady);
-    return () => window.removeEventListener('spiritsdex:offline-ready', handleOfflineReady);
+    window.addEventListener('bsdatabase:offline-ready', handleOfflineReady);
+    return () => window.removeEventListener('bsdatabase:offline-ready', handleOfflineReady);
   }, []);
 
   useEffect(() => {
@@ -3700,7 +3700,7 @@ export default function App({
                               showToast(
                                 isAdmin && !adminLoading
                                   ? 'Live Wiki preview — import via Settings > Admin Tools to add to decks'
-                                  : 'Live Wiki preview — not yet imported into the Spiritsdex deck catalog'
+                                  : 'Live Wiki preview — not yet imported into the Battle Spirits Database deck catalog'
                               )
                             }
                           />

@@ -1,6 +1,6 @@
 import type { BattleSpiritsCard, CardColor, GameFormat, ProductSet, SetCategory } from '../types/card.ts';
 
-const FAST_SET_CACHE_KEY = 'spiritsdex_set_metadata_v1';
+const FAST_SET_CACHE_KEY = 'bsdatabase_set_metadata_v1';
 const GENERIC_NAME_RE =
   /^(?:Booster Set |Starter \/ Mega Deck |Standard (?:Booster|Entry \/ Starter Deck) |Collab Booster |Supplementary Set |Premium (?:Bandai Set|Card Set) )/i;
 const GENERIC_RELEASE_DATE_RE =

@@ -20,7 +20,7 @@ import {
 } from '../server/catalogSyncService.ts';
 import { extractPromoSectionsAndLinkedSets } from '../server/wikiService.ts';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-promo-alias-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-promo-alias-'));
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -48,7 +48,7 @@ function makeSetRecord(
     sources: ['wiki:hub:Promo Cards'],
     sourceCollectionType: 'promo_list',
     isNumberOnly: false,
-    inSpiritsdex: true,
+    inBsDatabase: true,
     scanStatus: 'pending',
     lastScanAt: null,
     lastError: null,

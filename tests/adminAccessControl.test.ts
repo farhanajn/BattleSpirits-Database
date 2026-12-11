@@ -319,7 +319,7 @@ describe('Admin Access Control & Fail-Closed Authorization', () => {
           nowFn: () => Date.parse('2026-11-23T00:00:00Z'),
           fetchFn: async () => new Response('', { status: 200 }),
           mappingsProvider: () => [],
-          stateFilePath: `/tmp/spiritsdex-admin-test-val-${Date.now()}.json`,
+          stateFilePath: `/tmp/bsdatabase-admin-test-val-${Date.now()}.json`,
         },
       })
     );
@@ -413,7 +413,7 @@ describe('Admin Access Control & Fail-Closed Authorization', () => {
           aud: projectId,
           iss: `https://securetoken.google.com/${projectId}`,
           sub: 'claim-admin-uid',
-          email: 'ops@spiritsdex.app',
+          email: 'ops@bsdatabase.app',
           email_verified: true,
           admin: true,
           auth_time: nowSec - 60,

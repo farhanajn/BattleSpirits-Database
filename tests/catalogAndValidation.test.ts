@@ -62,7 +62,7 @@ import {
   type WikiPageBundle,
 } from '../server/wikiService.ts';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-test-'));
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1502,7 +1502,7 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
 
   it('separates VALIDATION_RUNTIME_DIR, preserves workspace .runtime/catalog-sync, falls back to /tmp in Cloud Run, and survives unwritable storage non-fatally', () => {
     const savedValidationDir = process.env.VALIDATION_RUNTIME_DIR;
-    const savedCatalogDir = process.env.SPIRITSDEX_RUNTIME_DIR;
+    const savedCatalogDir = process.env.BSDATABASE_RUNTIME_DIR;
     const savedKService = process.env.K_SERVICE;
     const savedKRevision = process.env.K_REVISION;
 
@@ -1518,7 +1518,7 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
     };
 
     try {
-      delete process.env.SPIRITSDEX_RUNTIME_DIR;
+      delete process.env.BSDATABASE_RUNTIME_DIR;
       resetValidationStorageWarningsForTests();
 
       // 1. Explicit VALIDATION_RUNTIME_DIR separates validation storage without moving catalog checkpoints
@@ -1549,7 +1549,7 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
       assert.equal(wsStorage.writable, true);
       assert.ok(wsStorage.dir.endsWith(path.join('.runtime', 'catalog-sync')));
 
-      // 3. Deployed Cloud Run falls back to /tmp/spiritsdex-validation (marked temporary, catalog dir untouched)
+      // 3. Deployed Cloud Run falls back to /tmp/bsdatabase-validation (marked temporary, catalog dir untouched)
       process.env.K_SERVICE = 'bsdatabase';
       process.env.K_REVISION = 'bsdatabase-00001-56n';
       resetValidationStorageWarningsForTests();
@@ -1557,13 +1557,13 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
       assert.equal(cloudRunStorage.source, 'tmp_fallback');
       assert.equal(cloudRunStorage.isTemporary, true);
       assert.equal(cloudRunStorage.writable, true);
-      assert.equal(cloudRunStorage.dir, path.join(os.tmpdir(), 'spiritsdex-validation'));
+      assert.equal(cloudRunStorage.dir, path.join(os.tmpdir(), 'bsdatabase-validation'));
       assert.ok(
         resolveCatalogRuntimeDir().endsWith(path.join('.runtime', 'catalog-sync')),
         'Cloud Run validation fallback must never redirect catalog checkpoints to /tmp'
       );
       assert.ok(
-        capturedWarnings.some((w) => w.includes('spiritsdex-validation') && w.includes('ephemeral')),
+        capturedWarnings.some((w) => w.includes('bsdatabase-validation') && w.includes('ephemeral')),
         'Logs explicit warning when using temporary /tmp validation directory'
       );
 
@@ -1592,8 +1592,8 @@ describe('Manual Artwork URL Background & Manual Validation (All 13 Required Cas
       console.warn = origWarn;
       if (savedValidationDir !== undefined) process.env.VALIDATION_RUNTIME_DIR = savedValidationDir;
       else delete process.env.VALIDATION_RUNTIME_DIR;
-      if (savedCatalogDir !== undefined) process.env.SPIRITSDEX_RUNTIME_DIR = savedCatalogDir;
-      else delete process.env.SPIRITSDEX_RUNTIME_DIR;
+      if (savedCatalogDir !== undefined) process.env.BSDATABASE_RUNTIME_DIR = savedCatalogDir;
+      else delete process.env.BSDATABASE_RUNTIME_DIR;
       if (savedKService !== undefined) process.env.K_SERVICE = savedKService;
       else delete process.env.K_SERVICE;
       if (savedKRevision !== undefined) process.env.K_REVISION = savedKRevision;

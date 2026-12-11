@@ -263,7 +263,7 @@ function normalizeValidFormats(raw: unknown): GameFormat[] {
   return unique.length > 0 ? unique.slice(0, 4) : ['Eternal'];
 }
 
-const PUBLISHED_CATALOG_CACHE_KEY = 'spiritsdex_published_catalog_cache_v1';
+const PUBLISHED_CATALOG_CACHE_KEY = 'bsdatabase_published_catalog_cache_v1';
 const PUBLISHED_CATALOG_CACHE_TTL_MS = 30 * 60 * 1000;
 
 interface PublishedCatalogCachePayload {

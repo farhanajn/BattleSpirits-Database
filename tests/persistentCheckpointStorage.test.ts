@@ -93,7 +93,7 @@ function makeDiscoveredEntry(
 describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', () => {
   const tmpRoots: string[] = [];
 
-  const createTempDir = (prefix = 'spiritsdex-checkpoint-test-'): string => {
+  const createTempDir = (prefix = 'bsdatabase-checkpoint-test-'): string => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     tmpRoots.push(dir);
     return dir;
@@ -111,9 +111,9 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
   });
 
   it('defaults runtime paths to persistent /app/applet/.runtime/catalog-sync and never fabricates wiped /tmp progress', () => {
-    const savedEnv1 = process.env.SPIRITSDEX_RUNTIME_DIR;
+    const savedEnv1 = process.env.BSDATABASE_RUNTIME_DIR;
     const savedEnv2 = process.env.CATALOG_RUNTIME_DIR;
-    delete process.env.SPIRITSDEX_RUNTIME_DIR;
+    delete process.env.BSDATABASE_RUNTIME_DIR;
     delete process.env.CATALOG_RUNTIME_DIR;
 
     try {
@@ -131,7 +131,7 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
       assert.equal(state.importProgress?.lastCursor, null);
       assert.equal(state.discoveryCheckpoints?.completed, false);
     } finally {
-      if (savedEnv1 !== undefined) process.env.SPIRITSDEX_RUNTIME_DIR = savedEnv1;
+      if (savedEnv1 !== undefined) process.env.BSDATABASE_RUNTIME_DIR = savedEnv1;
       if (savedEnv2 !== undefined) process.env.CATALOG_RUNTIME_DIR = savedEnv2;
     }
   });
@@ -222,7 +222,7 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
       wikiUrl: '',
       sources: ['test'],
       isNumberOnly: false,
-      inSpiritsdex: false,
+      inBsDatabase: false,
       scanStatus: 'completed',
       lastScanAt: new Date().toISOString(),
       lastError: null,

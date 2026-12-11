@@ -319,7 +319,7 @@ describe('Phase 1 Reliability & Security Hardening', () => {
   });
 
   test('manualUrlValidator blocks SSRF direct URLs, unsafe redirects, and clamps tampered rehydrate fields', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-p1-val-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-p1-val-'));
     const stateFilePath = path.join(tmpDir, 'validation.json');
     try {
       const mappingDirect = {
@@ -466,7 +466,7 @@ describe('Phase 1 Reliability & Security Hardening', () => {
   });
 
   test('Admin job mutexes block overlapping discovery/reprocess/repair runs with clean error and release in finally', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-p1-mutex-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-p1-mutex-'));
     try {
       let releaseFirstSetDiscovery!: () => void;
       const firstSetGate = new Promise<void>((resolve) => {
@@ -559,7 +559,7 @@ describe('Phase 1 Reliability & Security Hardening', () => {
   });
 
   test('inspectServerStartupConfig warns/errors cleanly without leaking secret values', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiritsdex-p1-startup-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-p1-startup-'));
     try {
       const distDir = path.join(tmpDir, 'dist');
       fs.mkdirSync(distDir, { recursive: true });
