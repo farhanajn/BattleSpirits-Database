@@ -7,6 +7,7 @@ import {
   type CatalogBackupDocRecord,
   type CatalogImportBatchRecord,
   type CatalogRollbackAuditRecord,
+  type CatalogRollbackConflictDetail,
   buildCatalogBackupBundle,
   canonicalJsonStringify,
   isValidCatalogDocId,
@@ -22,6 +23,7 @@ import {
   type ImportBatchJournalRecord,
 } from './catalogStorage.ts';
 import {
+  computeRuntimeDocumentSha256,
   getActiveCatalogState,
   resolveStateFilePath,
   saveCatalogScanState,
@@ -149,38 +151,101 @@ export async function createRuntimeCatalogBackup(options?: {
   return { bundle, verification, backupFilePath };
 }
 
+const VALID_SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+function hasCompleteInterruptedBatchProvenance(
+  rec: ImportBatchJournalRecord,
+  expectedProjectId: string,
+  expectedDatabaseId: string
+): boolean {
+  const createdCards = Array.isArray(rec.createdCardIds) ? rec.createdCardIds : [];
+  const updatedCards = Array.isArray(rec.updatedCardIds) ? rec.updatedCardIds : [];
+  const createdSets = Array.isArray(rec.createdSetCodes) ? rec.createdSetCodes : [];
+  const updatedSets = Array.isArray(rec.updatedSetCodes) ? rec.updatedSetCodes : [];
+  const totalCommitted =
+    createdCards.length + updatedCards.length + createdSets.length + updatedSets.length;
+  if (totalCommitted === 0) return false;
+  if (!rec.initiatedByUid || !isValidCatalogDocId(rec.initiatedByUid)) return false;
+  if (!rec.backupId || !isValidCatalogDocId(rec.backupId)) return false;
+  if (!rec.backupSha256 || !VALID_SHA256_HEX_RE.test(rec.backupSha256)) return false;
+  if (rec.projectId && rec.projectId !== expectedProjectId) return false;
+  if (rec.databaseId && rec.databaseId !== expectedDatabaseId) return false;
+
+  const cardHashes = rec.postImportCardHashes || {};
+  const setHashes = rec.postImportSetHashes || {};
+  for (const id of [...createdCards, ...updatedCards]) {
+    if (!VALID_SHA256_HEX_RE.test(String(cardHashes[id] || ''))) {
+      return false;
+    }
+  }
+  for (const code of [...createdSets, ...updatedSets]) {
+    if (!VALID_SHA256_HEX_RE.test(String(setHashes[code] || ''))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function loadRecordedImportBatch(
   batchId: string,
-  stateFilePath?: string
+  stateFilePath?: string,
+  options?: {
+    expectedProjectId?: string;
+    expectedDatabaseId?: string;
+  }
 ): CatalogImportBatchRecord | null {
   const resolvedStatePath = resolveStateFilePath(stateFilePath);
   const layout = resolveStorageLayout(resolvedStatePath);
   if (!fs.existsSync(layout.importBatchesFile)) return null;
 
+  const expectedProjectId = options?.expectedProjectId || DEFAULT_PROJECT_ID;
+  const expectedDatabaseId = options?.expectedDatabaseId || DEFAULT_DATABASE_ID;
+
+  let started: ImportBatchJournalRecord | null = null;
+  let interrupted: ImportBatchJournalRecord | null = null;
   let committed: ImportBatchJournalRecord | null = null;
   let rolledBack: ImportBatchJournalRecord | null = null;
 
   for (const rec of iterateJsonlFile<ImportBatchJournalRecord>(layout.importBatchesFile)) {
     if (!rec || rec.batchId !== batchId) continue;
-    if (rec.status === 'committed') committed = rec;
+    if (rec.status === 'started') started = rec;
+    else if (rec.status === 'interrupted') interrupted = rec;
+    else if (rec.status === 'committed') committed = rec;
     else if (rec.status === 'rolled_back') rolledBack = rec;
   }
 
-  const chosen = rolledBack || committed;
+  let chosen: ImportBatchJournalRecord | null = null;
+  if (rolledBack) {
+    chosen = rolledBack;
+  } else if (committed) {
+    chosen = committed;
+  } else if (
+    interrupted &&
+    hasCompleteInterruptedBatchProvenance(interrupted, expectedProjectId, expectedDatabaseId)
+  ) {
+    chosen = interrupted;
+  }
+
   if (!chosen) return null;
 
   return {
     batchId: chosen.batchId,
     initiatedByUid: chosen.initiatedByUid || '',
     initiatedByEmail: chosen.initiatedByEmail,
-    createdAt: committed?.timestamp || chosen.timestamp,
+    projectId: chosen.projectId ?? committed?.projectId ?? started?.projectId,
+    databaseId: chosen.databaseId ?? committed?.databaseId ?? started?.databaseId,
+    createdAt: started?.timestamp || committed?.timestamp || chosen.timestamp,
     status: chosen.status,
     backupId: chosen.backupId,
     backupSha256: chosen.backupSha256,
+    roundIndex: chosen.roundIndex,
+    previousBatchId: chosen.previousBatchId,
     createdCardIds: Array.isArray(chosen.createdCardIds) ? chosen.createdCardIds : [],
     updatedCardIds: Array.isArray(chosen.updatedCardIds) ? chosen.updatedCardIds : [],
     createdSetCodes: Array.isArray(chosen.createdSetCodes) ? chosen.createdSetCodes : [],
     updatedSetCodes: Array.isArray(chosen.updatedSetCodes) ? chosen.updatedSetCodes : [],
+    postImportCardHashes: chosen.postImportCardHashes ?? committed?.postImportCardHashes,
+    postImportSetHashes: chosen.postImportSetHashes ?? committed?.postImportSetHashes,
     rolledBackAt: rolledBack?.rolledBackAt ?? chosen.rolledBackAt ?? null,
     rollbackId: rolledBack?.rollbackId ?? chosen.rollbackId ?? null,
   };
@@ -196,6 +261,85 @@ export function loadRuntimeBackupFromDisk(
   if (!fs.existsSync(filePath)) return null;
   const raw = fs.readFileSync(filePath, 'utf8');
   return JSON.parse(raw) as CatalogBackupBundle;
+}
+
+export class RuntimeBackupProvenanceError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'RuntimeBackupProvenanceError';
+    this.statusCode = statusCode;
+  }
+}
+
+export async function validateRuntimeBackupProvenanceForImport(params: {
+  backupId?: string | null;
+  backupSha256?: string | null;
+  stateFilePath?: string;
+  projectId?: string;
+  databaseId?: string;
+}): Promise<{
+  bundle: CatalogBackupBundle;
+  projectId: string;
+  databaseId: string;
+}> {
+  const projectId = params.projectId || DEFAULT_PROJECT_ID;
+  const databaseId = params.databaseId || DEFAULT_DATABASE_ID;
+  const cleanBackupId = String(params.backupId || '').trim();
+  const cleanBackupSha = String(params.backupSha256 || '').trim().toLowerCase();
+
+  if (!cleanBackupId || !isValidCatalogDocId(cleanBackupId)) {
+    throw new RuntimeBackupProvenanceError(
+      'Import refused: valid pre-import backupId provenance is required.',
+      400
+    );
+  }
+  if (!cleanBackupSha || !VALID_SHA256_HEX_RE.test(cleanBackupSha)) {
+    throw new RuntimeBackupProvenanceError(
+      'Import refused: valid 64-character SHA-256 backupSha256 provenance is required.',
+      400
+    );
+  }
+
+  let bundle: CatalogBackupBundle | null = null;
+  try {
+    bundle = loadRuntimeBackupFromDisk(cleanBackupId, params.stateFilePath);
+  } catch (err) {
+    throw new RuntimeBackupProvenanceError(
+      `Import refused: ${err instanceof Error ? err.message : 'invalid backupId'}`,
+      400
+    );
+  }
+
+  if (!bundle) {
+    throw new RuntimeBackupProvenanceError(
+      `Import refused: runtime backup "${cleanBackupId}" does not exist on disk.`,
+      400
+    );
+  }
+
+  const verification = await verifyCatalogBackupBundle(bundle, {
+    expectedProjectId: projectId,
+    expectedDatabaseId: databaseId,
+    expectedSource: 'runtime_overlay',
+  });
+  if (!verification.valid) {
+    throw new RuntimeBackupProvenanceError(
+      `Import refused: runtime backup "${cleanBackupId}" failed integrity verification (${verification.errors.join(
+        '; '
+      )}).`,
+      400
+    );
+  }
+  if (bundle.manifest.payloadSha256.toLowerCase() !== cleanBackupSha) {
+    throw new RuntimeBackupProvenanceError(
+      `Import refused: backupSha256 mismatch for "${cleanBackupId}".`,
+      409
+    );
+  }
+
+  return { bundle, projectId, databaseId };
 }
 
 export class SelectiveRollbackError extends Error {
@@ -278,7 +422,10 @@ export async function executeRuntimeCatalogRollback(params: {
     appendRejectedAudit('Rollback refused: verified Admin identity is required.', 403);
   }
 
-  const batch = loadRecordedImportBatch(params.batchId, resolvedStatePath);
+  const batch = loadRecordedImportBatch(params.batchId, resolvedStatePath, {
+    expectedProjectId: projectId,
+    expectedDatabaseId: databaseId,
+  });
   if (!batch) {
     appendRejectedAudit(`Rollback refused: recorded import batch "${params.batchId}" was not found.`, 404);
   }
@@ -322,18 +469,221 @@ export async function executeRuntimeCatalogRollback(params: {
   const state = getActiveCatalogState(resolvedStatePath);
   const baselineIds = getBaselineCardsJsonIds();
 
-  const deletedCardIds: string[] = [];
-  const restoredCardIds: string[] = [];
-  const deletedSetCodes: string[] = [];
-  const restoredSetCodes: string[] = [];
+  // Verify post-import document state hashes BEFORE executing any runtime deletes or restores.
+  const conflicts: CatalogRollbackConflictDetail[] = [];
+  const batchCardHashes = batch!.postImportCardHashes || {};
+  const batchSetHashes = batch!.postImportSetHashes || {};
+  const cardsToDeleteOps: string[] = [];
+  const cardsToRestoreOps: CatalogBackupDocRecord[] = [];
+  const setsToDeleteOps: string[] = [];
+  const setsToRestoreOps: CatalogBackupDocRecord[] = [];
   const skippedCardIds: string[] = [];
   const skippedSetCodes: string[] = [];
 
   for (const cardId of plan.cardsToDelete) {
-    if (!state.importedCards[cardId]) {
+    const expectedHash = batchCardHashes[cardId];
+    if (!expectedHash) {
+      conflicts.push({
+        entityType: 'card',
+        id: cardId,
+        reason: `importedCards/${cardId}: batch manifest is missing recorded post-import SHA-256 hash.`,
+      });
+      continue;
+    }
+    const current = state.importedCards[cardId];
+    if (!current) {
       skippedCardIds.push(cardId);
       continue;
     }
+    const actualHash = computeRuntimeDocumentSha256(
+      current as unknown as Record<string, unknown>
+    );
+    if (actualHash !== expectedHash) {
+      conflicts.push({
+        entityType: 'card',
+        id: cardId,
+        reason: `importedCards/${cardId} was modified after batch commit (expected ${expectedHash.slice(
+          0,
+          12
+        )}, actual ${actualHash.slice(0, 12)}).`,
+        expectedHash,
+        actualHash,
+      });
+      continue;
+    }
+    cardsToDeleteOps.push(cardId);
+  }
+
+  for (const backupDoc of plan.cardsToRestore) {
+    const expectedHash = batchCardHashes[backupDoc.id];
+    if (!expectedHash) {
+      conflicts.push({
+        entityType: 'card',
+        id: backupDoc.id,
+        reason: `importedCards/${backupDoc.id}: batch manifest is missing recorded post-import SHA-256 hash.`,
+      });
+      continue;
+    }
+    const current = state.importedCards[backupDoc.id];
+    if (!current) {
+      conflicts.push({
+        entityType: 'card',
+        id: backupDoc.id,
+        reason: `importedCards/${backupDoc.id} was concurrently deleted after batch commit; refusing restore overwrite.`,
+        expectedHash,
+      });
+      continue;
+    }
+    if (
+      canonicalJsonStringify(normalizeForDeterministicJson(current)) ===
+      canonicalJsonStringify(normalizeForDeterministicJson(backupDoc.data))
+    ) {
+      skippedCardIds.push(backupDoc.id);
+      continue;
+    }
+    const actualHash = computeRuntimeDocumentSha256(
+      current as unknown as Record<string, unknown>
+    );
+    if (actualHash !== expectedHash) {
+      conflicts.push({
+        entityType: 'card',
+        id: backupDoc.id,
+        reason: `importedCards/${backupDoc.id} was modified after batch commit (expected ${expectedHash.slice(
+          0,
+          12
+        )}, actual ${actualHash.slice(0, 12)}).`,
+        expectedHash,
+        actualHash,
+      });
+      continue;
+    }
+    cardsToRestoreOps.push(backupDoc);
+  }
+
+  for (const setCode of plan.setsToDelete) {
+    const expectedHash = batchSetHashes[setCode];
+    if (!expectedHash) {
+      conflicts.push({
+        entityType: 'set',
+        id: setCode,
+        reason: `sets/${setCode}: batch manifest is missing recorded post-import SHA-256 hash.`,
+      });
+      continue;
+    }
+    const current = state.sets[setCode];
+    if (!current) {
+      skippedSetCodes.push(setCode);
+      continue;
+    }
+    const actualHash = computeRuntimeDocumentSha256(
+      current as unknown as Record<string, unknown>
+    );
+    if (actualHash !== expectedHash) {
+      conflicts.push({
+        entityType: 'set',
+        id: setCode,
+        reason: `sets/${setCode} was modified after batch commit (expected ${expectedHash.slice(
+          0,
+          12
+        )}, actual ${actualHash.slice(0, 12)}).`,
+        expectedHash,
+        actualHash,
+      });
+      continue;
+    }
+    setsToDeleteOps.push(setCode);
+  }
+
+  for (const backupDoc of plan.setsToRestore) {
+    const expectedHash = batchSetHashes[backupDoc.id];
+    if (!expectedHash) {
+      conflicts.push({
+        entityType: 'set',
+        id: backupDoc.id,
+        reason: `sets/${backupDoc.id}: batch manifest is missing recorded post-import SHA-256 hash.`,
+      });
+      continue;
+    }
+    const current = state.sets[backupDoc.id];
+    if (!current) {
+      conflicts.push({
+        entityType: 'set',
+        id: backupDoc.id,
+        reason: `sets/${backupDoc.id} was concurrently deleted after batch commit; refusing restore overwrite.`,
+        expectedHash,
+      });
+      continue;
+    }
+    if (
+      canonicalJsonStringify(normalizeForDeterministicJson(current)) ===
+      canonicalJsonStringify(normalizeForDeterministicJson(backupDoc.data))
+    ) {
+      skippedSetCodes.push(backupDoc.id);
+      continue;
+    }
+    const actualHash = computeRuntimeDocumentSha256(
+      current as unknown as Record<string, unknown>
+    );
+    if (actualHash !== expectedHash) {
+      conflicts.push({
+        entityType: 'set',
+        id: backupDoc.id,
+        reason: `sets/${backupDoc.id} was modified after batch commit (expected ${expectedHash.slice(
+          0,
+          12
+        )}, actual ${actualHash.slice(0, 12)}).`,
+        expectedHash,
+        actualHash,
+      });
+      continue;
+    }
+    setsToRestoreOps.push(backupDoc);
+  }
+
+  if (conflicts.length > 0) {
+    const conflictAudit: CatalogRollbackAuditRecord = {
+      rollbackId,
+      batchId: batch!.batchId,
+      backupId: backupBundle!.backupId,
+      backupSha256: backupBundle!.manifest.payloadSha256,
+      target: 'runtime_overlay',
+      executedByUid: params.caller.uid,
+      executedByEmail: params.caller.email,
+      requestedCardIds: [...params.requestedCardIds],
+      requestedSetCodes: [...params.requestedSetCodes],
+      deletedCardIds: [],
+      restoredCardIds: [],
+      deletedSetCodes: [],
+      restoredSetCodes: [],
+      skippedAlreadyRolledBackCardIds: skippedCardIds,
+      skippedAlreadyRolledBackSetCodes: skippedSetCodes,
+      conflictedCardIds: conflicts.filter((c) => c.entityType === 'card').map((c) => c.id),
+      conflictedSetCodes: conflicts.filter((c) => c.entityType === 'set').map((c) => c.id),
+      conflictDetails: conflicts,
+      status: 'concurrent_modification_conflict',
+      reason: `Rollback aborted due to concurrent modification conflict: ${conflicts
+        .map((c) => c.reason)
+        .join(' ')}`,
+      timestamp: nowIso,
+    };
+    try {
+      appendJsonlLines(layout.rollbackAuditFile, [conflictAudit]);
+    } catch {
+      // ignore audit write failure on conflict
+    }
+    throw new SelectiveRollbackError(
+      conflictAudit.reason || 'Concurrent modification conflict',
+      409,
+      conflictAudit
+    );
+  }
+
+  const deletedCardIds: string[] = [];
+  const restoredCardIds: string[] = [];
+  const deletedSetCodes: string[] = [];
+  const restoredSetCodes: string[] = [];
+
+  for (const cardId of cardsToDeleteOps) {
     delete state.importedCards[cardId];
     deletedCardIds.push(cardId);
 
@@ -354,39 +704,17 @@ export async function executeRuntimeCatalogRollback(params: {
     }
   }
 
-  for (const backupDoc of plan.cardsToRestore) {
-    const current = state.importedCards[backupDoc.id];
-    if (
-      current &&
-      canonicalJsonStringify(normalizeForDeterministicJson(current)) ===
-        canonicalJsonStringify(normalizeForDeterministicJson(backupDoc.data))
-    ) {
-      skippedCardIds.push(backupDoc.id);
-      continue;
-    }
+  for (const backupDoc of cardsToRestoreOps) {
     state.importedCards[backupDoc.id] = structuredClone(backupDoc.data) as unknown as BattleSpiritsCard;
     restoredCardIds.push(backupDoc.id);
   }
 
-  for (const setCode of plan.setsToDelete) {
-    if (!state.sets[setCode]) {
-      skippedSetCodes.push(setCode);
-      continue;
-    }
+  for (const setCode of setsToDeleteOps) {
     delete state.sets[setCode];
     deletedSetCodes.push(setCode);
   }
 
-  for (const backupDoc of plan.setsToRestore) {
-    const current = state.sets[backupDoc.id];
-    if (
-      current &&
-      canonicalJsonStringify(normalizeForDeterministicJson(current)) ===
-        canonicalJsonStringify(normalizeForDeterministicJson(backupDoc.data))
-    ) {
-      skippedSetCodes.push(backupDoc.id);
-      continue;
-    }
+  for (const backupDoc of setsToRestoreOps) {
     const restoredSet = structuredClone(backupDoc.data) as unknown as DiscoveredSetRecord;
     state.sets[backupDoc.id] = restoredSet;
     upsertStoredSetMetadata(restoredSet);
@@ -415,12 +743,18 @@ export async function executeRuntimeCatalogRollback(params: {
         batch!.updatedSetCodes.length,
       initiatedByUid: batch!.initiatedByUid,
       initiatedByEmail: batch!.initiatedByEmail,
+      projectId: batch!.projectId,
+      databaseId: batch!.databaseId,
       backupId: batch!.backupId,
       backupSha256: batch!.backupSha256,
+      roundIndex: batch!.roundIndex,
+      previousBatchId: batch!.previousBatchId,
       createdCardIds: batch!.createdCardIds,
       updatedCardIds: batch!.updatedCardIds,
       createdSetCodes: batch!.createdSetCodes,
       updatedSetCodes: batch!.updatedSetCodes,
+      postImportCardHashes: batch!.postImportCardHashes,
+      postImportSetHashes: batch!.postImportSetHashes,
       rolledBackAt: nowIso,
       rollbackId,
       timestamp: nowIso,

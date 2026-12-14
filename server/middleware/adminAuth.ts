@@ -303,21 +303,21 @@ export function createRequireAdminMiddleware(options?: AdminMiddlewareOptions) {
       return;
     }
 
-    if (verified.isAnonymous) {
+    if (verified.isAnonymous || verified.emailVerified !== true) {
       res.status(403).json({
         ok: false,
-        error: 'Forbidden: administrator privileges required',
+        error: 'Forbidden: verified administrator privileges and verified email are required',
       });
       return;
     }
 
     const hasAdminClaim = verified.claims?.admin === true;
     const hasVerifiedAdminEmail =
-      verified.emailVerified && Boolean(verified.email) && ADMIN_EMAILS.has(verified.email);
+      Boolean(verified.email) && ADMIN_EMAILS.has(verified.email);
 
     let isAdminAuthorized = hasAdminClaim || hasVerifiedAdminEmail;
 
-    if (!isAdminAuthorized && verified.emailVerified) {
+    if (!isAdminAuthorized) {
       isAdminAuthorized = await checkAdminRecord(verified.uid, token);
     }
 

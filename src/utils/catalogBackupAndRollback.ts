@@ -5,6 +5,13 @@ const VALID_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export type CatalogBackupStatus = 'complete' | 'partial' | 'failed';
 export type CatalogBackupSource = 'firestore' | 'runtime_overlay';
+export type CatalogBackupMode = 'full' | 'targeted';
+
+export interface CatalogBackupScope {
+  targetSetCodes: string[];
+  inspectedSetIds: string[];
+  inspectedCardIds: string[];
+}
 
 export interface CatalogBackupDocRecord {
   id: string;
@@ -37,6 +44,8 @@ export interface CatalogBackupBundle {
   projectId: string;
   databaseId: string;
   source: CatalogBackupSource;
+  backupMode?: CatalogBackupMode;
+  scope?: CatalogBackupScope;
   exportedByUid?: string | null;
   exportedByEmail?: string | null;
   status: CatalogBackupStatus;
@@ -65,14 +74,20 @@ export interface CatalogImportBatchRecord {
   batchId: string;
   initiatedByUid: string;
   initiatedByEmail?: string;
+  projectId?: string;
+  databaseId?: string;
   createdAt: string;
   status: 'started' | 'committed' | 'interrupted' | 'rolled_back';
   backupId?: string;
   backupSha256?: string;
+  roundIndex?: number;
+  previousBatchId?: string;
   createdCardIds: string[];
   updatedCardIds: string[];
   createdSetCodes: string[];
   updatedSetCodes: string[];
+  postImportCardHashes?: Record<string, string>;
+  postImportSetHashes?: Record<string, string>;
   rolledBackAt?: string | null;
   rollbackId?: string | null;
 }
@@ -99,6 +114,30 @@ export interface SelectiveRollbackPlan {
   setsToRestore: CatalogBackupDocRecord[];
 }
 
+export interface CatalogRollbackChunkResult {
+  chunkIndex: number;
+  status: 'committed' | 'failed';
+  cardIds: string[];
+  setCodes: string[];
+  error?: string;
+}
+
+export interface CatalogRollbackChunkProgress {
+  totalChunks: number;
+  completedChunks: number;
+  committedOpsCount: number;
+  failedOpsCount: number;
+  chunkResults: CatalogRollbackChunkResult[];
+}
+
+export interface CatalogRollbackConflictDetail {
+  entityType: 'card' | 'set';
+  id: string;
+  reason: string;
+  expectedHash?: string;
+  actualHash?: string;
+}
+
 export interface CatalogRollbackAuditRecord {
   rollbackId: string;
   batchId: string;
@@ -115,8 +154,17 @@ export interface CatalogRollbackAuditRecord {
   restoredSetCodes: string[];
   skippedAlreadyRolledBackCardIds: string[];
   skippedAlreadyRolledBackSetCodes: string[];
-  status: 'completed' | 'already_rolled_back' | 'rejected';
+  conflictedCardIds?: string[];
+  conflictedSetCodes?: string[];
+  conflictDetails?: CatalogRollbackConflictDetail[];
+  status:
+    | 'completed'
+    | 'already_rolled_back'
+    | 'partial_failed'
+    | 'rejected'
+    | 'concurrent_modification_conflict';
   reason?: string;
+  chunkProgress?: CatalogRollbackChunkProgress;
   timestamp: string;
 }
 
@@ -191,6 +239,26 @@ export async function computeSha256Hex(input: string): Promise<string> {
     .join('');
 }
 
+export function stripVolatileTimestampFields(
+  docData: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(docData)) {
+    if (key === 'createdAt' || key === 'updatedAt') continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+export async function computeCatalogDocumentStateHash(
+  docData: Record<string, unknown>,
+  options?: { stripTimestamps?: boolean }
+): Promise<string> {
+  const payload =
+    options?.stripTimestamps === false ? docData : stripVolatileTimestampFields(docData);
+  return computeSha256Hex(canonicalJsonStringify(payload));
+}
+
 function sortDocRecords(records: CatalogBackupDocRecord[]): CatalogBackupDocRecord[] {
   return records
     .slice()
@@ -202,10 +270,33 @@ function sortDocRecords(records: CatalogBackupDocRecord[]): CatalogBackupDocReco
     }));
 }
 
+function normalizeUniqueSortedIds(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const val of values) {
+    const clean = typeof val === 'string' ? val.trim() : '';
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+function normalizeBackupScope(scope: CatalogBackupScope): CatalogBackupScope {
+  return {
+    targetSetCodes: normalizeUniqueSortedIds(scope.targetSetCodes),
+    inspectedSetIds: normalizeUniqueSortedIds(scope.inspectedSetIds),
+    inspectedCardIds: normalizeUniqueSortedIds(scope.inspectedCardIds),
+  };
+}
+
 async function computeBackupHashes(params: {
   projectId: string;
   databaseId: string;
   source: CatalogBackupSource;
+  backupMode?: CatalogBackupMode;
+  scope?: CatalogBackupScope;
   status: CatalogBackupStatus;
   catalogSets: CatalogBackupDocRecord[];
   catalogCards: CatalogBackupDocRecord[];
@@ -218,19 +309,22 @@ async function computeBackupHashes(params: {
   const sortedCardIds = params.catalogCards.map((c) => c.id);
   const setIdsHash = await computeSha256Hex(JSON.stringify(sortedSetIds));
   const cardIdsHash = await computeSha256Hex(JSON.stringify(sortedCardIds));
-  const payloadSha256 = await computeSha256Hex(
-    canonicalJsonStringify({
-      schemaVersion: CATALOG_BACKUP_SCHEMA_VERSION,
-      projectId: params.projectId,
-      databaseId: params.databaseId,
-      source: params.source,
-      status: params.status,
-      collections: {
-        catalogSets: params.catalogSets,
-        catalogCards: params.catalogCards,
-      },
-    })
-  );
+  const hashPayload: Record<string, unknown> = {
+    schemaVersion: CATALOG_BACKUP_SCHEMA_VERSION,
+    projectId: params.projectId,
+    databaseId: params.databaseId,
+    source: params.source,
+    status: params.status,
+    collections: {
+      catalogSets: params.catalogSets,
+      catalogCards: params.catalogCards,
+    },
+  };
+  if (params.backupMode === 'targeted' || params.scope !== undefined) {
+    hashPayload.backupMode = params.backupMode || 'targeted';
+    hashPayload.scope = params.scope ? normalizeBackupScope(params.scope) : null;
+  }
+  const payloadSha256 = await computeSha256Hex(canonicalJsonStringify(hashPayload));
   return { setIdsHash, cardIdsHash, payloadSha256 };
 }
 
@@ -240,6 +334,8 @@ export async function buildCatalogBackupBundle(params: {
   projectId: string;
   databaseId: string;
   source: CatalogBackupSource;
+  backupMode?: CatalogBackupMode;
+  scope?: CatalogBackupScope;
   exportedByUid?: string | null;
   exportedByEmail?: string | null;
   catalogSets: CatalogBackupDocRecord[];
@@ -252,12 +348,20 @@ export async function buildCatalogBackupBundle(params: {
   const safeSets = sortDocRecords(params.catalogSets);
   const safeCards = sortDocRecords(params.catalogCards);
   const warnings = [...(params.warnings || [])];
+  const backupMode: CatalogBackupMode =
+    params.backupMode === 'targeted' || params.scope !== undefined ? 'targeted' : 'full';
+  const normalizedScope =
+    backupMode === 'targeted'
+      ? normalizeBackupScope(
+          params.scope || { targetSetCodes: [], inspectedSetIds: [], inspectedCardIds: [] }
+        )
+      : undefined;
 
-  const setsComplete =
+  let setsComplete =
     Boolean(params.catalogSetsState.complete) &&
     (params.catalogSetsState.expectedCount === undefined ||
       params.catalogSetsState.expectedCount === safeSets.length);
-  const cardsComplete =
+  let cardsComplete =
     Boolean(params.catalogCardsState.complete) &&
     (params.catalogCardsState.expectedCount === undefined ||
       params.catalogCardsState.expectedCount === safeCards.length);
@@ -273,6 +377,25 @@ export async function buildCatalogBackupBundle(params: {
     );
   }
 
+  if (backupMode === 'targeted' && normalizedScope) {
+    if (normalizedScope.inspectedSetIds.length === 0 && normalizedScope.inspectedCardIds.length === 0) {
+      setsComplete = false;
+      cardsComplete = false;
+      warnings.push('Targeted backup scope has zero inspected set or card IDs.');
+    } else {
+      const inspectedSetLookup = new Set(normalizedScope.inspectedSetIds);
+      const inspectedCardLookup = new Set(normalizedScope.inspectedCardIds);
+      if (safeSets.some((s) => !inspectedSetLookup.has(s.id))) {
+        setsComplete = false;
+        warnings.push('Exported catalogSets contain document IDs outside signed targeted scope.');
+      }
+      if (safeCards.some((c) => !inspectedCardLookup.has(c.id))) {
+        cardsComplete = false;
+        warnings.push('Exported catalogCards contain document IDs outside signed targeted scope.');
+      }
+    }
+  }
+
   let status: CatalogBackupStatus = 'complete';
   if (!setsComplete && !cardsComplete && safeSets.length === 0 && safeCards.length === 0) {
     status = 'failed';
@@ -284,15 +407,21 @@ export async function buildCatalogBackupBundle(params: {
     projectId: params.projectId,
     databaseId: params.databaseId,
     source: params.source,
+    backupMode,
+    scope: normalizedScope,
     status,
     catalogSets: safeSets,
     catalogCards: safeCards,
   });
 
   const errorParts = [params.catalogSetsState.error, params.catalogCardsState.error].filter(Boolean);
+  const modeTag = backupMode === 'targeted' ? 'targeted-' : '';
   const backupId =
     params.backupId ||
-    `backup-${params.source}-${createdAt.replace(/[:.]/g, '-')}-${hashes.payloadSha256.slice(0, 8)}`;
+    `backup-${params.source}-${modeTag}${createdAt.replace(/[:.]/g, '-')}-${hashes.payloadSha256.slice(
+      0,
+      8
+    )}`;
 
   return {
     schemaVersion: CATALOG_BACKUP_SCHEMA_VERSION,
@@ -301,6 +430,8 @@ export async function buildCatalogBackupBundle(params: {
     projectId: params.projectId,
     databaseId: params.databaseId,
     source: params.source,
+    backupMode,
+    ...(normalizedScope ? { scope: normalizedScope } : {}),
     exportedByUid: params.exportedByUid ?? null,
     exportedByEmail: params.exportedByEmail ?? null,
     status,
@@ -342,6 +473,7 @@ export async function verifyCatalogBackupBundle(
     expectedProjectId?: string;
     expectedDatabaseId?: string;
     expectedSource?: CatalogBackupSource;
+    expectedBackupMode?: CatalogBackupMode;
   }
 ): Promise<BackupVerificationResult> {
   const errors: string[] = [];
@@ -359,6 +491,19 @@ export async function verifyCatalogBackupBundle(
   }
   if (!bundle.collectionStates?.catalogCards?.complete) {
     errors.push('catalogCards export is marked incomplete.');
+  }
+  if (
+    bundle.backupMode !== undefined &&
+    bundle.backupMode !== 'full' &&
+    bundle.backupMode !== 'targeted'
+  ) {
+    errors.push(`Invalid backupMode: "${String(bundle.backupMode)}".`);
+  }
+  const effectiveMode: CatalogBackupMode = bundle.backupMode === 'targeted' ? 'targeted' : 'full';
+  if (options?.expectedBackupMode && effectiveMode !== options.expectedBackupMode) {
+    errors.push(
+      `Backup mode mismatch: expected "${options.expectedBackupMode}", got "${effectiveMode}".`
+    );
   }
   if (options?.expectedProjectId && bundle.projectId !== options.expectedProjectId) {
     errors.push(
@@ -409,6 +554,67 @@ export async function verifyCatalogBackupBundle(
     seenCardIds.add(c.id);
   }
 
+  let validatedScope: CatalogBackupScope | undefined;
+  if (effectiveMode === 'targeted') {
+    const rawScope = bundle.scope;
+    if (
+      !rawScope ||
+      typeof rawScope !== 'object' ||
+      !Array.isArray(rawScope.targetSetCodes) ||
+      !Array.isArray(rawScope.inspectedSetIds) ||
+      !Array.isArray(rawScope.inspectedCardIds)
+    ) {
+      errors.push('Targeted backup bundle is missing valid scope metadata.');
+    } else {
+      const validateScopeIdArray = (list: unknown[], label: string): string[] => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of list) {
+          if (typeof item !== 'string' || !isValidCatalogDocId(item)) {
+            errors.push(`Invalid identifier in scope.${label}: "${String(item)}"`);
+            continue;
+          }
+          if (seen.has(item)) {
+            errors.push(`Duplicate identifier in scope.${label}: "${item}"`);
+            continue;
+          }
+          seen.add(item);
+          out.push(item);
+        }
+        return out;
+      };
+
+      const targetSetCodes = validateScopeIdArray(rawScope.targetSetCodes, 'targetSetCodes');
+      const inspectedSetIds = validateScopeIdArray(rawScope.inspectedSetIds, 'inspectedSetIds');
+      const inspectedCardIds = validateScopeIdArray(rawScope.inspectedCardIds, 'inspectedCardIds');
+
+      if (inspectedSetIds.length === 0 && inspectedCardIds.length === 0) {
+        errors.push('Targeted backup scope cannot have zero inspected set and card IDs.');
+      }
+
+      const inspectedSetLookup = new Set(inspectedSetIds);
+      const inspectedCardLookup = new Set(inspectedCardIds);
+      for (const s of rawSets) {
+        if (s?.id && !inspectedSetLookup.has(s.id)) {
+          errors.push(`Exported set "${s.id}" is outside targeted backup inspectedSetIds scope.`);
+        }
+      }
+      for (const c of rawCards) {
+        if (c?.id && !inspectedCardLookup.has(c.id)) {
+          errors.push(`Exported card "${c.id}" is outside targeted backup inspectedCardIds scope.`);
+        }
+      }
+
+      validatedScope = {
+        targetSetCodes,
+        inspectedSetIds,
+        inspectedCardIds,
+      };
+    }
+  } else if (bundle.scope !== undefined) {
+    errors.push('Full backup bundle unexpectedly contains targeted scope metadata.');
+  }
+
   const counts = bundle.manifest?.counts;
   if (!counts) {
     errors.push('Backup manifest counts are missing.');
@@ -438,6 +644,8 @@ export async function verifyCatalogBackupBundle(
     projectId: bundle.projectId || '',
     databaseId: bundle.databaseId || '',
     source: bundle.source,
+    backupMode: effectiveMode === 'targeted' ? 'targeted' : undefined,
+    scope: effectiveMode === 'targeted' ? validatedScope ?? bundle.scope : undefined,
     status: bundle.status,
     catalogSets: sortedSets,
     catalogCards: sortedCards,
@@ -501,9 +709,23 @@ export async function planSelectiveCatalogRollback(params: {
   if (!batch || !batch.batchId || batch.batchId !== request.batchId) {
     return emptyPlan(`Rollback refused: recorded import batch "${request.batchId}" was not found.`);
   }
-  if (batch.status !== 'committed' && batch.status !== 'rolled_back') {
+  if (
+    batch.status !== 'committed' &&
+    batch.status !== 'rolled_back' &&
+    batch.status !== 'interrupted'
+  ) {
     return emptyPlan(
       `Rollback refused: batch "${batch.batchId}" has status "${batch.status}" and is not eligible for selective rollback.`
+    );
+  }
+  const totalCommittedBatchOps =
+    (batch.createdCardIds?.length || 0) +
+    (batch.updatedCardIds?.length || 0) +
+    (batch.createdSetCodes?.length || 0) +
+    (batch.updatedSetCodes?.length || 0);
+  if (batch.status === 'interrupted' && totalCommittedBatchOps === 0) {
+    return emptyPlan(
+      `Rollback refused: interrupted batch "${batch.batchId}" has no committed creates or updates recorded.`
     );
   }
   if (!batch.initiatedByUid || batch.initiatedByUid !== request.callerUid) {
@@ -601,6 +823,47 @@ export async function planSelectiveCatalogRollback(params: {
       `Rollback refused: requested ID(s) do not belong to batch "${batch.batchId}": ${foreignIds.join(', ')}`,
       { rejectedIds: foreignIds, backupVerification }
     );
+  }
+
+  // For targeted backups, NEVER treat an uninspected ID as confirmed absent.
+  // Every requested rollback ID and every batch-affected ID must be covered by the signed inspected scope.
+  if (backup.backupMode === 'targeted') {
+    const inspectedCards = new Set(backup.scope?.inspectedCardIds || []);
+    const inspectedSets = new Set(backup.scope?.inspectedSetIds || []);
+    const uninspectedIds: string[] = [];
+    const seenUninspected = new Set<string>();
+    const addUninspected = (id: string) => {
+      if (!seenUninspected.has(id)) {
+        seenUninspected.add(id);
+        uninspectedIds.push(id);
+      }
+    };
+
+    for (const id of requestedCardIds) {
+      if (!inspectedCards.has(id)) addUninspected(id);
+    }
+    for (const code of requestedSetCodes) {
+      if (!inspectedSets.has(code)) addUninspected(code);
+    }
+    for (const id of batchCreatedCards) {
+      if (!inspectedCards.has(id)) addUninspected(id);
+    }
+    for (const id of batchUpdatedCards) {
+      if (!inspectedCards.has(id)) addUninspected(id);
+    }
+    for (const code of batchCreatedSets) {
+      if (!inspectedSets.has(code)) addUninspected(code);
+    }
+    for (const code of batchUpdatedSets) {
+      if (!inspectedSets.has(code)) addUninspected(code);
+    }
+
+    if (uninspectedIds.length > 0) {
+      return emptyPlan(
+        `Rollback refused: ID(s) are outside the signed targeted backup scope (${uninspectedIds.join(', ')}).`,
+        { rejectedIds: uninspectedIds, backupVerification }
+      );
+    }
   }
 
   const backupCardsById = new Map(backup.collections.catalogCards.map((c) => [c.id, c]));

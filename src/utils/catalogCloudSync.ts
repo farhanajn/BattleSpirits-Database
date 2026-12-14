@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -18,14 +19,22 @@ import {
   type BackupVerificationResult,
   type CatalogBackupBundle,
   type CatalogBackupDocRecord,
+  type CatalogBackupScope,
   type CatalogImportBatchRecord,
   type CatalogRollbackAuditRecord,
+  type CatalogRollbackChunkProgress,
+  type CatalogRollbackChunkResult,
+  type CatalogRollbackConflictDetail,
   buildCatalogBackupBundle,
   canonicalJsonStringify,
+  computeCatalogDocumentStateHash,
+  isValidCatalogDocId,
   normalizeForDeterministicJson,
   planSelectiveCatalogRollback,
+  stripVolatileTimestampFields,
   verifyCatalogBackupBundle,
 } from './catalogBackupAndRollback';
+import { sanitizeCatalogDocumentId, sanitizeCatalogSetCodeId } from './catalogDocumentId';
 import type {
   BattleSpiritsCard,
   CardColor,
@@ -467,14 +476,32 @@ export async function fetchPublishedCatalogAdditions(options?: {
         cards?: BattleSpiritsCard[];
         etag?: string;
         revision?: string;
+        cacheStatus?: 'HIT' | 'MISS' | 'STALE' | 'COOLDOWN' | 'DELTA';
+        stale?: boolean;
         quotaCooldownActive?: boolean;
       };
 
-      if (payload?.unchanged && cached) {
-        writePublishedCatalogCache(cached.sets, cached.cards, {
-          etag: payload.etag || res.headers?.get?.('etag') || cached.etag,
-          revision: payload.revision || cached.revision,
-        });
+      const isServerDegraded = Boolean(
+        payload?.stale ||
+          payload?.quotaCooldownActive ||
+          payload?.cacheStatus === 'STALE' ||
+          payload?.cacheStatus === 'COOLDOWN'
+      );
+
+      if (payload?.unchanged) {
+        if (cached) {
+          if (!isServerDegraded) {
+            writePublishedCatalogCache(cached.sets, cached.cards, {
+              etag: payload.etag || res.headers?.get?.('etag') || cached.etag,
+              revision: payload.revision || cached.revision,
+            });
+          }
+          return { sets: cached.sets, cards: cached.cards };
+        }
+        return { sets: [], cards: [] };
+      }
+
+      if ((!Array.isArray(payload?.sets) || !Array.isArray(payload?.cards)) && cached) {
         return { sets: cached.sets, cards: cached.cards };
       }
 
@@ -496,8 +523,14 @@ export async function fetchPublishedCatalogAdditions(options?: {
         }
       }
 
-      if (payload?.quotaCooldownActive && sets.length === 0 && cards.length === 0 && cached) {
-        return { sets: cached.sets, cards: cached.cards };
+      // Preserve any existing valid localStorage catalog whenever the server response is
+      // stale, in quota cooldown, or an empty fallback — never overwrite valid cached data
+      // or poison first-time localStorage with empty arrays from transient server failures.
+      if (isServerDegraded) {
+        if (cached && (cached.sets.length > 0 || cached.cards.length > 0)) {
+          return { sets: cached.sets, cards: cached.cards };
+        }
+        return { sets, cards };
       }
 
       writePublishedCatalogCache(sets, cards, {
@@ -671,17 +704,95 @@ function createLivePublishCatalogFirestoreAdapter(): PublishCatalogFirestoreAdap
   };
 }
 
+function normalizeIdentityText(value: unknown): string {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function isGenericOrMissingCardNumber(rawNumber: string): boolean {
+  const upper = rawNumber.trim().toUpperCase();
+  return !upper || upper === 'WIKI';
+}
+
 function hasCardIdentityCollision(
   existingCard: Record<string, unknown>,
-  incomingCard: { safeId: string; cardNumber: string; name: string }
+  incomingCard: {
+    safeId: string;
+    rawCardNumber: string;
+    cardNumber: string;
+    name: string;
+    payloadJson: string;
+  }
 ): boolean {
   const existingNum = String(existingCard.cardNumber || '').trim().toUpperCase();
-  const incomingNum = String(incomingCard.cardNumber || '').trim().toUpperCase();
-  const isGeneric = (v: string) => !v || v === 'WIKI';
-  if (!isGeneric(existingNum) && !isGeneric(incomingNum) && existingNum !== incomingNum) {
-    return true;
+  const incomingNum = String(incomingCard.rawCardNumber || '').trim().toUpperCase();
+  const existingGeneric = isGenericOrMissingCardNumber(existingNum);
+  const incomingGeneric = isGenericOrMissingCardNumber(incomingNum);
+
+  if (!existingGeneric && !incomingGeneric) {
+    return existingNum !== incomingNum;
   }
-  return false;
+
+  const existingPayload = String(existingCard.payloadJson || '');
+  if (existingPayload && incomingCard.payloadJson && existingPayload === incomingCard.payloadJson) {
+    return false;
+  }
+
+  const existingName = normalizeIdentityText(existingCard.name);
+  const incomingName = normalizeIdentityText(incomingCard.name);
+  if (existingName && incomingName && existingName === incomingName) {
+    return false;
+  }
+
+  // Fail closed when cardNumber / identity cannot be conclusively verified
+  return true;
+}
+
+function hasIntraBatchCardIdentityCollision(
+  first: {
+    safeId: string;
+    rawCardNumber: string;
+    name: string;
+    setCode: string;
+    payloadJson: string;
+  },
+  incoming: {
+    safeId: string;
+    rawCardNumber: string;
+    name: string;
+    setCode: string;
+    payloadJson: string;
+  }
+): boolean {
+  const firstNum = first.rawCardNumber.trim().toUpperCase();
+  const incomingNum = incoming.rawCardNumber.trim().toUpperCase();
+  const firstGeneric = isGenericOrMissingCardNumber(firstNum);
+  const incomingGeneric = isGenericOrMissingCardNumber(incomingNum);
+
+  if (!firstGeneric && !incomingGeneric) {
+    if (firstNum !== incomingNum) return true;
+    const firstName = normalizeIdentityText(first.name);
+    const incomingName = normalizeIdentityText(incoming.name);
+    if (firstName && incomingName && firstName !== incomingName) return true;
+    return false;
+  }
+
+  if (first.payloadJson && incoming.payloadJson && first.payloadJson === incoming.payloadJson) {
+    return false;
+  }
+
+  const firstName = normalizeIdentityText(first.name);
+  const incomingName = normalizeIdentityText(incoming.name);
+  const firstSet = String(first.setCode || '').trim().toUpperCase();
+  const incomingSet = String(incoming.setCode || '').trim().toUpperCase();
+  if (firstName && incomingName && firstName === incomingName && firstSet === incomingSet) {
+    return false;
+  }
+
+  // Fail closed when duplicate normalized IDs have missing or ambiguous cardNumber identity
+  return true;
 }
 
 export interface PublishCatalogOptions {
@@ -689,6 +800,9 @@ export interface PublishCatalogOptions {
   skipExistingOverwrite?: boolean;
   backupId?: string;
   backupSha256?: string;
+  expectedBackupScope?: CatalogBackupScope;
+  projectId?: string;
+  databaseId?: string;
   adapter?: PublishCatalogFirestoreAdapter;
   invalidateServerCache?: (payload: {
     upsertSets: ProductSet[];
@@ -721,6 +835,7 @@ export async function publishCatalogAdditionsToFirestore(
   const skippedExistingSetCodes: string[] = [];
   const skippedExistingCardIds: string[] = [];
   const collisionCardIds: string[] = [];
+  const collisionCardIdSet = new Set<string>();
   const failedSets: PublishCatalogResult['failedSets'] = [];
   const failedCards: PublishCatalogResult['failedCards'] = [];
   const failures: FirestoreSyncFailureDetail[] = [];
@@ -728,24 +843,85 @@ export async function publishCatalogAdditionsToFirestore(
   const updatedSetCodes: string[] = [];
   const createdCardIds: string[] = [];
   const updatedCardIds: string[] = [];
+  const postImportSetHashes: Record<string, string> = {};
+  const postImportCardHashes: Record<string, string> = {};
   const committedSets: ProductSet[] = [];
   const committedCards: BattleSpiritsCard[] = [];
+
+  const recordCardCollision = (
+    safeId: string,
+    reason: string,
+    recommendedAction = 'Preserved existing or primary catalog record to prevent accidental overwrite. Resolve ID collision before retrying.'
+  ) => {
+    if (!collisionCardIdSet.has(safeId)) {
+      collisionCardIdSet.add(safeId);
+      collisionCardIds.push(safeId);
+    }
+    failedCards.push({
+      cardId: safeId,
+      error: reason,
+      diagnosticCategory: 'invalid_or_unsafe',
+      recoverable: false,
+      recommendedAction,
+    });
+    failures.push({
+      id: safeId,
+      entityType: 'card',
+      error: reason,
+      diagnosticCategory: 'invalid_or_unsafe',
+      recoverable: false,
+      recommendedAction,
+    });
+  };
 
   const adapter = options?.adapter ?? createLivePublishCatalogFirestoreAdapter();
   const session = options?.sessionCache ?? createCatalogCloudSyncSessionCache();
   const skipExistingOverwrite = Boolean(options?.skipExistingOverwrite);
 
-  // Deduplicate incoming sets & cards first so we only check exact target IDs
+  // Deduplicate incoming sets & cards using canonical case-normalized document IDs
   const preparedSets: Array<{
     safeCode: string;
+    altLookupCodes: string[];
     sourceSet: ProductSet;
     basePayload: Record<string, unknown>;
+    intraBatchConflict?: string;
   }> = [];
-  const seenSetCodes = new Set<string>();
+  const seenSetsByCode = new Map<string, (typeof preparedSets)[number]>();
   for (const s of sets) {
-    const safeCode = sanitizeFirestoreId(s.setCode, 'set', 48);
-    if (seenSetCodes.has(safeCode)) continue;
-    seenSetCodes.add(safeCode);
+    const rawTrimmedCode = String(s.setCode || '').trim();
+    const safeCode = sanitizeCatalogSetCodeId(rawTrimmedCode, 'set', 48);
+    const existingPreparedSet = seenSetsByCode.get(safeCode);
+    if (existingPreparedSet) {
+      const firstName = normalizeIdentityText(existingPreparedSet.basePayload.name);
+      const nextName = normalizeIdentityText(s.name || safeCode);
+      const altLookupCode =
+        isValidCatalogDocId(rawTrimmedCode) && rawTrimmedCode !== safeCode ? rawTrimmedCode : null;
+      if (altLookupCode && !existingPreparedSet.altLookupCodes.includes(altLookupCode)) {
+        existingPreparedSet.altLookupCodes.push(altLookupCode);
+      }
+      if (firstName && nextName && firstName !== nextName) {
+        const msg = `Intra-batch setCode collision on canonical ID ${safeCode}: "${String(
+          existingPreparedSet.basePayload.name
+        )}" conflicts with "${String(s.name || rawTrimmedCode)}".`;
+        existingPreparedSet.intraBatchConflict = msg;
+        failedSets.push({
+          setCode: safeCode,
+          error: msg,
+          diagnosticCategory: 'invalid_or_unsafe',
+          recoverable: false,
+          recommendedAction: 'Ensure distinct setCode values before publishing.',
+        });
+        failures.push({
+          id: safeCode,
+          entityType: 'set',
+          error: msg,
+          diagnosticCategory: 'invalid_or_unsafe',
+          recoverable: false,
+          recommendedAction: 'Ensure distinct setCode values before publishing.',
+        });
+      }
+      continue;
+    }
 
     const formats = normalizeValidFormats(s.formats);
     const colors = (s.colors || [])
@@ -787,20 +963,31 @@ export async function publishCatalogAdditionsToFirestore(
       updatedByUid: safeAdminUid,
     };
 
-    preparedSets.push({ safeCode, sourceSet: s, basePayload });
+    const altLookupCodes =
+      isValidCatalogDocId(rawTrimmedCode) && rawTrimmedCode !== safeCode ? [rawTrimmedCode] : [];
+    const preparedSet = { safeCode, altLookupCodes, sourceSet: s, basePayload };
+    seenSetsByCode.set(safeCode, preparedSet);
+    preparedSets.push(preparedSet);
   }
 
   const preparedCards: Array<{
     safeId: string;
+    altLookupIds: string[];
+    rawCardNumber: string;
     sourceCard: BattleSpiritsCard;
     basePayload: Record<string, unknown>;
     payloadJson: string;
+    intraBatchConflict?: string;
   }> = [];
-  const seenCardIds = new Set<string>();
+  const seenCardsBySafeId = new Map<string, (typeof preparedCards)[number]>();
   for (const c of cards) {
-    const safeId = sanitizeFirestoreId(c.id, 'card', 128);
-    if (seenCardIds.has(safeId)) continue;
-    seenCardIds.add(safeId);
+    const rawTrimmedId = String(c.id || '').trim();
+    const rawCardNumber = String(c.cardNumber || '').trim();
+    const rawSetCode = String(c.setCode || 'WIKI').trim();
+    const fallbackSeed = `${rawSetCode || 'card'}-${rawCardNumber || 'unknown'}`;
+    const safeId = sanitizeCatalogDocumentId(rawTrimmedId || fallbackSeed, fallbackSeed, 128);
+    const altLookupId =
+      isValidCatalogDocId(rawTrimmedId) && rawTrimmedId !== safeId ? rawTrimmedId : null;
 
     const primaryColor: CardColor = VALID_COLORS.includes(c.color) ? c.color : 'Red';
     const secondaryColor: CardColor | '' =
@@ -811,11 +998,44 @@ export async function publishCatalogAdditionsToFirestore(
     const formats = normalizeValidFormats(c.formats);
     const cardType: CardType = VALID_TYPES.includes(c.type) ? c.type : 'Spirit';
     const payloadJson = buildCompactCardPayloadJson(c, safeId);
+    const resolvedName = String(c.name || c.jpName || safeId).slice(0, 200) || safeId;
+
+    const existingPrepared = seenCardsBySafeId.get(safeId);
+    if (existingPrepared) {
+      if (altLookupId && !existingPrepared.altLookupIds.includes(altLookupId)) {
+        existingPrepared.altLookupIds.push(altLookupId);
+      }
+      if (
+        hasIntraBatchCardIdentityCollision(
+          {
+            safeId: existingPrepared.safeId,
+            rawCardNumber: existingPrepared.rawCardNumber,
+            name: String(existingPrepared.basePayload.name || ''),
+            setCode: String(existingPrepared.basePayload.setCode || ''),
+            payloadJson: existingPrepared.payloadJson,
+          },
+          {
+            safeId,
+            rawCardNumber,
+            name: resolvedName,
+            setCode: rawSetCode || 'WIKI',
+            payloadJson,
+          }
+        )
+      ) {
+        const msg = `Intra-batch ID collision on canonical ID ${safeId}: "${
+          existingPrepared.rawCardNumber || String(existingPrepared.basePayload.cardNumber || 'unknown')
+        }" conflicts with incoming cardNumber "${rawCardNumber || 'missing'}".`;
+        existingPrepared.intraBatchConflict = msg;
+        recordCardCollision(safeId, msg);
+      }
+      continue;
+    }
 
     const basePayload: Record<string, unknown> = {
       id: safeId,
-      cardNumber: String(c.cardNumber || safeId).slice(0, 64) || safeId,
-      name: String(c.name || c.jpName || safeId).slice(0, 200) || safeId,
+      cardNumber: (rawCardNumber || safeId).slice(0, 64) || safeId,
+      name: resolvedName,
       jpName: String(c.jpName || '').slice(0, 200),
       color: primaryColor,
       secondaryColor,
@@ -823,7 +1043,7 @@ export async function publishCatalogAdditionsToFirestore(
       type: cardType,
       subtypeLabel: String(c.subtypeLabel || '').slice(0, 80),
       rarity: String(c.rarity || 'C').slice(0, 16) || 'C',
-      setCode: String(c.setCode || 'WIKI').slice(0, 64) || 'WIKI',
+      setCode: (rawSetCode || 'WIKI').slice(0, 64) || 'WIKI',
       setName: String(c.setName || '').slice(0, 200),
       formats,
       blockIcon: String(c.blockIcon || 'Wiki').slice(0, 64),
@@ -845,25 +1065,49 @@ export async function publishCatalogAdditionsToFirestore(
       importedByUid: safeAdminUid,
     };
 
-    preparedCards.push({ safeId, sourceCard: c, basePayload, payloadJson });
+    const preparedCard = {
+      safeId,
+      altLookupIds: altLookupId ? [altLookupId] : [],
+      rawCardNumber,
+      sourceCard: c,
+      basePayload,
+      payloadJson,
+    };
+    seenCardsBySafeId.set(safeId, preparedCard);
+    preparedCards.push(preparedCard);
   }
 
   let quotaHit = isCloudWriteCooldownActive() || isCloudQuotaCooldownActive();
   let setLookupFailed = false;
   let cardLookupFailed = false;
 
-  // Targeted lookup ONLY for incoming setCodes not already verified in this session cache
-  const uncheckedSetCodes = preparedSets
-    .map((s) => s.safeCode)
-    .filter((code) => !session.checkedSetCodes.has(code));
-  if (uncheckedSetCodes.length > 0 && !quotaHit) {
+  // Targeted lookup ONLY for incoming setCodes (plus any non-canonical case variants) not already verified in this session cache
+  const uncheckedSetLookupIds = Array.from(
+    new Set(
+      preparedSets.flatMap((s) =>
+        [s.safeCode, ...s.altLookupCodes].filter((code) => !session.checkedSetCodes.has(code))
+      )
+    )
+  );
+  if (uncheckedSetLookupIds.length > 0 && !quotaHit) {
     try {
-      const res = await adapter.fetchByIds('catalogSets', uncheckedSetCodes);
+      const res = await adapter.fetchByIds('catalogSets', uncheckedSetLookupIds);
       readOperations += res.readOperations;
-      for (const code of uncheckedSetCodes) {
+      for (const code of uncheckedSetLookupIds) {
         session.checkedSetCodes.add(code);
         const existing = res.found.get(code);
         if (existing) session.existingSetsById.set(code, existing);
+      }
+      for (const s of preparedSets) {
+        if (!session.existingSetsById.has(s.safeCode)) {
+          for (const altCode of s.altLookupCodes) {
+            const altExisting = res.found.get(altCode) ?? session.existingSetsById.get(altCode);
+            if (altExisting) {
+              session.existingSetsById.set(s.safeCode, altExisting);
+              break;
+            }
+          }
+        }
       }
     } catch (err) {
       setLookupFailed = true;
@@ -874,17 +1118,19 @@ export async function publishCatalogAdditionsToFirestore(
         logStructuredFirestoreError(err, OperationType.LIST, 'catalogSets');
       }
       const info = classifyFirestoreError(err);
-      for (const code of uncheckedSetCodes) {
-        failedSets.push({
-          setCode: code,
-          error: info.message,
-          diagnosticCategory: info.diagnosticCategory,
-          recoverable: info.recoverable,
-          recommendedAction: info.recommendedAction,
-        });
+      for (const s of preparedSets) {
+        if (!session.checkedSetCodes.has(s.safeCode)) {
+          failedSets.push({
+            setCode: s.safeCode,
+            error: info.message,
+            diagnosticCategory: info.diagnosticCategory,
+            recoverable: info.recoverable,
+            recommendedAction: info.recommendedAction,
+          });
+        }
       }
       failures.push({
-        id: uncheckedSetCodes[0] || 'catalogSets',
+        id: uncheckedSetLookupIds[0] || 'catalogSets',
         entityType: 'set',
         error: info.message,
         diagnosticCategory: info.diagnosticCategory,
@@ -894,18 +1140,33 @@ export async function publishCatalogAdditionsToFirestore(
     }
   }
 
-  // Targeted lookup ONLY for incoming cardIds not already verified in this session cache
-  const uncheckedCardIds = preparedCards
-    .map((c) => c.safeId)
-    .filter((id) => !session.checkedCardIds.has(id));
-  if (uncheckedCardIds.length > 0 && !quotaHit) {
+  // Targeted lookup ONLY for incoming cardIds (plus any un-normalized case-variant IDs) not already verified in this session cache
+  const uncheckedCardLookupIds = Array.from(
+    new Set(
+      preparedCards.flatMap((c) =>
+        [c.safeId, ...c.altLookupIds].filter((id) => !session.checkedCardIds.has(id))
+      )
+    )
+  );
+  if (uncheckedCardLookupIds.length > 0 && !quotaHit) {
     try {
-      const res = await adapter.fetchByIds('catalogCards', uncheckedCardIds);
+      const res = await adapter.fetchByIds('catalogCards', uncheckedCardLookupIds);
       readOperations += res.readOperations;
-      for (const id of uncheckedCardIds) {
+      for (const id of uncheckedCardLookupIds) {
         session.checkedCardIds.add(id);
         const existing = res.found.get(id);
         if (existing) session.existingCardsById.set(id, existing);
+      }
+      for (const c of preparedCards) {
+        if (!session.existingCardsById.has(c.safeId)) {
+          for (const altId of c.altLookupIds) {
+            const altExisting = res.found.get(altId) ?? session.existingCardsById.get(altId);
+            if (altExisting) {
+              session.existingCardsById.set(c.safeId, altExisting);
+              break;
+            }
+          }
+        }
       }
     } catch (err) {
       cardLookupFailed = true;
@@ -916,17 +1177,19 @@ export async function publishCatalogAdditionsToFirestore(
         logStructuredFirestoreError(err, OperationType.LIST, 'catalogCards');
       }
       const info = classifyFirestoreError(err);
-      for (const id of uncheckedCardIds) {
-        failedCards.push({
-          cardId: id,
-          error: info.message,
-          diagnosticCategory: info.diagnosticCategory,
-          recoverable: info.recoverable,
-          recommendedAction: info.recommendedAction,
-        });
+      for (const c of preparedCards) {
+        if (!session.checkedCardIds.has(c.safeId)) {
+          failedCards.push({
+            cardId: c.safeId,
+            error: info.message,
+            diagnosticCategory: info.diagnosticCategory,
+            recoverable: info.recoverable,
+            recommendedAction: info.recommendedAction,
+          });
+        }
       }
       failures.push({
-        id: uncheckedCardIds[0] || 'catalogCards',
+        id: uncheckedCardLookupIds[0] || 'catalogCards',
         entityType: 'card',
         error: info.message,
         diagnosticCategory: info.diagnosticCategory,
@@ -940,6 +1203,7 @@ export async function publishCatalogAdditionsToFirestore(
     safeCode: string;
     sourceSet: ProductSet;
     basePayload: Record<string, unknown>;
+    existingPreMerge: Record<string, unknown> | null;
     existsInCloud: boolean;
   }> = [];
   if (!setLookupFailed) {
@@ -977,13 +1241,125 @@ export async function publishCatalogAdditionsToFirestore(
           skippedUnchangedSets++;
           continue;
         }
+      } else if (entry.intraBatchConflict) {
+        // Conflicting new sets sharing canonical setCode: refuse blind creation
+        continue;
       }
       setEntries.push({
         ...entry,
+        existingPreMerge: existingSet ? structuredClone(existingSet) : null,
         existsInCloud: Boolean(existingSet),
       });
     }
   }
+
+  const cardEntries: Array<{
+    safeId: string;
+    sourceCard: BattleSpiritsCard;
+    basePayload: Record<string, unknown>;
+    existingPreMerge: Record<string, unknown> | null;
+    existsInCloud: boolean;
+  }> = [];
+  if (!cardLookupFailed) {
+    for (const entry of preparedCards) {
+      if (!session.checkedCardIds.has(entry.safeId)) {
+        if (quotaHit) {
+          const msg = 'Firestore daily free-tier quota cooldown active.';
+          failedCards.push({
+            cardId: entry.safeId,
+            error: msg,
+            diagnosticCategory: 'database_write_failure',
+            recoverable: false,
+          });
+        }
+        continue;
+      }
+      const existingCard = session.existingCardsById.get(entry.safeId);
+      if (existingCard) {
+        if (
+          hasCardIdentityCollision(existingCard, {
+            safeId: entry.safeId,
+            rawCardNumber: entry.rawCardNumber,
+            cardNumber: String(entry.basePayload.cardNumber || ''),
+            name: String(entry.basePayload.name || ''),
+            payloadJson: entry.payloadJson,
+          })
+        ) {
+          recordCardCollision(
+            entry.safeId,
+            `Collision detected: existing Firestore document ${entry.safeId} (${String(
+              existingCard.cardNumber || 'unknown'
+            )}) does not safely match incoming cardNumber "${
+              entry.rawCardNumber || String(entry.basePayload.cardNumber || 'unknown')
+            }".`
+          );
+          continue;
+        }
+        if (skipExistingOverwrite) {
+          skippedExistingCardIds.push(entry.safeId);
+          continue;
+        }
+        const unchanged =
+          String(existingCard.payloadJson || '') === entry.payloadJson &&
+          String(existingCard.name || '') === String(entry.basePayload.name) &&
+          String(existingCard.setCode || '') === String(entry.basePayload.setCode) &&
+          String(existingCard.restriction || '') === String(entry.basePayload.restriction) &&
+          Number(existingCard.cost ?? -1) === Number(entry.basePayload.cost) &&
+          Boolean(existingCard.missingArtwork) === Boolean(entry.basePayload.missingArtwork) &&
+          Boolean(existingCard.isPublished) === true;
+        if (unchanged) {
+          skippedUnchangedCards++;
+          continue;
+        }
+      } else if (entry.intraBatchConflict) {
+        // Two conflicting brand-new cards collided on the same normalized ID; fail closed cleanly without writing
+        continue;
+      }
+      cardEntries.push({
+        safeId: entry.safeId,
+        sourceCard: entry.sourceCard,
+        basePayload: entry.basePayload,
+        existingPreMerge: existingCard ? structuredClone(existingCard) : null,
+        existsInCloud: Boolean(existingCard),
+      });
+    }
+  }
+
+  // When a targeted backup scope is supplied, fail closed BEFORE executing any Firestore writes
+  // if any planned set or card write falls outside the signed targeted backup scope.
+  if (options?.expectedBackupScope) {
+    const scopedSetIds = new Set(options.expectedBackupScope.inspectedSetIds || []);
+    const scopedCardIds = new Set(options.expectedBackupScope.inspectedCardIds || []);
+    const outOfScopeSets = setEntries
+      .map((s) => s.safeCode)
+      .filter((code) => !scopedSetIds.has(code));
+    const outOfScopeCards = cardEntries
+      .map((c) => c.safeId)
+      .filter((id) => !scopedCardIds.has(id));
+    if (outOfScopeSets.length > 0 || outOfScopeCards.length > 0) {
+      const sample = [...outOfScopeSets.map((s) => `set:${s}`), ...outOfScopeCards.map((c) => `card:${c}`)];
+      throw new Error(
+        `Cloud sync refused: ${sample.length} target document(s) fall outside the active targeted backup scope (${sample
+          .slice(0, 5)
+          .join(', ')}). Create a fresh targeted backup covering the current scope first.`
+      );
+    }
+  }
+
+  const recordCommittedSet = async (item: (typeof setEntries)[number]) => {
+    if (item.existsInCloud) updatedSetCodes.push(item.safeCode);
+    else createdSetCodes.push(item.safeCode);
+    const postDoc =
+      item.existsInCloud && item.existingPreMerge
+        ? { ...item.existingPreMerge, ...item.basePayload }
+        : { ...item.basePayload };
+    postImportSetHashes[item.safeCode] = await computeCatalogDocumentStateHash(postDoc, {
+      stripTimestamps: true,
+    });
+    session.checkedSetCodes.add(item.safeCode);
+    session.existingSetsById.set(item.safeCode, postDoc);
+    committedSets.push(item.sourceSet);
+  };
 
   for (let i = 0; i < setEntries.length && !quotaHit; i += BATCH_CHUNK_SIZE) {
     const chunk = setEntries.slice(i, i + BATCH_CHUNK_SIZE);
@@ -997,11 +1373,7 @@ export async function publishCatalogAdditionsToFirestore(
     try {
       await adapter.commitWriteBatch(ops);
       for (const item of chunk) {
-        if (item.existsInCloud) updatedSetCodes.push(item.safeCode);
-        else createdSetCodes.push(item.safeCode);
-        session.checkedSetCodes.add(item.safeCode);
-        session.existingSetsById.set(item.safeCode, item.basePayload);
-        committedSets.push(item.sourceSet);
+        await recordCommittedSet(item);
       }
       pushedSets += chunk.length;
     } catch (chunkErr) {
@@ -1050,11 +1422,7 @@ export async function publishCatalogAdditionsToFirestore(
               knownExisting: item.existsInCloud,
             });
           }
-          if (item.existsInCloud) updatedSetCodes.push(item.safeCode);
-          else createdSetCodes.push(item.safeCode);
-          session.checkedSetCodes.add(item.safeCode);
-          session.existingSetsById.set(item.safeCode, item.basePayload);
-          committedSets.push(item.sourceSet);
+          await recordCommittedSet(item);
           pushedSets++;
         } catch (err) {
           if (isFirestoreQuotaError(err)) {
@@ -1083,73 +1451,20 @@ export async function publishCatalogAdditionsToFirestore(
     }
   }
 
-  const cardEntries: Array<{
-    safeId: string;
-    sourceCard: BattleSpiritsCard;
-    basePayload: Record<string, unknown>;
-    existsInCloud: boolean;
-  }> = [];
-  if (!cardLookupFailed) {
-    for (const entry of preparedCards) {
-      if (!session.checkedCardIds.has(entry.safeId)) {
-        if (quotaHit) {
-          const msg = 'Firestore daily free-tier quota cooldown active.';
-          failedCards.push({
-            cardId: entry.safeId,
-            error: msg,
-            diagnosticCategory: 'database_write_failure',
-            recoverable: false,
-          });
-        }
-        continue;
-      }
-      const existingCard = session.existingCardsById.get(entry.safeId);
-      if (existingCard) {
-        if (
-          hasCardIdentityCollision(existingCard, {
-            safeId: entry.safeId,
-            cardNumber: String(entry.basePayload.cardNumber || ''),
-            name: String(entry.basePayload.name || ''),
-          })
-        ) {
-          collisionCardIds.push(entry.safeId);
-          failedCards.push({
-            cardId: entry.safeId,
-            error: `Collision detected: existing Firestore document ${entry.safeId} (${String(
-              existingCard.cardNumber || 'unknown'
-            )}) does not match incoming cardNumber ${String(entry.basePayload.cardNumber || '')}.`,
-            diagnosticCategory: 'invalid_or_unsafe',
-            recoverable: false,
-            recommendedAction:
-              'Preserved existing Firestore record to prevent accidental overwrite. Resolve ID collision before retrying.',
-          });
-          continue;
-        }
-        if (skipExistingOverwrite) {
-          skippedExistingCardIds.push(entry.safeId);
-          continue;
-        }
-        const unchanged =
-          String(existingCard.payloadJson || '') === entry.payloadJson &&
-          String(existingCard.name || '') === String(entry.basePayload.name) &&
-          String(existingCard.setCode || '') === String(entry.basePayload.setCode) &&
-          String(existingCard.restriction || '') === String(entry.basePayload.restriction) &&
-          Number(existingCard.cost ?? -1) === Number(entry.basePayload.cost) &&
-          Boolean(existingCard.missingArtwork) === Boolean(entry.basePayload.missingArtwork) &&
-          Boolean(existingCard.isPublished) === true;
-        if (unchanged) {
-          skippedUnchangedCards++;
-          continue;
-        }
-      }
-      cardEntries.push({
-        safeId: entry.safeId,
-        sourceCard: entry.sourceCard,
-        basePayload: entry.basePayload,
-        existsInCloud: Boolean(existingCard),
-      });
-    }
-  }
+  const recordCommittedCard = async (item: (typeof cardEntries)[number]) => {
+    if (item.existsInCloud) updatedCardIds.push(item.safeId);
+    else createdCardIds.push(item.safeId);
+    const postDoc =
+      item.existsInCloud && item.existingPreMerge
+        ? { ...item.existingPreMerge, ...item.basePayload }
+        : { ...item.basePayload };
+    postImportCardHashes[item.safeId] = await computeCatalogDocumentStateHash(postDoc, {
+      stripTimestamps: true,
+    });
+    session.checkedCardIds.add(item.safeId);
+    session.existingCardsById.set(item.safeId, postDoc);
+    committedCards.push(item.sourceCard);
+  };
 
   for (let i = 0; i < cardEntries.length && !quotaHit; i += BATCH_CHUNK_SIZE) {
     const chunk = cardEntries.slice(i, i + BATCH_CHUNK_SIZE);
@@ -1163,11 +1478,7 @@ export async function publishCatalogAdditionsToFirestore(
     try {
       await adapter.commitWriteBatch(ops);
       for (const item of chunk) {
-        if (item.existsInCloud) updatedCardIds.push(item.safeId);
-        else createdCardIds.push(item.safeId);
-        session.checkedCardIds.add(item.safeId);
-        session.existingCardsById.set(item.safeId, item.basePayload);
-        committedCards.push(item.sourceCard);
+        await recordCommittedCard(item);
       }
       pushedCards += chunk.length;
     } catch (chunkErr) {
@@ -1216,11 +1527,7 @@ export async function publishCatalogAdditionsToFirestore(
               knownExisting: item.existsInCloud,
             });
           }
-          if (item.existsInCloud) updatedCardIds.push(item.safeId);
-          else createdCardIds.push(item.safeId);
-          session.checkedCardIds.add(item.safeId);
-          session.existingCardsById.set(item.safeId, item.basePayload);
-          committedCards.push(item.sourceCard);
+          await recordCommittedCard(item);
           pushedCards++;
         } catch (err) {
           if (isFirestoreQuotaError(err)) {
@@ -1269,6 +1576,11 @@ export async function publishCatalogAdditionsToFirestore(
   const batchManifest: CatalogImportBatchRecord = {
     batchId: `cloud-batch-${Date.now().toString(36)}`,
     initiatedByUid: safeAdminUid,
+    projectId: options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s',
+    databaseId:
+      options?.databaseId ||
+      firebaseConfig.firestoreDatabaseId ||
+      'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0',
     createdAt: new Date().toISOString(),
     status: failedSets.length === 0 && failedCards.length === 0 ? 'committed' : 'interrupted',
     ...(options?.backupId ? { backupId: options.backupId } : {}),
@@ -1277,6 +1589,8 @@ export async function publishCatalogAdditionsToFirestore(
     updatedCardIds: Array.from(new Set(updatedCardIds)),
     createdSetCodes: Array.from(new Set(createdSetCodes)),
     updatedSetCodes: Array.from(new Set(updatedSetCodes)),
+    postImportCardHashes,
+    postImportSetHashes,
   };
 
   return {
@@ -1475,15 +1789,360 @@ export interface FirestoreRollbackWriteOp {
   data?: Record<string, unknown>;
 }
 
+export interface FirestoreRollbackTransactionContext {
+  getDocument: (
+    collectionName: 'catalogSets' | 'catalogCards',
+    id: string
+  ) => Promise<Record<string, unknown> | null>;
+  applyOperations: (ops: FirestoreRollbackWriteOp[]) => void;
+}
+
 export interface FirestoreBackupRollbackAdapter {
-  readCollection: (
+  readCollection?: (
     collectionName: 'catalogSets' | 'catalogCards'
   ) => Promise<FirestoreCollectionReadOutcome>;
+  fetchByIds?: (
+    collectionName: 'catalogSets' | 'catalogCards',
+    ids: string[]
+  ) => Promise<{
+    found: Map<string, Record<string, unknown>>;
+    readOperations: number;
+  }>;
   getDocument: (
     collectionName: 'catalogSets' | 'catalogCards',
     id: string
   ) => Promise<Record<string, unknown> | null>;
   commitOperations: (ops: FirestoreRollbackWriteOp[]) => Promise<void>;
+  runInTransaction?: <T>(
+    fn: (tx: FirestoreRollbackTransactionContext) => Promise<T>
+  ) => Promise<T>;
+}
+
+const FIRESTORE_RULE_SET_REQUIRED_KEYS = [
+  'setCode',
+  'wikiTitle',
+  'name',
+  'jpName',
+  'category',
+  'productType',
+  'releaseDate',
+  'formats',
+  'blockLabel',
+  'tagline',
+  'featuredCardId',
+  'colors',
+  'totalCardsInSet',
+  'wikiUrl',
+  'sources',
+  'isNumberOnly',
+  'scanStatus',
+  'discoveredCount',
+  'existingCount',
+  'missingCount',
+  'lastScanAt',
+  'isPublished',
+  'updatedByUid',
+  'createdAt',
+] as const;
+
+const FIRESTORE_RULE_SET_ALLOWED_KEYS = new Set<string>([
+  ...FIRESTORE_RULE_SET_REQUIRED_KEYS,
+  'updatedAt',
+]);
+
+const FIRESTORE_RULE_CARD_REQUIRED_KEYS = [
+  'id',
+  'cardNumber',
+  'name',
+  'jpName',
+  'color',
+  'secondaryColor',
+  'colors',
+  'type',
+  'subtypeLabel',
+  'rarity',
+  'setCode',
+  'setName',
+  'formats',
+  'blockIcon',
+  'restriction',
+  'isRevival',
+  'isToken',
+  'cost',
+  'payloadJson',
+  'sourceTag',
+  'missingArtwork',
+  'isPublished',
+  'importedByUid',
+  'createdAt',
+] as const;
+
+const FIRESTORE_RULE_CARD_ALLOWED_KEYS = new Set<string>([
+  ...FIRESTORE_RULE_CARD_REQUIRED_KEYS,
+  'updatedAt',
+]);
+
+function isFirestoreRuleTimestampValue(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (value instanceof Date) return !Number.isNaN(value.getTime());
+  const obj = value as Record<string, unknown>;
+  if (typeof (obj as { toMillis?: unknown }).toMillis === 'function') return true;
+  if (
+    typeof obj.seconds === 'number' &&
+    Number.isFinite(obj.seconds) &&
+    typeof obj.nanoseconds === 'number' &&
+    Number.isFinite(obj.nanoseconds)
+  ) {
+    return true;
+  }
+  if (obj.__type === 'timestamp') {
+    if (typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number') return true;
+    if (typeof obj.iso === 'string' && !Number.isNaN(new Date(obj.iso).getTime())) return true;
+  }
+  return false;
+}
+
+function isRuleBoundedString(value: unknown, minLen: number, maxLen: number): boolean {
+  return typeof value === 'string' && value.length >= minLen && value.length <= maxLen;
+}
+
+function isRuleNonNegInt(value: unknown, maxVal?: number): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    (maxVal === undefined || value <= maxVal)
+  );
+}
+
+/**
+ * Strictly checks whether a backed-up document can be restored without violating
+ * current `firestore.rules` (`isValidCatalogSet` / `isValidCatalogCard` / `createdAt` immutability).
+ * Never mutates, coerces, or backfills fields on the backup document.
+ */
+export function validateFirestoreRestoreCompatibility(
+  collectionName: 'catalogSets' | 'catalogCards',
+  docId: string,
+  rawBackupData: Record<string, unknown>,
+  existingCurrentData: Record<string, unknown> | null,
+  forUpdate: boolean
+): { valid: boolean; reason?: string } {
+  if (!rawBackupData || typeof rawBackupData !== 'object' || Array.isArray(rawBackupData)) {
+    return {
+      valid: false,
+      reason: `${collectionName}/${docId}: backup payload is missing or malformed.`,
+    };
+  }
+  if (!isValidCatalogDocId(docId)) {
+    return {
+      valid: false,
+      reason: `${collectionName}/${docId}: document ID violates firestore.rules isValidId().`,
+    };
+  }
+
+  if (forUpdate) {
+    if (!existingCurrentData || !isFirestoreRuleTimestampValue(existingCurrentData.createdAt)) {
+      return {
+        valid: false,
+        reason: `${collectionName}/${docId}: existing Firestore document is missing a valid createdAt timestamp required by update rule.`,
+      };
+    }
+  }
+
+  const keys = Object.keys(rawBackupData);
+  const requiredKeys =
+    collectionName === 'catalogSets'
+      ? FIRESTORE_RULE_SET_REQUIRED_KEYS
+      : FIRESTORE_RULE_CARD_REQUIRED_KEYS;
+  const allowedKeys =
+    collectionName === 'catalogSets'
+      ? FIRESTORE_RULE_SET_ALLOWED_KEYS
+      : FIRESTORE_RULE_CARD_ALLOWED_KEYS;
+
+  const missingKeys = requiredKeys.filter((k) => !(k in rawBackupData) || rawBackupData[k] === undefined);
+  if (missingKeys.length > 0) {
+    return {
+      valid: false,
+      reason: `${collectionName}/${docId}: legacy backup record is missing required firestore.rules field(s): ${missingKeys.join(
+        ', '
+      )}.`,
+    };
+  }
+
+  const extraKeys = keys.filter((k) => !allowedKeys.has(k));
+  if (extraKeys.length > 0) {
+    return {
+      valid: false,
+      reason: `${collectionName}/${docId}: legacy backup record has unexpected field(s) disallowed by firestore.rules hasOnly(): ${extraKeys.join(
+        ', '
+      )}.`,
+    };
+  }
+
+  if (!isFirestoreRuleTimestampValue(rawBackupData.createdAt)) {
+    return {
+      valid: false,
+      reason: `${collectionName}/${docId}: backup createdAt is missing or not a valid timestamp.`,
+    };
+  }
+
+  if (collectionName === 'catalogSets') {
+    if (rawBackupData.setCode !== docId) {
+      return {
+        valid: false,
+        reason: `catalogSets/${docId}: setCode "${String(rawBackupData.setCode)}" does not match document ID.`,
+      };
+    }
+    if (!isRuleBoundedString(rawBackupData.wikiTitle, 1, 200)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid wikiTitle.` };
+    }
+    if (!isRuleBoundedString(rawBackupData.name, 1, 200)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid name.` };
+    }
+    if (!isRuleBoundedString(rawBackupData.jpName, 0, 200)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid jpName.` };
+    }
+    if (!isRuleBoundedString(rawBackupData.category, 1, 60)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid category.` };
+    }
+    if (!isRuleBoundedString(rawBackupData.productType, 0, 60)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid productType.` };
+    }
+    if (!isRuleBoundedString(rawBackupData.releaseDate, 0, 80)) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid releaseDate.` };
+    }
+    if (
+      !Array.isArray(rawBackupData.formats) ||
+      rawBackupData.formats.length < 1 ||
+      rawBackupData.formats.length > 4 ||
+      !isRuleBoundedString(rawBackupData.formats[0], 0, 20)
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid formats array.` };
+    }
+    if (
+      !isRuleBoundedString(rawBackupData.blockLabel, 0, 80) ||
+      !isRuleBoundedString(rawBackupData.tagline, 0, 500) ||
+      !isRuleBoundedString(rawBackupData.featuredCardId, 0, 128) ||
+      !isRuleBoundedString(rawBackupData.wikiUrl, 0, 500) ||
+      !isRuleBoundedString(rawBackupData.lastScanAt, 0, 40)
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid string metadata bounds.` };
+    }
+    if (
+      !Array.isArray(rawBackupData.colors) ||
+      rawBackupData.colors.length > 6 ||
+      (rawBackupData.colors.length > 0 && !isRuleBoundedString(rawBackupData.colors[0], 0, 20))
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid colors array.` };
+    }
+    if (
+      !Array.isArray(rawBackupData.sources) ||
+      rawBackupData.sources.length > 12 ||
+      (rawBackupData.sources.length > 0 && !isRuleBoundedString(rawBackupData.sources[0], 0, 120))
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid sources array.` };
+    }
+    if (
+      typeof rawBackupData.isNumberOnly !== 'boolean' ||
+      rawBackupData.isPublished !== true ||
+      !['pending', 'scanning', 'completed', 'failed'].includes(String(rawBackupData.scanStatus))
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid boolean or scanStatus.` };
+    }
+    if (
+      !isRuleNonNegInt(rawBackupData.totalCardsInSet) ||
+      !isRuleNonNegInt(rawBackupData.discoveredCount) ||
+      !isRuleNonNegInt(rawBackupData.existingCount) ||
+      !isRuleNonNegInt(rawBackupData.missingCount)
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid non-negative integer counters.` };
+    }
+    if (
+      typeof rawBackupData.updatedByUid !== 'string' ||
+      !isValidCatalogDocId(rawBackupData.updatedByUid)
+    ) {
+      return { valid: false, reason: `catalogSets/${docId}: invalid updatedByUid.` };
+    }
+    return { valid: true };
+  }
+
+  // catalogCards validation
+  if (rawBackupData.id !== docId) {
+    return {
+      valid: false,
+      reason: `catalogCards/${docId}: id "${String(rawBackupData.id)}" does not match document ID.`,
+    };
+  }
+  if (
+    !isRuleBoundedString(rawBackupData.cardNumber, 1, 64) ||
+    !isRuleBoundedString(rawBackupData.name, 1, 200) ||
+    !isRuleBoundedString(rawBackupData.jpName, 0, 200)
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid cardNumber, name, or jpName.` };
+  }
+  if (!VALID_COLORS.includes(rawBackupData.color as CardColor)) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid color "${String(rawBackupData.color)}".` };
+  }
+  if (
+    rawBackupData.secondaryColor !== '' &&
+    !VALID_COLORS.includes(rawBackupData.secondaryColor as CardColor)
+  ) {
+    return {
+      valid: false,
+      reason: `catalogCards/${docId}: invalid secondaryColor "${String(rawBackupData.secondaryColor)}".`,
+    };
+  }
+  if (
+    !Array.isArray(rawBackupData.colors) ||
+    rawBackupData.colors.length < 1 ||
+    rawBackupData.colors.length > 6 ||
+    !isRuleBoundedString(rawBackupData.colors[0], 0, 20)
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid colors list.` };
+  }
+  if (!VALID_TYPES.includes(rawBackupData.type as CardType)) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid type "${String(rawBackupData.type)}".` };
+  }
+  if (
+    !isRuleBoundedString(rawBackupData.subtypeLabel, 0, 80) ||
+    !isRuleBoundedString(rawBackupData.rarity, 1, 16) ||
+    !isRuleBoundedString(rawBackupData.setCode, 1, 64) ||
+    !isRuleBoundedString(rawBackupData.setName, 0, 200) ||
+    !isRuleBoundedString(rawBackupData.blockIcon, 0, 64) ||
+    !isRuleBoundedString(rawBackupData.restriction, 0, 32) ||
+    !isRuleBoundedString(rawBackupData.sourceTag, 0, 120)
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid metadata string bounds.` };
+  }
+  if (
+    !Array.isArray(rawBackupData.formats) ||
+    rawBackupData.formats.length < 1 ||
+    rawBackupData.formats.length > 4 ||
+    !isRuleBoundedString(rawBackupData.formats[0], 0, 20)
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid formats list.` };
+  }
+  if (
+    typeof rawBackupData.isRevival !== 'boolean' ||
+    typeof rawBackupData.isToken !== 'boolean' ||
+    typeof rawBackupData.missingArtwork !== 'boolean' ||
+    rawBackupData.isPublished !== true
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid boolean flag or isPublished != true.` };
+  }
+  if (!isRuleNonNegInt(rawBackupData.cost, 99)) {
+    return { valid: false, reason: `catalogCards/${docId}: cost must be integer 0..99.` };
+  }
+  if (typeof rawBackupData.payloadJson !== 'string' || rawBackupData.payloadJson.length > 20000) {
+    return { valid: false, reason: `catalogCards/${docId}: payloadJson exceeds firestore.rules 20000 limit or is invalid.` };
+  }
+  if (
+    typeof rawBackupData.importedByUid !== 'string' ||
+    !isValidCatalogDocId(rawBackupData.importedByUid)
+  ) {
+    return { valid: false, reason: `catalogCards/${docId}: invalid importedByUid.` };
+  }
+  return { valid: true };
 }
 
 function hydrateFirestoreRestoreFields(
@@ -1558,6 +2217,34 @@ export function createLiveFirestoreBackupRollbackAdapter(): FirestoreBackupRollb
         };
       }
     },
+    fetchByIds: async (collectionName, ids) => {
+      const found = new Map<string, Record<string, unknown>>();
+      let readOperations = 0;
+      for (let i = 0; i < ids.length; i += TARGETED_LOOKUP_CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + TARGETED_LOOKUP_CHUNK_SIZE);
+        if (chunk.length === 0) continue;
+        try {
+          const snap = await withTransientFirestoreRetry(() =>
+            getDocs(query(collection(db, collectionName), where(documentId(), 'in', chunk)))
+          );
+          readOperations += Math.max(1, snap.size);
+          for (const d of snap.docs) {
+            found.set(d.id, d.data() as Record<string, unknown>);
+          }
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) {
+            markCloudQuotaExhausted();
+          }
+          const msg = logStructuredFirestoreError(
+            err,
+            OperationType.LIST,
+            `${collectionName}[in:${chunk.length}]`
+          );
+          throw new Error(msg);
+        }
+      }
+      return { found, readOperations };
+    },
     getDocument: async (collectionName, id) => {
       try {
         const snap = await getDoc(doc(db, collectionName, id));
@@ -1597,6 +2284,41 @@ export function createLiveFirestoreBackupRollbackAdapter(): FirestoreBackupRollb
           );
           throw err;
         }
+      }
+    },
+    runInTransaction: async (fn) => {
+      try {
+        return await withTransientFirestoreRetry(() =>
+          guardFirestoreWrite(() =>
+            runTransaction(db, async (transaction) => {
+              const txCtx: FirestoreRollbackTransactionContext = {
+                getDocument: async (collectionName, id) => {
+                  const ref = doc(db, collectionName, id);
+                  const snap = await transaction.get(ref);
+                  return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+                },
+                applyOperations: (ops) => {
+                  for (const op of ops) {
+                    const ref = doc(db, op.collectionName, op.id);
+                    if (op.type === 'delete') {
+                      transaction.delete(ref);
+                    } else if (op.type === 'update' && op.data) {
+                      transaction.update(ref, op.data);
+                    } else if (op.type === 'set' && op.data) {
+                      transaction.set(ref, op.data);
+                    }
+                  }
+                },
+              };
+              return fn(txCtx);
+            })
+          )
+        );
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) {
+          markCloudQuotaExhausted();
+        }
+        throw err;
       }
     },
   };
@@ -1651,6 +2373,10 @@ export async function exportCatalogBackupFromFirestore(
     'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0';
   const adapter = options?.adapter ?? createLiveFirestoreBackupRollbackAdapter();
 
+  if (!adapter.readCollection) {
+    throw new Error('Full backup failed closed: adapter.readCollection is required.');
+  }
+
   const [setsRes, cardsRes] = await Promise.all([
     adapter.readCollection('catalogSets'),
     adapter.readCollection('catalogCards'),
@@ -1667,6 +2393,7 @@ export async function exportCatalogBackupFromFirestore(
     }));
 
   const bundle = await buildCatalogBackupBundle({
+    backupMode: 'full',
     createdAt: options?.createdAt,
     projectId,
     databaseId,
@@ -1691,9 +2418,291 @@ export async function exportCatalogBackupFromFirestore(
     expectedProjectId: projectId,
     expectedDatabaseId: databaseId,
     expectedSource: 'firestore',
+    expectedBackupMode: 'full',
   });
 
   return { bundle, verification };
+}
+
+export interface TargetedBackupScopeInput {
+  targetSetCodes?: string[];
+  setCodes?: string[];
+  cardIds?: string[];
+  sets?: Array<Pick<ProductSet, 'setCode'>>;
+  cards?: Array<Pick<BattleSpiritsCard, 'id' | 'setCode'> & { cardNumber?: string }>;
+}
+
+export function collectTargetedScopeIds(input: TargetedBackupScopeInput): {
+  targetSetCodes: string[];
+  inspectedSetIds: string[];
+  inspectedCardIds: string[];
+  canonicalSetToAlts: Map<string, string[]>;
+  canonicalCardToAlts: Map<string, string[]>;
+} {
+  const inspectedSetSet = new Set<string>();
+  const inspectedCardSet = new Set<string>();
+  const targetSetSet = new Set<string>();
+  const canonicalSetToAlts = new Map<string, string[]>();
+  const canonicalCardToAlts = new Map<string, string[]>();
+
+  const registerSet = (rawValue: unknown, isTargetSet: boolean) => {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) return;
+    const safe = sanitizeCatalogSetCodeId(trimmed);
+    if (isValidCatalogDocId(safe)) {
+      inspectedSetSet.add(safe);
+      if (isTargetSet) targetSetSet.add(safe);
+    }
+    if (isValidCatalogDocId(trimmed) && trimmed !== safe) {
+      inspectedSetSet.add(trimmed);
+      const list = canonicalSetToAlts.get(safe) || [];
+      if (!list.includes(trimmed)) list.push(trimmed);
+      canonicalSetToAlts.set(safe, list);
+    }
+  };
+
+  const registerCard = (rawValue: unknown) => {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) return;
+    const safe = sanitizeCatalogDocumentId(trimmed, 'card');
+    if (isValidCatalogDocId(safe)) {
+      inspectedCardSet.add(safe);
+    }
+    if (isValidCatalogDocId(trimmed) && trimmed !== safe) {
+      inspectedCardSet.add(trimmed);
+      const list = canonicalCardToAlts.get(safe) || [];
+      if (!list.includes(trimmed)) list.push(trimmed);
+      canonicalCardToAlts.set(safe, list);
+    }
+  };
+
+  for (const s of input.targetSetCodes || []) registerSet(s, true);
+  for (const s of input.setCodes || []) registerSet(s, !(input.targetSetCodes && input.targetSetCodes.length > 0));
+  for (const s of input.sets || []) registerSet(s.setCode, !(input.targetSetCodes && input.targetSetCodes.length > 0));
+  for (const c of input.cards || []) {
+    registerSet(c.setCode, !(input.targetSetCodes && input.targetSetCodes.length > 0));
+    registerCard(c.id);
+    const rawCardNumber = String(c.cardNumber || '').trim();
+    const rawSetCode = String(c.setCode || 'WIKI').trim();
+    if (rawCardNumber) {
+      registerCard(`${rawSetCode || 'card'}-${rawCardNumber}`);
+    }
+  }
+  for (const id of input.cardIds || []) registerCard(id);
+
+  return {
+    targetSetCodes: Array.from(targetSetSet).sort((a, b) => a.localeCompare(b)),
+    inspectedSetIds: Array.from(inspectedSetSet).sort((a, b) => a.localeCompare(b)),
+    inspectedCardIds: Array.from(inspectedCardSet).sort((a, b) => a.localeCompare(b)),
+    canonicalSetToAlts,
+    canonicalCardToAlts,
+  };
+}
+
+/**
+ * Quota-safe, strictly read-only targeted backup for a planned import batch.
+ * Uses chunked `where(documentId(), 'in', chunk)` queries (max 30 IDs per query),
+ * never falls back to full-collection `readCollection`, fails closed on incomplete chunks,
+ * signs exact scope metadata into `payloadSha256`, and populates `sessionCache` so
+ * a subsequent `publishCatalogAdditionsToFirestore` avoids redundant pre-check reads.
+ */
+export async function exportTargetedCatalogBackupFromFirestore(
+  adminUser: {
+    uid: string;
+    email?: string | null;
+    emailVerified?: boolean;
+    claims?: Record<string, unknown>;
+    hasFirestoreAdminRecord?: boolean;
+  },
+  target: TargetedBackupScopeInput,
+  options?: {
+    projectId?: string;
+    databaseId?: string;
+    createdAt?: string;
+    adapter?: FirestoreBackupRollbackAdapter;
+    sessionCache?: CatalogCloudSyncSessionCache;
+  }
+): Promise<{
+  bundle: CatalogBackupBundle;
+  verification: BackupVerificationResult;
+  sessionCache: CatalogCloudSyncSessionCache;
+  readOperations: number;
+}> {
+  if (!isAuthorizedAdminCaller(adminUser)) {
+    throw new Error('Unauthorized: verified Admin privileges are required to export targeted backups.');
+  }
+  const projectId = options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s';
+  const databaseId =
+    options?.databaseId ||
+    firebaseConfig.firestoreDatabaseId ||
+    'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0';
+  const adapter = options?.adapter ?? createLiveFirestoreBackupRollbackAdapter();
+
+  if (!adapter.fetchByIds) {
+    throw new Error(
+      'Targeted backup failed closed: adapter.fetchByIds is required (full collection scans are prohibited).'
+    );
+  }
+
+  const collected = collectTargetedScopeIds(target);
+  if (collected.inspectedSetIds.length === 0 && collected.inspectedCardIds.length === 0) {
+    throw new Error(
+      'Targeted backup refused: at least one valid target set code or card ID is required.'
+    );
+  }
+
+  const scope: CatalogBackupScope = {
+    targetSetCodes: collected.targetSetCodes,
+    inspectedSetIds: collected.inspectedSetIds,
+    inspectedCardIds: collected.inspectedCardIds,
+  };
+
+  const sessionCache = options?.sessionCache ?? createCatalogCloudSyncSessionCache();
+  let readOperations = 0;
+
+  const foundSets = new Map<string, Record<string, unknown>>();
+  const foundCards = new Map<string, Record<string, unknown>>();
+  let setsComplete = true;
+  let cardsComplete = true;
+  let setsError: string | undefined;
+  let cardsError: string | undefined;
+
+  if (isCloudQuotaCooldownActive()) {
+    setsComplete = false;
+    cardsComplete = false;
+    setsError = 'Firestore daily free-tier quota cooldown active; targeted set lookup skipped.';
+    cardsError = 'Firestore daily free-tier quota cooldown active; targeted card lookup skipped.';
+  } else {
+    // Chunked targeted reads (max 30 IDs per query)
+    for (let i = 0; i < collected.inspectedSetIds.length; i += TARGETED_LOOKUP_CHUNK_SIZE) {
+      const chunk = collected.inspectedSetIds.slice(i, i + TARGETED_LOOKUP_CHUNK_SIZE);
+      if (chunk.length === 0) continue;
+      try {
+        const res = await adapter.fetchByIds('catalogSets', chunk);
+        readOperations += res.readOperations;
+        for (const [id, data] of res.found.entries()) {
+          foundSets.set(id, data);
+        }
+      } catch (err) {
+        setsComplete = false;
+        setsError = err instanceof Error ? err.message : String(err);
+        if (isFirestoreQuotaError(err)) {
+          markCloudQuotaExhausted();
+        }
+        break;
+      }
+    }
+
+    if (!isCloudQuotaCooldownActive()) {
+      for (let i = 0; i < collected.inspectedCardIds.length; i += TARGETED_LOOKUP_CHUNK_SIZE) {
+        const chunk = collected.inspectedCardIds.slice(i, i + TARGETED_LOOKUP_CHUNK_SIZE);
+        if (chunk.length === 0) continue;
+        try {
+          const res = await adapter.fetchByIds('catalogCards', chunk);
+          readOperations += res.readOperations;
+          for (const [id, data] of res.found.entries()) {
+            foundCards.set(id, data);
+          }
+        } catch (err) {
+          cardsComplete = false;
+          cardsError = err instanceof Error ? err.message : String(err);
+          if (isFirestoreQuotaError(err)) {
+            markCloudQuotaExhausted();
+          }
+          break;
+        }
+      }
+    } else {
+      cardsComplete = false;
+      cardsError = 'Firestore daily free-tier quota cooldown active; targeted card lookup aborted.';
+    }
+  }
+
+  // Only warm sessionCache for collections whose targeted queries all succeeded completely.
+  if (setsComplete) {
+    for (const id of collected.inspectedSetIds) {
+      sessionCache.checkedSetCodes.add(id);
+      const existing = foundSets.get(id);
+      if (existing) sessionCache.existingSetsById.set(id, existing);
+    }
+    for (const [canonicalId, alts] of collected.canonicalSetToAlts.entries()) {
+      if (!sessionCache.existingSetsById.has(canonicalId)) {
+        for (const altId of alts) {
+          const altExisting = foundSets.get(altId);
+          if (altExisting) {
+            sessionCache.existingSetsById.set(canonicalId, altExisting);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (cardsComplete) {
+    for (const id of collected.inspectedCardIds) {
+      sessionCache.checkedCardIds.add(id);
+      const existing = foundCards.get(id);
+      if (existing) sessionCache.existingCardsById.set(id, existing);
+    }
+    for (const [canonicalId, alts] of collected.canonicalCardToAlts.entries()) {
+      if (!sessionCache.existingCardsById.has(canonicalId)) {
+        for (const altId of alts) {
+          const altExisting = foundCards.get(altId);
+          if (altExisting) {
+            sessionCache.existingCardsById.set(canonicalId, altExisting);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const catalogSetRecords: CatalogBackupDocRecord[] = Array.from(foundSets.entries()).map(
+    ([id, data]) => ({
+      id,
+      documentPath: `catalogSets/${id}`,
+      data,
+    })
+  );
+  const catalogCardRecords: CatalogBackupDocRecord[] = Array.from(foundCards.entries()).map(
+    ([id, data]) => ({
+      id,
+      documentPath: `catalogCards/${id}`,
+      data,
+    })
+  );
+
+  const bundle = await buildCatalogBackupBundle({
+    backupMode: 'targeted',
+    scope,
+    createdAt: options?.createdAt,
+    projectId,
+    databaseId,
+    source: 'firestore',
+    exportedByUid: adminUser.uid,
+    exportedByEmail: adminUser.email ?? null,
+    catalogSets: catalogSetRecords,
+    catalogCards: catalogCardRecords,
+    catalogSetsState: {
+      complete: setsComplete,
+      expectedCount: catalogSetRecords.length,
+      error: setsError,
+    },
+    catalogCardsState: {
+      complete: cardsComplete,
+      expectedCount: catalogCardRecords.length,
+      error: cardsError,
+    },
+  });
+
+  const verification = await verifyCatalogBackupBundle(bundle, {
+    expectedProjectId: projectId,
+    expectedDatabaseId: databaseId,
+    expectedSource: 'firestore',
+    expectedBackupMode: 'targeted',
+  });
+
+  return { bundle, verification, sessionCache, readOperations };
 }
 
 /**
@@ -1717,45 +2726,62 @@ export async function rollbackCatalogBatchInFirestore(params: {
   confirmationBatchId: string;
   projectId?: string;
   databaseId?: string;
+  writeBatchChunkSize?: number;
   adapter?: FirestoreBackupRollbackAdapter;
   auditSink?: CatalogRollbackAuditRecord[];
+  onAuditRecord?: (record: CatalogRollbackAuditRecord) => Promise<void> | void;
+  invalidateServerCache?: (payload: {
+    deleteCardIds?: string[];
+    deleteSetCodes?: string[];
+    upsertCards?: BattleSpiritsCard[];
+    upsertSets?: ProductSet[];
+  }) => Promise<void> | void;
 }): Promise<CatalogRollbackAuditRecord> {
   const nowIso = new Date().toISOString();
-  const rollbackId = `rollback-firestore-${Date.now().toString(36)}`;
+  const rollbackId = `rollback-firestore-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
   const projectId = params.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s';
   const databaseId =
     params.databaseId ||
     firebaseConfig.firestoreDatabaseId ||
     'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0';
 
-  const recordRejected = (reason: string): CatalogRollbackAuditRecord => {
-    const rec: CatalogRollbackAuditRecord = {
-      rollbackId,
-      batchId: params.batchManifest?.batchId || params.confirmationBatchId || '',
-      backupId: params.backup?.backupId || '',
-      backupSha256: params.backup?.manifest?.payloadSha256 || '',
-      target: 'firestore',
-      executedByUid: params.adminUser?.uid || '',
-      executedByEmail: params.adminUser?.email || undefined,
-      requestedCardIds: [...(params.requestedCardIds || [])],
-      requestedSetCodes: [...(params.requestedSetCodes || [])],
-      deletedCardIds: [],
-      restoredCardIds: [],
-      deletedSetCodes: [],
-      restoredSetCodes: [],
-      skippedAlreadyRolledBackCardIds: [],
-      skippedAlreadyRolledBackSetCodes: [],
-      status: 'rejected',
-      reason,
-      timestamp: nowIso,
-    };
+  const emitAudit = async (rec: CatalogRollbackAuditRecord) => {
     params.auditSink?.push(rec);
-    return rec;
+    if (params.onAuditRecord) {
+      await Promise.resolve(params.onAuditRecord(rec)).catch(() => {});
+    }
   };
 
+  const buildRejected = (reason: string): CatalogRollbackAuditRecord => ({
+    rollbackId,
+    batchId: params.batchManifest?.batchId || params.confirmationBatchId || '',
+    backupId: params.backup?.backupId || '',
+    backupSha256: params.backup?.manifest?.payloadSha256 || '',
+    target: 'firestore',
+    executedByUid: params.adminUser?.uid || '',
+    executedByEmail: params.adminUser?.email || undefined,
+    requestedCardIds: [...(params.requestedCardIds || [])],
+    requestedSetCodes: [...(params.requestedSetCodes || [])],
+    deletedCardIds: [],
+    restoredCardIds: [],
+    deletedSetCodes: [],
+    restoredSetCodes: [],
+    skippedAlreadyRolledBackCardIds: [],
+    skippedAlreadyRolledBackSetCodes: [],
+    status: 'rejected',
+    reason,
+    timestamp: nowIso,
+  });
+
   if (!isAuthorizedAdminCaller(params.adminUser)) {
-    const rec = recordRejected('Unauthorized: verified Admin privileges are required.');
-    throw Object.assign(new Error(rec.reason), { auditRecord: rec, code: 'permission-denied' });
+    const rec = buildRejected('Unauthorized: verified Admin privileges are required.');
+    await emitAudit(rec);
+    throw Object.assign(new Error(rec.reason || 'Unauthorized'), {
+      auditRecord: rec,
+      code: 'permission-denied',
+    });
   }
 
   const plan = await planSelectiveCatalogRollback({
@@ -1777,96 +2803,608 @@ export async function rollbackCatalogBatchInFirestore(params: {
   });
 
   if (!plan.ok) {
-    const rec = recordRejected(plan.reason || 'Selective rollback validation failed.');
-    throw Object.assign(new Error(rec.reason), { auditRecord: rec, code: 'failed-precondition' });
+    const rec = buildRejected(plan.reason || 'Selective rollback validation failed.');
+    await emitAudit(rec);
+    throw Object.assign(new Error(rec.reason || 'Validation failed'), {
+      auditRecord: rec,
+      code: 'failed-precondition',
+    });
   }
 
   const adapter = params.adapter ?? createLiveFirestoreBackupRollbackAdapter();
   const safeAdminUid = sanitizeFirestoreId(params.adminUser.uid, 'admin');
 
-  const ops: FirestoreRollbackWriteOp[] = [];
+  // Pre-fetch current Firestore state using chunked targeted reads (`fetchByIds`, <= 30 IDs/query)
+  // when supported by the adapter, falling back to single-document reads for legacy mocks.
+  const currentCardsMap = new Map<string, Record<string, unknown> | null>();
+  const currentSetsMap = new Map<string, Record<string, unknown> | null>();
+
+  const cardLookupIds = Array.from(
+    new Set([...plan.cardsToDelete, ...plan.cardsToRestore.map((d) => d.id)])
+  );
+  const setLookupIds = Array.from(
+    new Set([...plan.setsToDelete, ...plan.setsToRestore.map((d) => d.id)])
+  );
+
+  if (adapter.fetchByIds) {
+    for (let i = 0; i < cardLookupIds.length; i += TARGETED_LOOKUP_CHUNK_SIZE) {
+      const chunk = cardLookupIds.slice(i, i + TARGETED_LOOKUP_CHUNK_SIZE);
+      if (chunk.length === 0) continue;
+      const res = await adapter.fetchByIds('catalogCards', chunk);
+      for (const id of chunk) {
+        currentCardsMap.set(id, res.found.get(id) ?? null);
+      }
+    }
+    for (let i = 0; i < setLookupIds.length; i += TARGETED_LOOKUP_CHUNK_SIZE) {
+      const chunk = setLookupIds.slice(i, i + TARGETED_LOOKUP_CHUNK_SIZE);
+      if (chunk.length === 0) continue;
+      const res = await adapter.fetchByIds('catalogSets', chunk);
+      for (const id of chunk) {
+        currentSetsMap.set(id, res.found.get(id) ?? null);
+      }
+    }
+  } else {
+    for (const id of cardLookupIds) {
+      currentCardsMap.set(id, await adapter.getDocument('catalogCards', id));
+    }
+    for (const id of setLookupIds) {
+      currentSetsMap.set(id, await adapter.getDocument('catalogSets', id));
+    }
+  }
+
+  const ops: Array<
+    FirestoreRollbackWriteOp & {
+      expectedPostImportHash: string;
+      backupDocData?: Record<string, unknown>;
+    }
+  > = [];
+  const skippedCardIds: string[] = [];
+  const skippedSetCodes: string[] = [];
+  const conflicts: CatalogRollbackConflictDetail[] = [];
+  const restoreSchemaErrors: string[] = [];
+
+  const batchCardHashes = params.batchManifest?.postImportCardHashes || {};
+  const batchSetHashes = params.batchManifest?.postImportSetHashes || {};
+
+  const checkDocConcurrencyAndCompatibility = async (args: {
+    entityType: 'card' | 'set';
+    collectionName: 'catalogCards' | 'catalogSets';
+    id: string;
+    mode: 'delete' | 'restore';
+    current: Record<string, unknown> | null;
+    expectedHash: string | undefined;
+    backupDoc?: CatalogBackupDocRecord;
+  }): Promise<'apply' | 'skip' | 'conflict' | 'schema_invalid'> => {
+    const { entityType, collectionName, id, mode, current, expectedHash, backupDoc } = args;
+    if (!expectedHash) {
+      conflicts.push({
+        entityType,
+        id,
+        reason: `${collectionName}/${id}: batch manifest is missing recorded post-import SHA-256 state hash.`,
+      });
+      return 'conflict';
+    }
+
+    if (mode === 'delete') {
+      if (!current) {
+        return 'skip';
+      }
+      const actualHash = await computeCatalogDocumentStateHash(current, { stripTimestamps: true });
+      if (actualHash !== expectedHash) {
+        conflicts.push({
+          entityType,
+          id,
+          reason: `${collectionName}/${id} was modified after batch commit (expected ${expectedHash.slice(
+            0,
+            12
+          )}, actual ${actualHash.slice(0, 12)}).`,
+          expectedHash,
+          actualHash,
+        });
+        return 'conflict';
+      }
+      return 'apply';
+    }
+
+    // mode === 'restore'
+    if (!current) {
+      conflicts.push({
+        entityType,
+        id,
+        reason: `${collectionName}/${id} was concurrently deleted after batch commit; refusing restore overwrite.`,
+        expectedHash,
+      });
+      return 'conflict';
+    }
+
+    if (
+      backupDoc &&
+      canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(current))) ===
+        canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(backupDoc.data)))
+    ) {
+      return 'skip';
+    }
+
+    const compat = validateFirestoreRestoreCompatibility(
+      collectionName,
+      id,
+      backupDoc!.data,
+      current,
+      true
+    );
+    if (!compat.valid) {
+      restoreSchemaErrors.push(
+        compat.reason || `${collectionName}/${id} failed firestore.rules restore compatibility check.`
+      );
+      return 'schema_invalid';
+    }
+
+    const actualHash = await computeCatalogDocumentStateHash(current, { stripTimestamps: true });
+    if (actualHash !== expectedHash) {
+      conflicts.push({
+        entityType,
+        id,
+        reason: `${collectionName}/${id} was modified after batch commit (expected ${expectedHash.slice(
+          0,
+          12
+        )}, actual ${actualHash.slice(0, 12)}).`,
+        expectedHash,
+        actualHash,
+      });
+      return 'conflict';
+    }
+
+    return 'apply';
+  };
+
+  for (const cardId of plan.cardsToDelete) {
+    const current = currentCardsMap.get(cardId) ?? null;
+    const status = await checkDocConcurrencyAndCompatibility({
+      entityType: 'card',
+      collectionName: 'catalogCards',
+      id: cardId,
+      mode: 'delete',
+      current,
+      expectedHash: batchCardHashes[cardId],
+    });
+    if (status === 'skip') {
+      skippedCardIds.push(cardId);
+      continue;
+    }
+    if (status === 'apply') {
+      ops.push({
+        type: 'delete',
+        collectionName: 'catalogCards',
+        id: cardId,
+        expectedPostImportHash: batchCardHashes[cardId],
+      });
+    }
+  }
+
+  for (const backupDoc of plan.cardsToRestore) {
+    const current = currentCardsMap.get(backupDoc.id) ?? null;
+    const status = await checkDocConcurrencyAndCompatibility({
+      entityType: 'card',
+      collectionName: 'catalogCards',
+      id: backupDoc.id,
+      mode: 'restore',
+      current,
+      expectedHash: batchCardHashes[backupDoc.id],
+      backupDoc,
+    });
+    if (status === 'skip') {
+      skippedCardIds.push(backupDoc.id);
+      continue;
+    }
+    if (status === 'apply') {
+      ops.push({
+        type: 'update',
+        collectionName: 'catalogCards',
+        id: backupDoc.id,
+        expectedPostImportHash: batchCardHashes[backupDoc.id],
+        backupDocData: backupDoc.data,
+        data: hydrateFirestoreRestoreFields(backupDoc.data, {
+          collectionName: 'catalogCards',
+          adminUid: safeAdminUid,
+          forUpdate: true,
+        }),
+      });
+    }
+  }
+
+  for (const setCode of plan.setsToDelete) {
+    const current = currentSetsMap.get(setCode) ?? null;
+    const status = await checkDocConcurrencyAndCompatibility({
+      entityType: 'set',
+      collectionName: 'catalogSets',
+      id: setCode,
+      mode: 'delete',
+      current,
+      expectedHash: batchSetHashes[setCode],
+    });
+    if (status === 'skip') {
+      skippedSetCodes.push(setCode);
+      continue;
+    }
+    if (status === 'apply') {
+      ops.push({
+        type: 'delete',
+        collectionName: 'catalogSets',
+        id: setCode,
+        expectedPostImportHash: batchSetHashes[setCode],
+      });
+    }
+  }
+
+  for (const backupDoc of plan.setsToRestore) {
+    const current = currentSetsMap.get(backupDoc.id) ?? null;
+    const status = await checkDocConcurrencyAndCompatibility({
+      entityType: 'set',
+      collectionName: 'catalogSets',
+      id: backupDoc.id,
+      mode: 'restore',
+      current,
+      expectedHash: batchSetHashes[backupDoc.id],
+      backupDoc,
+    });
+    if (status === 'skip') {
+      skippedSetCodes.push(backupDoc.id);
+      continue;
+    }
+    if (status === 'apply') {
+      ops.push({
+        type: 'update',
+        collectionName: 'catalogSets',
+        id: backupDoc.id,
+        expectedPostImportHash: batchSetHashes[backupDoc.id],
+        backupDocData: backupDoc.data,
+        data: hydrateFirestoreRestoreFields(backupDoc.data, {
+          collectionName: 'catalogSets',
+          adminUid: safeAdminUid,
+          forUpdate: true,
+        }),
+      });
+    }
+  }
+
+  if (restoreSchemaErrors.length > 0) {
+    const rec = buildRejected(`Rollback refused: ${restoreSchemaErrors.join(' ')}`);
+    await emitAudit(rec);
+    throw Object.assign(new Error(rec.reason || 'Restore schema validation failed'), {
+      auditRecord: rec,
+      code: 'failed-precondition',
+    });
+  }
+
+  const buildConflictAudit = (
+    conflictList: CatalogRollbackConflictDetail[],
+    deletedC: string[],
+    restoredC: string[],
+    deletedS: string[],
+    restoredS: string[],
+    progress?: CatalogRollbackChunkProgress
+  ): CatalogRollbackAuditRecord => ({
+    rollbackId,
+    batchId: params.batchManifest!.batchId,
+    backupId: params.backup!.backupId,
+    backupSha256: params.backup!.manifest.payloadSha256,
+    target: 'firestore',
+    executedByUid: params.adminUser.uid,
+    executedByEmail: params.adminUser.email || undefined,
+    requestedCardIds: [...params.requestedCardIds],
+    requestedSetCodes: [...params.requestedSetCodes],
+    deletedCardIds: deletedC,
+    restoredCardIds: restoredC,
+    deletedSetCodes: deletedS,
+    restoredSetCodes: restoredS,
+    skippedAlreadyRolledBackCardIds: skippedCardIds,
+    skippedAlreadyRolledBackSetCodes: skippedSetCodes,
+    conflictedCardIds: conflictList.filter((c) => c.entityType === 'card').map((c) => c.id),
+    conflictedSetCodes: conflictList.filter((c) => c.entityType === 'set').map((c) => c.id),
+    conflictDetails: conflictList,
+    status: 'concurrent_modification_conflict',
+    reason: `Rollback aborted due to concurrent modification conflict: ${conflictList
+      .map((c) => c.reason)
+      .join(' ')}`,
+    ...(progress ? { chunkProgress: progress } : {}),
+    timestamp: new Date().toISOString(),
+  });
+
+  if (conflicts.length > 0) {
+    const conflictAudit = buildConflictAudit(conflicts, [], [], [], []);
+    await emitAudit(conflictAudit);
+    throw Object.assign(new Error(conflictAudit.reason || 'Concurrent modification conflict'), {
+      auditRecord: conflictAudit,
+      code: 'aborted',
+    });
+  }
+
   const deletedCardIds: string[] = [];
   const restoredCardIds: string[] = [];
   const deletedSetCodes: string[] = [];
   const restoredSetCodes: string[] = [];
-  const skippedCardIds: string[] = [];
-  const skippedSetCodes: string[] = [];
 
-  for (const cardId of plan.cardsToDelete) {
-    const current = await adapter.getDocument('catalogCards', cardId);
-    if (!current) {
-      skippedCardIds.push(cardId);
-      continue;
-    }
-    ops.push({ type: 'delete', collectionName: 'catalogCards', id: cardId });
-    deletedCardIds.push(cardId);
+  const chunkSize = Math.max(1, Math.floor(params.writeBatchChunkSize ?? BATCH_CHUNK_SIZE));
+  const chunks: Array<typeof ops> = [];
+  for (let i = 0; i < ops.length; i += chunkSize) {
+    chunks.push(ops.slice(i, i + chunkSize));
   }
 
-  for (const backupDoc of plan.cardsToRestore) {
-    const current = await adapter.getDocument('catalogCards', backupDoc.id);
+  const chunkResults: CatalogRollbackChunkResult[] = [];
+  const chunkProgress: CatalogRollbackChunkProgress = {
+    totalChunks: chunks.length,
+    completedChunks: 0,
+    committedOpsCount: 0,
+    failedOpsCount: 0,
+    chunkResults,
+  };
+
+  const applyCommittedCacheInvalidation = async () => {
     if (
-      current &&
-      canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(current))) ===
-        canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(backupDoc.data)))
+      deletedCardIds.length === 0 &&
+      restoredCardIds.length === 0 &&
+      deletedSetCodes.length === 0 &&
+      restoredSetCodes.length === 0
     ) {
-      skippedCardIds.push(backupDoc.id);
-      continue;
+      return;
     }
-    const forUpdate = Boolean(current);
-    ops.push({
-      type: forUpdate ? 'update' : 'set',
-      collectionName: 'catalogCards',
-      id: backupDoc.id,
-      data: hydrateFirestoreRestoreFields(backupDoc.data, {
-        collectionName: 'catalogCards',
-        adminUid: safeAdminUid,
-        forUpdate,
-      }),
-    });
-    restoredCardIds.push(backupDoc.id);
+    invalidatePublishedCatalogCache();
+    const hasDeleteOnlyChanges =
+      (deletedCardIds.length > 0 || deletedSetCodes.length > 0) &&
+      restoredCardIds.length === 0 &&
+      restoredSetCodes.length === 0;
+    const invalidationPayload = hasDeleteOnlyChanges
+      ? {
+          deleteCardIds: [...deletedCardIds],
+          deleteSetCodes: [...deletedSetCodes],
+        }
+      : {};
+    if (params.invalidateServerCache) {
+      await Promise.resolve(params.invalidateServerCache(invalidationPayload)).catch(() => {});
+    } else {
+      await notifyServerPublishedCatalogInvalidation(invalidationPayload);
+    }
+  };
+
+  class TxConflictError extends Error {
+    conflict: CatalogRollbackConflictDetail;
+    constructor(conflict: CatalogRollbackConflictDetail) {
+      super(conflict.reason);
+      this.conflict = conflict;
+    }
   }
 
-  for (const setCode of plan.setsToDelete) {
-    const current = await adapter.getDocument('catalogSets', setCode);
-    if (!current) {
-      skippedSetCodes.push(setCode);
-      continue;
-    }
-    ops.push({ type: 'delete', collectionName: 'catalogSets', id: setCode });
-    deletedSetCodes.push(setCode);
-  }
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+    const chunk = chunks[chunkIndex];
+    const chunkCardIds = chunk
+      .filter((op) => op.collectionName === 'catalogCards')
+      .map((op) => op.id);
+    const chunkSetCodes = chunk
+      .filter((op) => op.collectionName === 'catalogSets')
+      .map((op) => op.id);
 
-  for (const backupDoc of plan.setsToRestore) {
-    const current = await adapter.getDocument('catalogSets', backupDoc.id);
-    if (
-      current &&
-      canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(current))) ===
-        canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(backupDoc.data)))
-    ) {
-      skippedSetCodes.push(backupDoc.id);
-      continue;
+    try {
+      let appliedInChunk: Array<(typeof chunk)[number]> = chunk;
+      if (adapter.runInTransaction) {
+        appliedInChunk = await adapter.runInTransaction(async (tx) => {
+          const activeOps: Array<(typeof chunk)[number]> = [];
+          const txReads = await Promise.all(
+            chunk.map(async (op) => ({
+              op,
+              latest: await tx.getDocument(op.collectionName, op.id),
+            }))
+          );
+          for (const { op, latest } of txReads) {
+            if (op.type === 'delete') {
+              if (!latest) continue;
+              const actualHash = await computeCatalogDocumentStateHash(latest, {
+                stripTimestamps: true,
+              });
+              if (actualHash !== op.expectedPostImportHash) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} changed inside transaction before delete (expected ${op.expectedPostImportHash.slice(
+                    0,
+                    12
+                  )}, actual ${actualHash.slice(0, 12)}).`,
+                  expectedHash: op.expectedPostImportHash,
+                  actualHash,
+                });
+              }
+              activeOps.push(op);
+            } else {
+              if (!latest) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} was deleted before restore transaction.`,
+                  expectedHash: op.expectedPostImportHash,
+                });
+              }
+              if (
+                op.backupDocData &&
+                canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(latest))) ===
+                  canonicalJsonStringify(
+                    normalizeForDeterministicJson(stripTimestampFields(op.backupDocData))
+                  )
+              ) {
+                continue;
+              }
+              if (op.backupDocData) {
+                const compat = validateFirestoreRestoreCompatibility(
+                  op.collectionName,
+                  op.id,
+                  op.backupDocData,
+                  latest,
+                  true
+                );
+                if (!compat.valid) {
+                  throw new Error(compat.reason || 'Restore compatibility failed inside transaction.');
+                }
+              }
+              const actualHash = await computeCatalogDocumentStateHash(latest, {
+                stripTimestamps: true,
+              });
+              if (actualHash !== op.expectedPostImportHash) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} changed inside transaction before restore (expected ${op.expectedPostImportHash.slice(
+                    0,
+                    12
+                  )}, actual ${actualHash.slice(0, 12)}).`,
+                  expectedHash: op.expectedPostImportHash,
+                  actualHash,
+                });
+              }
+              activeOps.push(op);
+            }
+          }
+          if (activeOps.length > 0) {
+            tx.applyOperations(activeOps);
+          }
+          return activeOps;
+        });
+      } else {
+        if (chunkIndex > 0) {
+          for (const op of chunk) {
+            const latest = await adapter.getDocument(op.collectionName, op.id);
+            if (op.type === 'delete') {
+              if (!latest) continue;
+              const actualHash = await computeCatalogDocumentStateHash(latest, {
+                stripTimestamps: true,
+              });
+              if (actualHash !== op.expectedPostImportHash) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} was modified between chunks (expected ${op.expectedPostImportHash.slice(
+                    0,
+                    12
+                  )}, actual ${actualHash.slice(0, 12)}).`,
+                  expectedHash: op.expectedPostImportHash,
+                  actualHash,
+                });
+              }
+            } else {
+              if (!latest) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} was deleted between chunks.`,
+                  expectedHash: op.expectedPostImportHash,
+                });
+              }
+              if (
+                op.backupDocData &&
+                canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(latest))) ===
+                  canonicalJsonStringify(
+                    normalizeForDeterministicJson(stripTimestampFields(op.backupDocData))
+                  )
+              ) {
+                continue;
+              }
+              const actualHash = await computeCatalogDocumentStateHash(latest, {
+                stripTimestamps: true,
+              });
+              if (actualHash !== op.expectedPostImportHash) {
+                throw new TxConflictError({
+                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                  id: op.id,
+                  reason: `${op.collectionName}/${op.id} was modified between chunks (expected ${op.expectedPostImportHash.slice(
+                    0,
+                    12
+                  )}, actual ${actualHash.slice(0, 12)}).`,
+                  expectedHash: op.expectedPostImportHash,
+                  actualHash,
+                });
+              }
+            }
+          }
+        }
+        await adapter.commitOperations(chunk);
+      }
+
+      chunkProgress.completedChunks += 1;
+      chunkProgress.committedOpsCount += appliedInChunk.length;
+      chunkResults.push({
+        chunkIndex,
+        status: 'committed',
+        cardIds: chunkCardIds,
+        setCodes: chunkSetCodes,
+      });
+      for (const op of appliedInChunk) {
+        if (op.collectionName === 'catalogCards') {
+          if (op.type === 'delete') deletedCardIds.push(op.id);
+          else restoredCardIds.push(op.id);
+        } else {
+          if (op.type === 'delete') deletedSetCodes.push(op.id);
+          else restoredSetCodes.push(op.id);
+        }
+      }
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      chunkProgress.failedOpsCount += chunk.length;
+      chunkResults.push({
+        chunkIndex,
+        status: 'failed',
+        cardIds: chunkCardIds,
+        setCodes: chunkSetCodes,
+        error: errorMsg,
+      });
+
+      if (chunkProgress.completedChunks > 0) {
+        await applyCommittedCacheInvalidation();
+      }
+
+      if (err instanceof TxConflictError) {
+        const conflictAudit = buildConflictAudit(
+          [err.conflict],
+          deletedCardIds,
+          restoredCardIds,
+          deletedSetCodes,
+          restoredSetCodes,
+          chunkProgress
+        );
+        await emitAudit(conflictAudit);
+        throw Object.assign(new Error(conflictAudit.reason || errorMsg), {
+          auditRecord: conflictAudit,
+          code: 'aborted',
+        });
+      }
+
+      const partialAudit: CatalogRollbackAuditRecord = {
+        rollbackId,
+        batchId: params.batchManifest!.batchId,
+        backupId: params.backup!.backupId,
+        backupSha256: params.backup!.manifest.payloadSha256,
+        target: 'firestore',
+        executedByUid: params.adminUser.uid,
+        executedByEmail: params.adminUser.email || undefined,
+        requestedCardIds: [...params.requestedCardIds],
+        requestedSetCodes: [...params.requestedSetCodes],
+        deletedCardIds,
+        restoredCardIds,
+        deletedSetCodes,
+        restoredSetCodes,
+        skippedAlreadyRolledBackCardIds: skippedCardIds,
+        skippedAlreadyRolledBackSetCodes: skippedSetCodes,
+        status: 'partial_failed',
+        reason: `Rollback halted at chunk ${chunkIndex + 1}/${chunks.length} (${chunkProgress.completedChunks} chunk(s) committed): ${errorMsg}`,
+        chunkProgress,
+        timestamp: new Date().toISOString(),
+      };
+      await emitAudit(partialAudit);
+      throw Object.assign(new Error(partialAudit.reason || errorMsg), {
+        auditRecord: partialAudit,
+        code: 'aborted',
+      });
     }
-    const forUpdate = Boolean(current);
-    ops.push({
-      type: forUpdate ? 'update' : 'set',
-      collectionName: 'catalogSets',
-      id: backupDoc.id,
-      data: hydrateFirestoreRestoreFields(backupDoc.data, {
-        collectionName: 'catalogSets',
-        adminUid: safeAdminUid,
-        forUpdate,
-      }),
-    });
-    restoredSetCodes.push(backupDoc.id);
   }
 
   if (ops.length > 0) {
-    await adapter.commitOperations(ops);
-    invalidatePublishedCatalogCache();
-    void notifyServerPublishedCatalogInvalidation({
-      deleteCardIds: deletedCardIds,
-      deleteSetCodes: deletedSetCodes,
-    });
+    await applyCommittedCacheInvalidation();
   }
 
   const audit: CatalogRollbackAuditRecord = {
@@ -1886,9 +3424,10 @@ export async function rollbackCatalogBatchInFirestore(params: {
     skippedAlreadyRolledBackCardIds: skippedCardIds,
     skippedAlreadyRolledBackSetCodes: skippedSetCodes,
     status: ops.length === 0 ? 'already_rolled_back' : 'completed',
+    chunkProgress: ops.length > 0 ? chunkProgress : undefined,
     timestamp: nowIso,
   };
-  params.auditSink?.push(audit);
+  await emitAudit(audit);
   return audit;
 }
 

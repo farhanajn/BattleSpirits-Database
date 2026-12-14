@@ -18,6 +18,12 @@ import {
   isPlaceholderArtworkUrl,
   sanitizeEffectsArray,
 } from '../src/utils/cardCompletion.ts';
+import { sanitizeCatalogDocumentId, sanitizeCatalogSetCodeId } from '../src/utils/catalogDocumentId.ts';
+import {
+  canonicalJsonStringify,
+  type CatalogBackupBundle,
+  type CatalogImportBatchRecord,
+} from '../src/utils/catalogBackupAndRollback.ts';
 import {
   classifyWikiPageBundle,
   isStrictSystemWikiTitle,
@@ -58,7 +64,6 @@ import {
   streamChunkedCatalogEntries,
   type StorageRecoveryReport,
 } from './catalogStorage.ts';
-import type { CatalogImportBatchRecord } from '../src/utils/catalogBackupAndRollback.ts';
 
 export {
   getDefaultCatalogStateFile,
@@ -324,6 +329,12 @@ export interface RejectedCatalogCard {
   matchConfidence?: number;
 }
 
+export interface PlannedImportScope {
+  targetSetCodes: string[];
+  setCodes: string[];
+  cardIds: string[];
+}
+
 export interface ImportValidationReport {
   valid: boolean;
   willAddSets: number;
@@ -338,6 +349,7 @@ export interface ImportValidationReport {
   warnings: string[];
   selectedKeys: string[];
   rejectedCards: RejectedCatalogCard[];
+  plannedScope?: PlannedImportScope;
 }
 
 export interface FailedImportRecord {
@@ -510,51 +522,10 @@ export function buildCardNumberCompareKeys(raw?: string, setCodeHint?: string): 
 }
 
 /**
- * Produces a deterministic Firestore-safe document ID matching ^[a-zA-Z0-9_-]{1,128}$.
- * Preserves readable ASCII slugs and attaches a short SHA-1 hash whenever characters were stripped or truncated.
+ * Re-exported canonical deterministic Firestore-safe document ID sanitizer
+ * shared with client cloud sync (`src/utils/catalogDocumentId.ts`).
  */
-export function sanitizeCatalogDocumentId(
-  rawId: string,
-  fallbackSeed = 'card',
-  maxLen = 128
-): string {
-  const trimmed = String(rawId || '').trim();
-  const safeAscii = trimmed
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  const hashSuffix = crypto
-    .createHash('sha1')
-    .update(trimmed || fallbackSeed)
-    .digest('hex')
-    .slice(0, 8);
-
-  if (!safeAscii) {
-    const fb = String(fallbackSeed || 'card')
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, Math.max(8, maxLen - 10));
-    return `${fb || 'card'}-${hashSuffix}`.slice(0, maxLen);
-  }
-
-  const normalizedOrig = trimmed.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-  const normalizedSafe = safeAscii.replace(/[^a-z0-9_-]/g, '');
-  const lostNonAsciiOrTooLong =
-    safeAscii.length > maxLen ||
-    (trimmed.length > 0 && normalizedSafe.length < normalizedOrig.length) ||
-    /[^\x20-\x7E]/.test(trimmed);
-
-  if (!lostNonAsciiOrTooLong && safeAscii.length <= maxLen && /^[a-zA-Z0-9_-]+$/.test(safeAscii)) {
-    return safeAscii;
-  }
-
-  const head = safeAscii.slice(0, Math.max(1, maxLen - 9)).replace(/-+$/g, '');
-  return `${head || 'card'}-${hashSuffix}`.slice(0, maxLen);
-}
+export { sanitizeCatalogDocumentId };
 
 export function isSyntheticCardNumber(cardNumber?: string): boolean {
   const upper = normalizeCardNumForCompare(cardNumber);
@@ -3364,7 +3335,11 @@ export function validateCatalogImport(
     : Object.values(state.discoveredCards);
 
   if (scopedSetCodes) {
-    candidates = candidates.filter((e) => scopedSetCodes.has(normalizeSetCode(e.sourceSetCode)));
+    candidates = candidates.filter(
+      (e) =>
+        scopedSetCodes.has(normalizeSetCode(e.sourceSetCode)) ||
+        scopedSetCodes.has(normalizeSetCode(e.card?.setCode))
+    );
   }
 
   const selectedKeys: string[] = [];
@@ -3571,6 +3546,103 @@ export function validateCatalogImport(
     if (s && !s.inBsDatabase) willAddSets++;
   }
 
+  const baselineCards = selectedKeys.length > 0 ? getBaselineBsDatabaseCards(deps) : [];
+  const baselineIdSet = new Set(baselineCards.map((c) => c.id));
+  const seenPlannedIds = new Set<string>([
+    ...baselineIdSet,
+    ...Object.keys(state.importedCards),
+  ]);
+  const scopedTargetSetCodes = new Set<string>();
+  const scopedSetIdSet = new Set<string>();
+  const scopedCardIdSet = new Set<string>();
+  const plannedSignatures = new Set<string>();
+  const validDocIdRe = /^[a-zA-Z0-9_-]{1,128}$/;
+
+  const addSetVariants = (rawCode: unknown, isTarget: boolean) => {
+    const trimmed = String(rawCode || '').trim();
+    if (!trimmed) return;
+    const normalized = normalizeSetCode(trimmed);
+    const candidatesToAdd = Array.from(
+      new Set([trimmed, normalized, sanitizeCatalogSetCodeId(trimmed), sanitizeCatalogSetCodeId(normalized)])
+    ).filter(Boolean);
+    for (const candidate of candidatesToAdd) {
+      if (validDocIdRe.test(candidate)) {
+        scopedSetIdSet.add(candidate);
+        if (isTarget) scopedTargetSetCodes.add(candidate);
+      }
+    }
+  };
+
+  for (const rawTargetCode of options?.setCodes || []) {
+    addSetVariants(rawTargetCode, true);
+  }
+  for (const code of selectedSetCodes) {
+    addSetVariants(code, true);
+  }
+
+  for (const key of selectedKeys) {
+    const entry = state.discoveredCards[key];
+    if (!entry) continue;
+    addSetVariants(entry.card.setCode, false);
+    addSetVariants(entry.sourceSetCode, false);
+
+    if (entry.matchedExistingId) {
+      const safeMatched = sanitizeCatalogDocumentId(entry.matchedExistingId, entry.discoveryKey);
+      if (validDocIdRe.test(safeMatched)) scopedCardIdSet.add(safeMatched);
+      if (validDocIdRe.test(entry.matchedExistingId)) {
+        scopedCardIdSet.add(entry.matchedExistingId);
+      }
+    }
+
+    const fallbackSeed = `${entry.card.setCode || 'card'}-${entry.card.cardNumber || 'unknown'}`;
+    const baseCandidateId = sanitizeCatalogDocumentId(
+      entry.card.id || fallbackSeed,
+      entry.discoveryKey
+    );
+    const sanitizedFallback = sanitizeCatalogDocumentId(fallbackSeed, entry.discoveryKey);
+    for (const variant of [entry.card.id, baseCandidateId, sanitizedFallback]) {
+      if (variant && validDocIdRe.test(variant)) {
+        scopedCardIdSet.add(variant);
+      }
+    }
+    if (seenPlannedIds.has(baseCandidateId)) {
+      const suffix = crypto
+        .createHash('sha1')
+        .update(entry.discoveryKey)
+        .digest('hex')
+        .slice(0, 6);
+      const suffixedId = sanitizeCatalogDocumentId(`${baseCandidateId}-${suffix}`, entry.discoveryKey);
+      if (validDocIdRe.test(suffixedId)) {
+        scopedCardIdSet.add(suffixedId);
+        seenPlannedIds.add(suffixedId);
+      }
+    } else if (validDocIdRe.test(baseCandidateId)) {
+      seenPlannedIds.add(baseCandidateId);
+    }
+
+    const sig = `${normalizeSetCode(
+      entry.card.setCode || entry.sourceSetCode
+    )}|${normalizeCardNumForCompare(entry.card.cardNumber)}|${
+      entry.card.isRevival ? 'rv' : 'orig'
+    }`;
+    plannedSignatures.add(sig);
+  }
+
+  if (plannedSignatures.size > 0) {
+    for (const peer of Object.values(state.discoveredCards)) {
+      if (peer.imported || peer.excludedAsNonCard) continue;
+      const peerSig = `${normalizeSetCode(
+        peer.card?.setCode || peer.sourceSetCode
+      )}|${normalizeCardNumForCompare(peer.card?.cardNumber)}|${
+        peer.card?.isRevival ? 'rv' : 'orig'
+      }`;
+      if (plannedSignatures.has(peerSig)) {
+        addSetVariants(peer.sourceSetCode, false);
+        if (peer.card?.setCode) addSetVariants(peer.card.setCode, false);
+      }
+    }
+  }
+
   return {
     valid: warnings.length === 0 || selectedKeys.length > 0,
     willAddSets,
@@ -3585,6 +3657,11 @@ export function validateCatalogImport(
     warnings,
     selectedKeys,
     rejectedCards,
+    plannedScope: {
+      targetSetCodes: Array.from(scopedTargetSetCodes).sort((a, b) => a.localeCompare(b)),
+      setCodes: Array.from(scopedSetIdSet).sort((a, b) => a.localeCompare(b)),
+      cardIds: Array.from(scopedCardIdSet).sort((a, b) => a.localeCompare(b)),
+    },
   };
 }
 
@@ -3617,6 +3694,10 @@ export function recalculateSetCountersFromMemory(state: CatalogScanState): void 
   }
 }
 
+export function computeRuntimeDocumentSha256(docData: Record<string, unknown>): string {
+  return crypto.createHash('sha256').update(canonicalJsonStringify(docData)).digest('hex');
+}
+
 /**
  * Idempotent, non-destructive, resumable batch import of verified missing cards & approved metadata updates.
  * Never deletes existing cards, never merges unapproved uncertain matches, and never overwrites ManualWikiMapping.
@@ -3633,6 +3714,12 @@ export function executeCatalogImport(
     initiatedByEmail?: string;
     backupId?: string;
     backupSha256?: string;
+    requireVerifiedBackup?: boolean;
+    verifiedBackupBundle?: CatalogBackupBundle;
+    projectId?: string;
+    databaseId?: string;
+    roundIndex?: number;
+    previousBatchId?: string;
   },
   deps?: CatalogDependencies
 ): ImportExecutionResult {
@@ -3668,6 +3755,89 @@ export function executeCatalogImport(
       ? batchKeys[batchKeys.length - 1]
       : null;
 
+  const provenanceRequested =
+    Boolean(options?.requireVerifiedBackup) ||
+    Boolean(options?.backupId) ||
+    Boolean(options?.backupSha256) ||
+    Boolean(options?.verifiedBackupBundle);
+
+  if (provenanceRequested) {
+    const cleanBackupId = String(options?.backupId || '').trim();
+    const cleanBackupSha = String(options?.backupSha256 || '').trim().toLowerCase();
+    if (!cleanBackupId || !/^[a-f0-9]{64}$/i.test(cleanBackupSha)) {
+      throw new Error(
+        'Import refused: valid backupId and 64-character SHA-256 backupSha256 provenance are required.'
+      );
+    }
+    const bundle = options?.verifiedBackupBundle;
+    if (options?.requireVerifiedBackup && !bundle) {
+      throw new Error(
+        `Import refused: verified pre-import backup bundle "${cleanBackupId}" was not provided.`
+      );
+    }
+    if (bundle) {
+      if (bundle.source !== 'runtime_overlay' || bundle.status !== 'complete') {
+        throw new Error(
+          'Import refused: pre-import backup must be a complete runtime_overlay backup.'
+        );
+      }
+      if (
+        bundle.backupId !== cleanBackupId ||
+        bundle.manifest?.payloadSha256?.toLowerCase() !== cleanBackupSha
+      ) {
+        throw new Error(
+          'Import refused: provided backupId/backupSha256 does not match verified backup bundle.'
+        );
+      }
+      if (bundle.backupMode === 'targeted') {
+        const scopedSets = new Set(bundle.scope?.inspectedSetIds || []);
+        const scopedCards = new Set(bundle.scope?.inspectedCardIds || []);
+        const missingSets = (validation.plannedScope?.setCodes || []).filter((s) => !scopedSets.has(s));
+        const missingCards = (validation.plannedScope?.cardIds || []).filter((c) => !scopedCards.has(c));
+        if (missingSets.length > 0 || missingCards.length > 0) {
+          throw new Error(
+            `Import refused: target documents fall outside signed targeted backup scope (${[
+              ...missingSets,
+              ...missingCards,
+            ]
+              .slice(0, 5)
+              .join(', ')}).`
+          );
+        }
+      }
+      const backupSetsMap = new Map(bundle.collections.catalogSets.map((s) => [s.id, s.data]));
+      const backupCardsMap = new Map(bundle.collections.catalogCards.map((c) => [c.id, c.data]));
+      for (const setCode of validation.plannedScope?.setCodes || []) {
+        const currentSet = state.sets[setCode];
+        if (!currentSet) continue;
+        const backupSet = backupSetsMap.get(setCode);
+        if (
+          !backupSet ||
+          computeRuntimeDocumentSha256(currentSet as unknown as Record<string, unknown>) !==
+            computeRuntimeDocumentSha256(backupSet)
+        ) {
+          throw new Error(
+            `Import refused: backup "${cleanBackupId}" is stale for preexisting set "${setCode}". Create a fresh runtime backup before importing.`
+          );
+        }
+      }
+      for (const cardId of validation.plannedScope?.cardIds || []) {
+        const currentCard = state.importedCards[cardId];
+        if (!currentCard) continue;
+        const backupCard = backupCardsMap.get(cardId);
+        if (
+          !backupCard ||
+          computeRuntimeDocumentSha256(currentCard as unknown as Record<string, unknown>) !==
+            computeRuntimeDocumentSha256(backupCard)
+        ) {
+          throw new Error(
+            `Import refused: backup "${cleanBackupId}" is stale for preexisting card "${cardId}". Create a fresh runtime backup before importing.`
+          );
+        }
+      }
+    }
+  }
+
   const initiatedByUid = (options?.initiatedByUid || 'system').trim() || 'system';
   const batchJournal = beginImportBatchJournal(resolvedStatePath, {
     cursorBefore: options?.cursor ?? null,
@@ -3675,8 +3845,12 @@ export function executeCatalogImport(
     plannedKeysCount: batchKeys.length,
     initiatedByUid,
     initiatedByEmail: options?.initiatedByEmail,
+    projectId: options?.projectId,
+    databaseId: options?.databaseId,
     backupId: options?.backupId,
     backupSha256: options?.backupSha256,
+    roundIndex: options?.roundIndex,
+    previousBatchId: options?.previousBatchId,
   });
 
   let addedSetsCount = 0;
@@ -3937,6 +4111,25 @@ export function executeCatalogImport(
     const uniqueCreatedSetCodes = Array.from(new Set(createdSetCodes));
     const uniqueUpdatedSetCodes = Array.from(new Set(updatedSetCodes));
 
+    const postImportCardHashes: Record<string, string> = {};
+    for (const cardId of [...uniqueCreatedCardIds, ...uniqueUpdatedCardIds]) {
+      const doc = state.importedCards[cardId];
+      if (doc) {
+        postImportCardHashes[cardId] = computeRuntimeDocumentSha256(
+          doc as unknown as Record<string, unknown>
+        );
+      }
+    }
+    const postImportSetHashes: Record<string, string> = {};
+    for (const setCode of [...uniqueCreatedSetCodes, ...uniqueUpdatedSetCodes]) {
+      const doc = state.sets[setCode];
+      if (doc) {
+        postImportSetHashes[setCode] = computeRuntimeDocumentSha256(
+          doc as unknown as Record<string, unknown>
+        );
+      }
+    }
+
     commitCatalogImportBatchToStorage({
       state,
       stateFilePath: resolvedStatePath,
@@ -3952,26 +4145,38 @@ export function executeCatalogImport(
       remainingToImport,
       initiatedByUid,
       initiatedByEmail: options?.initiatedByEmail,
+      projectId: options?.projectId,
+      databaseId: options?.databaseId,
       backupId: options?.backupId,
       backupSha256: options?.backupSha256,
+      roundIndex: options?.roundIndex,
+      previousBatchId: options?.previousBatchId,
       createdCardIds: uniqueCreatedCardIds,
       updatedCardIds: uniqueUpdatedCardIds,
       createdSetCodes: uniqueCreatedSetCodes,
       updatedSetCodes: uniqueUpdatedSetCodes,
+      postImportCardHashes,
+      postImportSetHashes,
     });
 
     const batchManifest: CatalogImportBatchRecord = {
       batchId: batchJournal.batchId,
       initiatedByUid,
       ...(options?.initiatedByEmail ? { initiatedByEmail: options.initiatedByEmail } : {}),
+      ...(options?.projectId ? { projectId: options.projectId } : {}),
+      ...(options?.databaseId ? { databaseId: options.databaseId } : {}),
       createdAt: batchJournal.timestamp,
       status: 'committed',
       ...(options?.backupId ? { backupId: options.backupId } : {}),
       ...(options?.backupSha256 ? { backupSha256: options.backupSha256 } : {}),
+      ...(typeof options?.roundIndex === 'number' ? { roundIndex: options.roundIndex } : {}),
+      ...(options?.previousBatchId ? { previousBatchId: options.previousBatchId } : {}),
       createdCardIds: uniqueCreatedCardIds,
       updatedCardIds: uniqueUpdatedCardIds,
       createdSetCodes: uniqueCreatedSetCodes,
       updatedSetCodes: uniqueUpdatedSetCodes,
+      postImportCardHashes,
+      postImportSetHashes,
     };
 
     return {
@@ -3996,7 +4201,32 @@ export function executeCatalogImport(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Batch import interrupted';
-    markImportBatchInterrupted(resolvedStatePath, batchJournal, msg);
+    const partialCardHashes: Record<string, string> = {};
+    for (const cardId of [...createdCardIds, ...updatedCardIds]) {
+      const doc = state.importedCards[cardId];
+      if (doc) {
+        partialCardHashes[cardId] = computeRuntimeDocumentSha256(
+          doc as unknown as Record<string, unknown>
+        );
+      }
+    }
+    const partialSetHashes: Record<string, string> = {};
+    for (const setCode of [...createdSetCodes, ...updatedSetCodes]) {
+      const doc = state.sets[setCode];
+      if (doc) {
+        partialSetHashes[setCode] = computeRuntimeDocumentSha256(
+          doc as unknown as Record<string, unknown>
+        );
+      }
+    }
+    markImportBatchInterrupted(resolvedStatePath, batchJournal, msg, {
+      createdCardIds: Array.from(new Set(createdCardIds)),
+      updatedCardIds: Array.from(new Set(updatedCardIds)),
+      createdSetCodes: Array.from(new Set(createdSetCodes)),
+      updatedSetCodes: Array.from(new Set(updatedSetCodes)),
+      postImportCardHashes: partialCardHashes,
+      postImportSetHashes: partialSetHashes,
+    });
     throw err;
   }
   } finally {

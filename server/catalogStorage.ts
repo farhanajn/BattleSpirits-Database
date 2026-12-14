@@ -35,12 +35,18 @@ export interface ImportBatchJournalRecord {
   timestamp: string;
   initiatedByUid?: string;
   initiatedByEmail?: string;
+  projectId?: string;
+  databaseId?: string;
   backupId?: string;
   backupSha256?: string;
+  roundIndex?: number;
+  previousBatchId?: string;
   createdCardIds?: string[];
   updatedCardIds?: string[];
   createdSetCodes?: string[];
   updatedSetCodes?: string[];
+  postImportCardHashes?: Record<string, string>;
+  postImportSetHashes?: Record<string, string>;
   rolledBackAt?: string | null;
   rollbackId?: string | null;
 }
@@ -1477,8 +1483,12 @@ export function beginImportBatchJournal(
     plannedKeysCount: number;
     initiatedByUid?: string;
     initiatedByEmail?: string;
+    projectId?: string;
+    databaseId?: string;
     backupId?: string;
     backupSha256?: string;
+    roundIndex?: number;
+    previousBatchId?: string;
   }
 ): ImportBatchJournalRecord {
   const layout = resolveStorageLayout(stateFilePath);
@@ -1497,8 +1507,12 @@ export function beginImportBatchJournal(
     plannedKeysCount: params.plannedKeysCount,
     ...(params.initiatedByUid ? { initiatedByUid: params.initiatedByUid } : {}),
     ...(params.initiatedByEmail ? { initiatedByEmail: params.initiatedByEmail } : {}),
+    ...(params.projectId ? { projectId: params.projectId } : {}),
+    ...(params.databaseId ? { databaseId: params.databaseId } : {}),
     ...(params.backupId ? { backupId: params.backupId } : {}),
     ...(params.backupSha256 ? { backupSha256: params.backupSha256 } : {}),
+    ...(typeof params.roundIndex === 'number' ? { roundIndex: params.roundIndex } : {}),
+    ...(params.previousBatchId ? { previousBatchId: params.previousBatchId } : {}),
     timestamp: new Date().toISOString(),
   };
   appendJsonlLines(layout.importBatchesFile, [record]);
@@ -1508,12 +1522,30 @@ export function beginImportBatchJournal(
 export function markImportBatchInterrupted(
   stateFilePath: string | undefined,
   batchJournal: ImportBatchJournalRecord,
-  reason: string
+  reason: string,
+  partialProgress?: {
+    createdCardIds?: string[];
+    updatedCardIds?: string[];
+    createdSetCodes?: string[];
+    updatedSetCodes?: string[];
+    postImportCardHashes?: Record<string, string>;
+    postImportSetHashes?: Record<string, string>;
+  }
 ): void {
   const layout = resolveStorageLayout(stateFilePath);
   appendJsonlLines(layout.importBatchesFile, [
     {
       ...batchJournal,
+      ...(partialProgress?.createdCardIds ? { createdCardIds: partialProgress.createdCardIds } : {}),
+      ...(partialProgress?.updatedCardIds ? { updatedCardIds: partialProgress.updatedCardIds } : {}),
+      ...(partialProgress?.createdSetCodes ? { createdSetCodes: partialProgress.createdSetCodes } : {}),
+      ...(partialProgress?.updatedSetCodes ? { updatedSetCodes: partialProgress.updatedSetCodes } : {}),
+      ...(partialProgress?.postImportCardHashes
+        ? { postImportCardHashes: partialProgress.postImportCardHashes }
+        : {}),
+      ...(partialProgress?.postImportSetHashes
+        ? { postImportSetHashes: partialProgress.postImportSetHashes }
+        : {}),
       status: 'interrupted',
       reason,
       timestamp: new Date().toISOString(),
@@ -1537,12 +1569,18 @@ export function commitCatalogImportBatchToStorage(params: {
   createSnapshot?: boolean;
   initiatedByUid?: string;
   initiatedByEmail?: string;
+  projectId?: string;
+  databaseId?: string;
   backupId?: string;
   backupSha256?: string;
+  roundIndex?: number;
+  previousBatchId?: string;
   createdCardIds?: string[];
   updatedCardIds?: string[];
   createdSetCodes?: string[];
   updatedSetCodes?: string[];
+  postImportCardHashes?: Record<string, string>;
+  postImportSetHashes?: Record<string, string>;
 }): void {
   const layout = resolveStorageLayout(params.stateFilePath);
   ensureDir(layout.storeDir);
@@ -1654,16 +1692,32 @@ export function commitCatalogImportBatchToStorage(params: {
     ...(params.initiatedByEmail || params.batchJournal.initiatedByEmail
       ? { initiatedByEmail: params.initiatedByEmail || params.batchJournal.initiatedByEmail }
       : {}),
+    ...(params.projectId || params.batchJournal.projectId
+      ? { projectId: params.projectId || params.batchJournal.projectId }
+      : {}),
+    ...(params.databaseId || params.batchJournal.databaseId
+      ? { databaseId: params.databaseId || params.batchJournal.databaseId }
+      : {}),
     ...(params.backupId || params.batchJournal.backupId
       ? { backupId: params.backupId || params.batchJournal.backupId }
       : {}),
     ...(params.backupSha256 || params.batchJournal.backupSha256
       ? { backupSha256: params.backupSha256 || params.batchJournal.backupSha256 }
       : {}),
+    ...(typeof params.roundIndex === 'number'
+      ? { roundIndex: params.roundIndex }
+      : typeof params.batchJournal.roundIndex === 'number'
+      ? { roundIndex: params.batchJournal.roundIndex }
+      : {}),
+    ...(params.previousBatchId || params.batchJournal.previousBatchId
+      ? { previousBatchId: params.previousBatchId || params.batchJournal.previousBatchId }
+      : {}),
     ...(params.createdCardIds ? { createdCardIds: params.createdCardIds } : {}),
     ...(params.updatedCardIds ? { updatedCardIds: params.updatedCardIds } : {}),
     ...(params.createdSetCodes ? { createdSetCodes: params.createdSetCodes } : {}),
     ...(params.updatedSetCodes ? { updatedSetCodes: params.updatedSetCodes } : {}),
+    ...(params.postImportCardHashes ? { postImportCardHashes: params.postImportCardHashes } : {}),
+    ...(params.postImportSetHashes ? { postImportSetHashes: params.postImportSetHashes } : {}),
     timestamp: nowIso,
   };
   appendJsonlLines(layout.importBatchesFile, [committedRecord]);

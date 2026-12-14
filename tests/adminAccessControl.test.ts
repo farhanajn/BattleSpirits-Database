@@ -335,6 +335,9 @@ describe('Admin Access Control & Fail-Closed Authorization', () => {
       { method: 'POST', path: '/api/admin/catalog/review' },
       { method: 'POST', path: '/api/admin/catalog/validate-import' },
       { method: 'POST', path: '/api/admin/catalog/import' },
+      { method: 'POST', path: '/api/admin/catalog/backup' },
+      { method: 'POST', path: '/api/admin/catalog/rollback' },
+      { method: 'POST', path: '/api/admin/catalog/published-cache/invalidate' },
       { method: 'POST', path: '/api/admin/catalog/reprocess' },
       { method: 'GET', path: '/api/admin/validation/status' },
       { method: 'POST', path: '/api/admin/validation/run' },
@@ -470,11 +473,39 @@ describe('Admin Access Control & Fail-Closed Authorization', () => {
         assert.equal(res.status, 403, `Regular user ${ep.method} ${ep.path} must return 403`);
       }
 
-      // 4. Unverified admin email (403) and expired token (401) are rejected
+      const unverifiedClaimJwt = signTestJwt(
+        {
+          aud: projectId,
+          iss: `https://securetoken.google.com/${projectId}`,
+          sub: 'unverified-claim-admin-uid',
+          email: 'ops@bsdatabase.app',
+          email_verified: false,
+          admin: true,
+          auth_time: nowSec - 60,
+          iat: nowSec - 30,
+          exp: nowSec + 3600,
+          firebase: { sign_in_provider: 'password' },
+        },
+        privateKey
+      );
+
+      // 4. Unverified admin email and unverified admin:true custom claim (403) plus expired token (401) are rejected
       const unverifiedRes = await fetch(`${baseUrl}/api/admin/catalog/status`, {
         headers: { Authorization: `Bearer ${unverifiedOwnerJwt}` },
       });
       assert.equal(unverifiedRes.status, 403);
+
+      for (const ep of adminEndpoints) {
+        const res = await fetch(`${baseUrl}${ep.path}`, {
+          method: ep.method,
+          headers: { Authorization: `Bearer ${unverifiedClaimJwt}` },
+        });
+        assert.equal(
+          res.status,
+          403,
+          `Unverified admin:true claim ${ep.method} ${ep.path} must return 403`
+        );
+      }
 
       const expiredRes = await fetch(`${baseUrl}/api/admin/catalog/status`, {
         headers: { Authorization: `Bearer ${expiredAdminJwt}` },

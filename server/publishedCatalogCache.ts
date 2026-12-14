@@ -25,10 +25,23 @@ import { resolveCatalogRuntimeDir, writeJsonAtomic } from './catalogStorage.ts';
 const VALID_COLORS: CardColor[] = ['Red', 'Purple', 'White', 'Yellow', 'Green', 'Blue'];
 const VALID_FORMATS: GameFormat[] = ['Standard', 'Eternal'];
 
+/**
+ * Published Firestore Catalog Server Cache
+ *
+ * Scope & Topology Note:
+ * This snapshot cache (in-memory Map + local container filesystem) is strictly
+ * **per Cloud Run instance**. There is intentionally no cross-instance Redis /
+ * Memorystore coordination layer in order to preserve zero-cost infrastructure.
+ * Calling `invalidatePublishedCatalogServerCache` updates only the handling
+ * instance; sibling autoscaled Cloud Run instances refresh naturally once their
+ * per-instance TTL (`DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS`, 30 min) expires.
+ */
 export const DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS = 30 * 60 * 1000; // 30 minutes
 export const DEFAULT_PUBLISHED_CATALOG_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours fallback window
 export const DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC = 300; // 5 minutes
 export const DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC = 3600; // 1 hour stale-while-revalidate
+export const DEFAULT_TRANSIENT_ERROR_BACKOFF_MS = 30 * 1000; // 30 seconds
+export const DEFAULT_QUOTA_ERROR_BACKOFF_MS = 60 * 1000; // 60 seconds
 
 export interface FirestoreRestRawDoc {
   docId: string;
@@ -621,9 +634,10 @@ export async function getPublishedCatalogFeed(
   const hydrated = loadOrHydrateSnapshot(cacheFilePath, projectId, databaseId);
   const existing = hydrated?.snapshot ?? null;
   const quotaCooldownActive = Boolean(existing && existing.quotaCooldownUntilMs > now);
+  const hasSnapshotError = Boolean(existing?.lastError);
 
-  // 1. Fresh cache hit (memory or persisted disk snapshot recovered after cold start)
-  if (!options?.forceRefresh && hydrated && existing && now < existing.expiresAtMs) {
+  // 1. Fresh cache hit — ONLY for verified snapshots with no active error fallback marker
+  if (!options?.forceRefresh && hydrated && existing && now < existing.expiresAtMs && !hasSnapshotError) {
     return {
       sets: existing.sets,
       cards: existing.cards,
@@ -635,6 +649,25 @@ export async function getPublishedCatalogFeed(
       stale: false,
       quotaCooldownActive,
       source: hydrated.source,
+      firestoreReadOperations: 0,
+      lastError: existing.lastError,
+    };
+  }
+
+  // 1b. Active retry backoff window after a failed refresh (cold-start empty or warm stale fallback).
+  // Never classify an error fallback as HIT or stale:false.
+  if (!options?.forceRefresh && hydrated && existing && now < existing.expiresAtMs && hasSnapshotError) {
+    return {
+      sets: existing.sets,
+      cards: existing.cards,
+      revision: existing.revision,
+      etag: existing.etag,
+      cachedAtIso: existing.cachedAtIso,
+      expiresAtMs: existing.expiresAtMs,
+      cacheStatus: quotaCooldownActive ? 'COOLDOWN' : 'STALE',
+      stale: true,
+      quotaCooldownActive,
+      source: 'fallback',
       firestoreReadOperations: 0,
       lastError: existing.lastError,
     };
@@ -667,11 +700,12 @@ export async function getPublishedCatalogFeed(
   const runRefresh = async (): Promise<PublishedCatalogFeedResult> => {
     const refreshStart = nowFn();
     try {
-      // Optional incremental delta refresh when snapshot already has a watermark
+      // Optional incremental delta refresh when verified non-error-empty snapshot already has a watermark
       if (
         !options?.forceRefresh &&
         existing &&
         existing.watermarkIso &&
+        !(existing.sets.length === 0 && existing.cards.length === 0 && Boolean(existing.lastError)) &&
         options?.fetchDeltaFn
       ) {
         const delta = await options.fetchDeltaFn({
@@ -763,10 +797,14 @@ export async function getPublishedCatalogFeed(
       const cooldownUntil = isQuota
         ? refreshStart + computeMsUntilNextPacificMidnight(refreshStart)
         : existing?.quotaCooldownUntilMs || 0;
+      const retryBackoffMs = isQuota
+        ? DEFAULT_QUOTA_ERROR_BACKOFF_MS
+        : DEFAULT_TRANSIENT_ERROR_BACKOFF_MS;
 
       if (existing) {
         const updatedFallback: PublishedCatalogSnapshot = {
           ...existing,
+          expiresAtMs: Math.max(existing.expiresAtMs, refreshStart + retryBackoffMs),
           quotaCooldownUntilMs: cooldownUntil,
           lastError: message,
         };
@@ -788,7 +826,7 @@ export async function getPublishedCatalogFeed(
         };
       }
 
-      // Cold start during quota exhaustion or outage: persist short cooldown marker & fail gracefully
+      // Cold start during quota exhaustion or outage: persist short retry backoff marker & fail gracefully
       const emptyRevision = computeCatalogRevision([], []);
       const emptySnapshot: PublishedCatalogSnapshot = {
         version: 1,
@@ -796,7 +834,7 @@ export async function getPublishedCatalogFeed(
         databaseId,
         cachedAtMs: refreshStart,
         cachedAtIso: new Date(refreshStart).toISOString(),
-        expiresAtMs: isQuota ? refreshStart + 60_000 : refreshStart + 30_000,
+        expiresAtMs: refreshStart + retryBackoffMs,
         staleUntilMs: refreshStart + staleTtlMs,
         revision: emptyRevision,
         etag: formatStrongEtag(emptyRevision),
@@ -868,7 +906,14 @@ export function invalidatePublishedCatalogServerCache(params?: {
       (params?.deleteCardIds && params.deleteCardIds.length > 0)
   );
 
-  if (existing && hasIncrementalPatch) {
+  const canApplyIncrementalPatch = Boolean(
+    existing &&
+      hasIncrementalPatch &&
+      !existing.lastError &&
+      !(existing.sets.length === 0 && existing.cards.length === 0 && Boolean(existing.lastError))
+  );
+
+  if (existing && canApplyIncrementalPatch) {
     const nextSets = mergeSets(existing.sets, params?.upsertSets || [], params?.deleteSetCodes);
     const nextCards = mergeCards(existing.cards, params?.upsertCards || [], params?.deleteCardIds);
     const revision = computeCatalogRevision(nextSets, nextCards);
@@ -883,6 +928,7 @@ export function invalidatePublishedCatalogServerCache(params?: {
       etag,
       sets: nextSets,
       cards: nextCards,
+      lastError: null,
     };
     memorySnapshots.set(cacheFilePath, updated);
     writeSnapshotToDisk(cacheFilePath, updated);

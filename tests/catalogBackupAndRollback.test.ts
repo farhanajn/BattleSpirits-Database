@@ -11,6 +11,7 @@ import type { BattleSpiritsCard } from '../src/types/card.ts';
 import {
   SELECTIVE_ROLLBACK_CONFIRMATION_PHRASE,
   buildCatalogBackupBundle,
+  computeCatalogDocumentStateHash,
   planSelectiveCatalogRollback,
   verifyCatalogBackupBundle,
   type CatalogBackupBundle,
@@ -367,7 +368,24 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
       id: 'existing-card-1',
       cardNumber: 'BS70-001',
       name: 'Pre-Existing Dragon',
+      jpName: '',
+      color: 'Red',
+      secondaryColor: '',
+      colors: ['Red'],
+      type: 'Spirit',
+      subtypeLabel: '',
+      rarity: 'C',
       setCode: 'BS70',
+      setName: 'BS70 Original Name',
+      formats: ['Standard', 'Eternal'],
+      blockIcon: 'Standard',
+      restriction: 'Unlimited',
+      isRevival: false,
+      isToken: false,
+      cost: 3,
+      payloadJson: JSON.stringify({ id: 'existing-card-1', name: 'Pre-Existing Dragon' }),
+      sourceTag: 'curated',
+      missingArtwork: false,
       isPublished: true,
       importedByUid: 'admin-owner-1',
       createdAt: { seconds: 1700000000, nanoseconds: 0 },
@@ -376,15 +394,50 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
       id: 'unrelated-batch-card',
       cardNumber: 'BS71-009',
       name: 'Unrelated Existing Card',
+      jpName: '',
+      color: 'Red',
+      secondaryColor: '',
+      colors: ['Red'],
+      type: 'Spirit',
+      subtypeLabel: '',
+      rarity: 'C',
       setCode: 'BS71',
+      setName: 'BS71 Set',
+      formats: ['Standard', 'Eternal'],
+      blockIcon: 'Standard',
+      restriction: 'Unlimited',
+      isRevival: false,
+      isToken: false,
+      cost: 3,
+      payloadJson: JSON.stringify({ id: 'unrelated-batch-card', name: 'Unrelated Existing Card' }),
+      sourceTag: 'curated',
+      missingArtwork: false,
       isPublished: true,
       importedByUid: 'admin-owner-1',
       createdAt: { seconds: 1700000500, nanoseconds: 0 },
     };
     const preExistingSet = {
       setCode: 'BS70',
+      wikiTitle: 'BS70',
       name: 'BS70 Original Name',
+      jpName: '',
+      category: 'Main Booster',
+      productType: 'Booster Set',
+      releaseDate: '2024-10-26',
+      formats: ['Standard', 'Eternal'],
+      blockLabel: 'Standard',
+      tagline: 'BS70 tagline',
+      featuredCardId: 'existing-card-1',
+      colors: ['Red'],
       totalCardsInSet: 80,
+      wikiUrl: 'https://battle-spirits.fandom.com/wiki/BS70',
+      sources: ['wiki'],
+      isNumberOnly: false,
+      scanStatus: 'completed',
+      discoveredCount: 80,
+      existingCount: 80,
+      missingCount: 0,
+      lastScanAt: '2026-12-10T00:00:00.000Z',
       isPublished: true,
       updatedByUid: 'admin-owner-1',
       createdAt: { seconds: 1700000000, nanoseconds: 0 },
@@ -413,33 +466,39 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
     assert.equal(preBackup.verification.valid, true);
 
     // Simulate an import batch that created 2 new cards & 1 new set, and modified 1 pre-existing set & card
-    setsStore.set('26RBS02', {
+    const createdSet26RBS02 = {
       setCode: '26RBS02',
       name: 'New 2026 Set',
       isPublished: true,
       updatedByUid: adminCaller.uid,
-    });
-    setsStore.set('BS70', {
+    };
+    const updatedSetBS70 = {
       ...preExistingSet,
       name: 'BS70 Mutated During Batch',
       totalCardsInSet: 999,
-    });
-    cardsStore.set('26rbs02-001', {
+    };
+    const createdCard1 = {
       id: '26rbs02-001',
       cardNumber: '26RBS02-001',
       name: 'New Card 1',
       setCode: '26RBS02',
-    });
-    cardsStore.set('26rbs02-002', {
+    };
+    const createdCard2 = {
       id: '26rbs02-002',
       cardNumber: '26RBS02-002',
       name: 'New Card 2',
       setCode: '26RBS02',
-    });
-    cardsStore.set('existing-card-1', {
+    };
+    const updatedCard1 = {
       ...preExistingCard,
       name: 'Corrupted Name After Batch',
-    });
+    };
+
+    setsStore.set('26RBS02', createdSet26RBS02);
+    setsStore.set('BS70', updatedSetBS70);
+    cardsStore.set('26rbs02-001', createdCard1);
+    cardsStore.set('26rbs02-002', createdCard2);
+    cardsStore.set('existing-card-1', updatedCard1);
 
     const batchManifest: CatalogImportBatchRecord = {
       batchId: 'batch-firestore-001',
@@ -452,6 +511,15 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
       updatedCardIds: ['existing-card-1'],
       createdSetCodes: ['26RBS02'],
       updatedSetCodes: ['BS70'],
+      postImportCardHashes: {
+        '26rbs02-001': await computeCatalogDocumentStateHash(createdCard1, { stripTimestamps: true }),
+        '26rbs02-002': await computeCatalogDocumentStateHash(createdCard2, { stripTimestamps: true }),
+        'existing-card-1': await computeCatalogDocumentStateHash(updatedCard1, { stripTimestamps: true }),
+      },
+      postImportSetHashes: {
+        '26RBS02': await computeCatalogDocumentStateHash(createdSet26RBS02, { stripTimestamps: true }),
+        BS70: await computeCatalogDocumentStateHash(updatedSetBS70, { stripTimestamps: true }),
+      },
     };
 
     const auditSink: CatalogRollbackAuditRecord[] = [];

@@ -50,9 +50,14 @@ import {
 import {
   createRuntimeCatalogBackup,
   executeRuntimeCatalogRollback,
+  RuntimeBackupProvenanceError,
   SelectiveRollbackError,
+  validateRuntimeBackupProvenanceForImport,
 } from './server/catalogBackupRollbackService.ts';
-import type { CatalogBackupBundle } from './src/utils/catalogBackupAndRollback.ts';
+import {
+  isValidCatalogDocId,
+  type CatalogBackupBundle,
+} from './src/utils/catalogBackupAndRollback.ts';
 import {
   inspectServerStartupConfig,
   isPlainObject,
@@ -480,14 +485,22 @@ export async function createServerApp(
     }
   });
 
-  // --- Public Server-Cached Published Firestore Catalog Feed (ETag + 304 + SWR) ---
+  // --- Public Per-Instance Server-Cached Published Firestore Catalog Feed (ETag + 304 + SWR) ---
+  // Note: snapshot cache is strictly per Cloud Run instance (no global cross-instance store).
   app.get('/api/catalog/published', async (req, res) => {
     try {
       const sinceRevision =
         typeof req.query.sinceRevision === 'string' ? req.query.sinceRevision.trim().slice(0, 64) : '';
       const feed = await getPublishedCatalogFeed(options?.publishedCatalogOptions);
-      const cacheControl =
-        feed.stale || feed.quotaCooldownActive
+      const isUnverifiedEmptyFallback =
+        feed.source === 'fallback' &&
+        feed.sets.length === 0 &&
+        feed.cards.length === 0 &&
+        Boolean(feed.lastError);
+
+      const cacheControl = isUnverifiedEmptyFallback
+        ? 'no-store'
+        : feed.stale || feed.quotaCooldownActive
           ? `public, max-age=60, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`
           : `public, max-age=${DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC}, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`;
 
@@ -499,7 +512,7 @@ export async function createServerApp(
       const rawIfNoneMatch = typeof req.headers['if-none-match'] === 'string'
         ? req.headers['if-none-match']
         : '';
-      if (rawIfNoneMatch) {
+      if (!isUnverifiedEmptyFallback && rawIfNoneMatch) {
         const candidates = rawIfNoneMatch
           .split(',')
           .map((token) => token.trim().replace(/^W\//, ''))
@@ -511,7 +524,7 @@ export async function createServerApp(
         }
       }
 
-      if (sinceRevision && sinceRevision === feed.revision) {
+      if (!isUnverifiedEmptyFallback && sinceRevision && sinceRevision === feed.revision) {
         res.status(200).json({
           unchanged: true,
           revision: feed.revision,
@@ -772,10 +785,15 @@ export async function createServerApp(
     }
   });
 
-  app.post('/api/admin/catalog/import', (req, res) => {
+  app.post('/api/admin/catalog/import', async (req, res) => {
     try {
       if (req.body !== undefined && !isPlainObject(req.body)) {
         res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      if (!adminUser?.uid || adminUser.emailVerified !== true) {
+        res.status(403).json({ error: 'Forbidden: verified Admin privileges required' });
         return;
       }
       const discoveryKeysParsed = parseOptionalStringArray(req.body?.discoveryKeys, {
@@ -829,7 +847,38 @@ export async function createServerApp(
         res.status(400).json({ error: backupShaParsed.error });
         return;
       }
-      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      const roundIndexParsed = parseBoundedIntParam(req.body?.roundIndex, {
+        fieldName: 'roundIndex',
+        min: 0,
+        max: 10000,
+      });
+      if (!roundIndexParsed.ok) {
+        res.status(400).json({ error: roundIndexParsed.error });
+        return;
+      }
+      const previousBatchIdParsed = parseOptionalBoundedString(req.body?.previousBatchId, {
+        maxLength: 128,
+        fieldName: 'previousBatchId',
+      });
+      if (!previousBatchIdParsed.ok) {
+        res.status(400).json({ error: previousBatchIdParsed.error });
+        return;
+      }
+
+      if (!backupIdParsed.value || !backupShaParsed.value) {
+        res.status(400).json({
+          error:
+            'Import refused: verified pre-import backupId and backupSha256 provenance are required.',
+        });
+        return;
+      }
+
+      const verifiedBackup = await validateRuntimeBackupProvenanceForImport({
+        backupId: backupIdParsed.value,
+        backupSha256: backupShaParsed.value,
+        stateFilePath: options?.catalogStateFilePath,
+      });
+
       const deps = options?.catalogStateFilePath
         ? { stateFilePath: options.catalogStateFilePath }
         : undefined;
@@ -841,10 +890,16 @@ export async function createServerApp(
           includeApprovedUpdates: req.body?.includeApprovedUpdates !== false,
           batchSize: batchSizeParsed.value,
           cursor: cursorParsed.value,
-          initiatedByUid: adminUser?.uid,
-          initiatedByEmail: adminUser?.email,
+          initiatedByUid: adminUser.uid,
+          initiatedByEmail: adminUser.email,
           backupId: backupIdParsed.value,
           backupSha256: backupShaParsed.value,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: verifiedBackup.bundle,
+          projectId: verifiedBackup.projectId,
+          databaseId: verifiedBackup.databaseId,
+          roundIndex: roundIndexParsed.value,
+          previousBatchId: previousBatchIdParsed.value,
         },
         deps
       );
@@ -853,8 +908,18 @@ export async function createServerApp(
         overview: getCatalogDashboardSnapshot(undefined, deps).overview,
       });
     } catch (err) {
+      if (err instanceof RuntimeBackupProvenanceError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Catalog import failed';
-      const status = /already running/i.test(message) ? 409 : 500;
+      const status =
+        /already running/i.test(message) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+          ? 409
+          : /Import refused:/i.test(message)
+          ? 400
+          : 500;
       res.status(status).json({ error: message });
     }
   });
@@ -1331,6 +1396,7 @@ export async function createServerApp(
     }
   });
 
+  // Invalidates the handling Cloud Run instance's published catalog cache (strictly per-instance).
   app.post('/api/admin/catalog/published-cache/invalidate', async (req, res) => {
     try {
       if (req.body !== undefined && !isPlainObject(req.body)) {
@@ -1338,14 +1404,90 @@ export async function createServerApp(
         return;
       }
       const body = (req.body || {}) as Record<string, unknown>;
-      const upsertSets = Array.isArray(body.upsertSets) ? body.upsertSets.slice(0, 1000) : undefined;
-      const upsertCards = Array.isArray(body.upsertCards) ? body.upsertCards.slice(0, 5000) : undefined;
-      const deleteSetCodes = Array.isArray(body.deleteSetCodes)
-        ? body.deleteSetCodes.map(String).slice(0, 1000)
-        : undefined;
-      const deleteCardIds = Array.isArray(body.deleteCardIds)
-        ? body.deleteCardIds.map(String).slice(0, 5000)
-        : undefined;
+
+      let upsertSets: Array<Record<string, unknown>> | undefined;
+      if (body.upsertSets !== undefined) {
+        if (!Array.isArray(body.upsertSets)) {
+          res.status(400).json({ ok: false, error: 'Invalid upsertSets array' });
+          return;
+        }
+        const slice = body.upsertSets.slice(0, 1000);
+        for (const item of slice) {
+          if (
+            !isPlainObject(item) ||
+            typeof item.setCode !== 'string' ||
+            !isValidCatalogDocId(item.setCode.trim()) ||
+            typeof item.name !== 'string' ||
+            !item.name.trim()
+          ) {
+            res.status(400).json({ ok: false, error: 'Invalid set entry in upsertSets patch' });
+            return;
+          }
+        }
+        upsertSets = slice as Array<Record<string, unknown>>;
+      }
+
+      let upsertCards: Array<Record<string, unknown>> | undefined;
+      if (body.upsertCards !== undefined) {
+        if (!Array.isArray(body.upsertCards)) {
+          res.status(400).json({ ok: false, error: 'Invalid upsertCards array' });
+          return;
+        }
+        const slice = body.upsertCards.slice(0, 5000);
+        for (const item of slice) {
+          if (
+            !isPlainObject(item) ||
+            typeof item.id !== 'string' ||
+            !isValidCatalogDocId(item.id.trim()) ||
+            typeof item.name !== 'string' ||
+            !item.name.trim()
+          ) {
+            res.status(400).json({ ok: false, error: 'Invalid card entry in upsertCards patch' });
+            return;
+          }
+        }
+        upsertCards = slice as Array<Record<string, unknown>>;
+      }
+
+      let deleteSetCodes: string[] | undefined;
+      if (body.deleteSetCodes !== undefined) {
+        const parsedSets = parseOptionalStringArray(body.deleteSetCodes, {
+          fieldName: 'deleteSetCodes',
+          maxItems: 1000,
+          maxItemLength: 128,
+        });
+        if (!parsedSets.ok) {
+          res.status(400).json({ ok: false, error: parsedSets.error });
+          return;
+        }
+        for (const code of parsedSets.value || []) {
+          if (!isValidCatalogDocId(code)) {
+            res.status(400).json({ ok: false, error: `Invalid setCode in deleteSetCodes: ${code}` });
+            return;
+          }
+        }
+        deleteSetCodes = parsedSets.value;
+      }
+
+      let deleteCardIds: string[] | undefined;
+      if (body.deleteCardIds !== undefined) {
+        const parsedCards = parseOptionalStringArray(body.deleteCardIds, {
+          fieldName: 'deleteCardIds',
+          maxItems: 5000,
+          maxItemLength: 128,
+        });
+        if (!parsedCards.ok) {
+          res.status(400).json({ ok: false, error: parsedCards.error });
+          return;
+        }
+        for (const id of parsedCards.value || []) {
+          if (!isValidCatalogDocId(id)) {
+            res.status(400).json({ ok: false, error: `Invalid cardId in deleteCardIds: ${id}` });
+            return;
+          }
+        }
+        deleteCardIds = parsedCards.value;
+      }
 
       const inv = invalidatePublishedCatalogServerCache({
         cacheFilePath: options?.publishedCatalogOptions?.cacheFilePath,
