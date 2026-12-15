@@ -19,6 +19,7 @@ import {
   type CatalogScanState,
 } from '../server/catalogSyncService.ts';
 import { parseSetTableRows, type WikiPageBundle } from '../server/wikiService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import { createRequireAdminMiddleware } from '../server/middleware/adminAuth.ts';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bsdatabase-diag-test-'));
@@ -655,7 +656,23 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
     };
 
     // Pass 1: Reprocess & Retry Recoverable
-    const res1 = await reprocessAndRetryCatalogEntries({ mode: 'recoverable' }, deps);
+    const bkp1 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-uid',
+      saveToDisk: false,
+    });
+    const res1 = await reprocessAndRetryCatalogEntries(
+      {
+        mode: 'recoverable',
+        autoImport: true,
+        initiatedByUid: 'admin-uid',
+        backupId: bkp1.bundle.backupId,
+        backupSha256: bkp1.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp1.bundle,
+      },
+      deps
+    );
 
     assert.ok(res1.retrySummary);
     assert.equal(res1.retrySummary.extractedFromSetPagesCount, 1);
@@ -703,7 +720,23 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
 
     // Pass 2: Idempotent repeat press
     const importedCountAfter1 = Object.keys(saved1.importedCards).length;
-    const res2 = await reprocessAndRetryCatalogEntries({ mode: 'recoverable' }, deps);
+    const bkp2 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-uid',
+      saveToDisk: false,
+    });
+    const res2 = await reprocessAndRetryCatalogEntries(
+      {
+        mode: 'recoverable',
+        autoImport: true,
+        initiatedByUid: 'admin-uid',
+        backupId: bkp2.bundle.backupId,
+        backupSha256: bkp2.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp2.bundle,
+      },
+      deps
+    );
     const saved2 = loadCatalogScanState(stateFilePath);
     assert.equal(Object.keys(saved2.importedCards).length, importedCountAfter1);
     assert.equal(res2.retrySummary?.importedCount, 0);
@@ -850,8 +883,22 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
     };
 
     // Test single-entry retry only touches c-single
+    const bkpSingle = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-uid',
+      saveToDisk: false,
+    });
     const singleRes = await reprocessAndRetryCatalogEntries(
-      { mode: 'single', discoveryKey: 'BS73::BS73-099::orig::c-single' },
+      {
+        mode: 'single',
+        discoveryKey: 'BS73::BS73-099::orig::c-single',
+        autoImport: true,
+        initiatedByUid: 'admin-uid',
+        backupId: bkpSingle.bundle.backupId,
+        backupSha256: bkpSingle.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkpSingle.bundle,
+      },
       deps
     );
     assert.equal(singleRes.retrySummary?.importedCount, 1);
@@ -861,16 +908,45 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
     );
 
     // Test paginated needs_review (batchSize = 1 -> processes A, yields nextCursor)
+    const bkpBatch1 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-uid',
+      saveToDisk: false,
+    });
     const batch1 = await reprocessAndRetryCatalogEntries(
-      { mode: 'needs_review', batchSize: 1 },
+      {
+        mode: 'needs_review',
+        batchSize: 1,
+        autoImport: true,
+        initiatedByUid: 'admin-uid',
+        backupId: bkpBatch1.bundle.backupId,
+        backupSha256: bkpBatch1.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkpBatch1.bundle,
+      },
       deps
     );
     assert.equal(batch1.retrySummary?.remainingBatchCount, 1);
     assert.ok(batch1.retrySummary?.nextCursor);
     assert.equal(batch1.retrySummary?.importedCount, 1);
 
+    const bkpBatch2 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-uid',
+      saveToDisk: false,
+    });
     const batch2 = await reprocessAndRetryCatalogEntries(
-      { mode: 'needs_review', batchSize: 1, cursor: batch1.retrySummary!.nextCursor! },
+      {
+        mode: 'needs_review',
+        batchSize: 1,
+        cursor: batch1.retrySummary!.nextCursor!,
+        autoImport: true,
+        initiatedByUid: 'admin-uid',
+        backupId: bkpBatch2.bundle.backupId,
+        backupSha256: bkpBatch2.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkpBatch2.bundle,
+      },
       deps
     );
     assert.equal(batch2.retrySummary?.remainingBatchCount, 0);
@@ -945,6 +1021,11 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
       res.json(getCatalogDashboardSnapshot({}, deps));
     });
     app.post('/api/admin/catalog/reprocess', async (req, res) => {
+      const bkp = await createRuntimeCatalogBackup({
+        stateFilePath,
+        initiatedByUid: 'admin-uid',
+        saveToDisk: false,
+      });
       const result = await reprocessAndRetryCatalogEntries(
         {
           mode: req.body?.mode,
@@ -955,6 +1036,11 @@ Mofumofu is a mascot companion. [[Category:Characters]]`,
           cursor: req.body?.cursor,
           autoImport: req.body?.autoImport !== false,
           rehydrateSynthetic: req.body?.rehydrateSynthetic !== false,
+          initiatedByUid: 'admin-uid',
+          backupId: bkp.bundle.backupId,
+          backupSha256: bkp.bundle.manifest.payloadSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: bkp.bundle,
         },
         deps
       );

@@ -100,10 +100,236 @@ function rethrowFirestoreError(
   handleFirestoreError(error, operationType, path);
 }
 
+export interface AccountSyncStoreAdapter {
+  getDoc: (path: string) => Promise<{ exists: boolean; data?: Record<string, any> }>;
+  setDoc: (path: string, data: Record<string, any>) => Promise<void>;
+  updateDoc: (path: string, data: Record<string, any>) => Promise<void>;
+}
+
+const ACCOUNT_SYNC_CACHE_PREFIX = 'bsdatabase_cloud_account_sync_v1:';
+const CLOUD_LIBRARY_CACHE_PREFIX = 'bsdatabase_cloud_library_cache_v1:';
+export const ACCOUNT_SYNC_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const CLOUD_LIBRARY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
 const syncedAccountSignatureByUid = new Map<string, string>();
 const syncedFolderSnapshotByUid = new Map<string, Map<string, string>>();
 const syncedDeckSnapshotByUid = new Map<string, Map<string, string>>();
 const syncQueueByUid = new Map<string, Promise<void>>();
+let activeCachedCloudUid: string | null = null;
+
+function getBrowserCacheStorages(): Storage[] {
+  const stores: Storage[] = [];
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) stores.push(localStorage);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage) stores.push(sessionStorage);
+  } catch {
+    // ignore storage errors
+  }
+  return stores;
+}
+
+function readBrowserCacheItem(key: string): string | null {
+  for (const store of getBrowserCacheStorages()) {
+    try {
+      const value = store.getItem(key);
+      if (value) return value;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return null;
+}
+
+function writeBrowserCacheItem(key: string, value: string): void {
+  for (const store of getBrowserCacheStorages()) {
+    try {
+      store.setItem(key, value);
+    } catch {
+      // ignore quota / storage errors
+    }
+  }
+}
+
+function removeBrowserCacheByPrefixOrKey(targetPrefix: string, exactKey?: string): void {
+  for (const store of getBrowserCacheStorages()) {
+    try {
+      if (exactKey) {
+        store.removeItem(exactKey);
+        continue;
+      }
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        if (key && key.startsWith(targetPrefix)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        store.removeItem(key);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export function clearUserCloudCaches(uid?: string): void {
+  if (uid) {
+    syncedAccountSignatureByUid.delete(uid);
+    syncedFolderSnapshotByUid.delete(uid);
+    syncedDeckSnapshotByUid.delete(uid);
+    removeBrowserCacheByPrefixOrKey(ACCOUNT_SYNC_CACHE_PREFIX, `${ACCOUNT_SYNC_CACHE_PREFIX}${uid}`);
+    removeBrowserCacheByPrefixOrKey(CLOUD_LIBRARY_CACHE_PREFIX, `${CLOUD_LIBRARY_CACHE_PREFIX}${uid}`);
+    if (activeCachedCloudUid === uid) {
+      activeCachedCloudUid = null;
+    }
+    return;
+  }
+
+  syncedAccountSignatureByUid.clear();
+  syncedFolderSnapshotByUid.clear();
+  syncedDeckSnapshotByUid.clear();
+  activeCachedCloudUid = null;
+  removeBrowserCacheByPrefixOrKey(ACCOUNT_SYNC_CACHE_PREFIX);
+  removeBrowserCacheByPrefixOrKey(CLOUD_LIBRARY_CACHE_PREFIX);
+}
+
+export function resetCloudSyncInMemoryCachesForTests(): void {
+  syncedAccountSignatureByUid.clear();
+  syncedFolderSnapshotByUid.clear();
+  syncedDeckSnapshotByUid.clear();
+  activeCachedCloudUid = null;
+}
+
+function handleCloudUidTransition(uid: string): void {
+  if (activeCachedCloudUid && activeCachedCloudUid !== uid) {
+    clearUserCloudCaches(activeCachedCloudUid);
+  }
+  activeCachedCloudUid = uid;
+}
+
+function readAccountSyncCache(uid: string, expectedSig: string): boolean {
+  try {
+    const raw = readBrowserCacheItem(`${ACCOUNT_SYNC_CACHE_PREFIX}${uid}`);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as {
+      uid?: unknown;
+      signature?: unknown;
+      syncedAt?: unknown;
+    };
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.uid !== uid ||
+      parsed.signature !== expectedSig ||
+      typeof parsed.syncedAt !== 'number' ||
+      !Number.isFinite(parsed.syncedAt) ||
+      parsed.syncedAt <= 0 ||
+      Date.now() - parsed.syncedAt > ACCOUNT_SYNC_CACHE_TTL_MS
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writeAccountSyncCache(uid: string, signature: string): void {
+  try {
+    writeBrowserCacheItem(
+      `${ACCOUNT_SYNC_CACHE_PREFIX}${uid}`,
+      JSON.stringify({ uid, signature, syncedAt: Date.now() })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCloudLibraryCache(uid: string): { folders: DeckFolder[]; decks: Deck[] } | null {
+  try {
+    const raw = readBrowserCacheItem(`${CLOUD_LIBRARY_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      uid?: unknown;
+      fetchedAt?: unknown;
+      folders?: unknown;
+      decks?: unknown;
+    };
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.uid !== uid ||
+      typeof parsed.fetchedAt !== 'number' ||
+      !Number.isFinite(parsed.fetchedAt) ||
+      parsed.fetchedAt <= 0 ||
+      Date.now() - parsed.fetchedAt > CLOUD_LIBRARY_CACHE_TTL_MS ||
+      !Array.isArray(parsed.folders) ||
+      !Array.isArray(parsed.decks)
+    ) {
+      return null;
+    }
+    return {
+      folders: parsed.folders as DeckFolder[],
+      decks: parsed.decks as Deck[],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function rehydrateUidSnapshotsFromLibrary(uid: string, folders: DeckFolder[], decks: Deck[]): void {
+  const folderSnapshots = getUidSnapshotMap(syncedFolderSnapshotByUid, uid);
+  const deckSnapshots = getUidSnapshotMap(syncedDeckSnapshotByUid, uid);
+  folderSnapshots.clear();
+  for (const folder of folders) {
+    const folderId = sanitizeId(folder.id);
+    const safeName = String(folder.name || 'Untitled Folder').trim().slice(0, 80) || 'Folder';
+    const colorVal = sanitizeOptionalColor(folder.color);
+    folderSnapshots.set(folderId, serializeFolderSnapshot(safeName, colorVal));
+  }
+  deckSnapshots.clear();
+  for (const deck of decks) {
+    const deckId = sanitizeId(deck.id);
+    const safeName = String(deck.name || 'Untitled Deck').trim().slice(0, 100) || 'Deck';
+    const safeFmt: GameFormat = deck.format === 'Standard' ? 'Standard' : 'Eternal';
+    const safeArch = String(deck.archetype || '').trim().slice(0, 100);
+    const safeFolderId = String(deck.folderId || '').trim().slice(0, 128);
+    const safeCat = String(deck.category || '').trim().slice(0, 80);
+    const safeUpdated = String(deck.updatedAt || new Date().toISOString().slice(0, 10)).slice(0, 40);
+    const cleanEntries = (Array.isArray(deck.entries) ? deck.entries : [])
+      .filter((e) => e && typeof e.cardId === 'string' && e.quantity > 0)
+      .slice(0, CLOUD_SYNC_MAX_ENTRIES)
+      .map((e) => ({
+        cardId: String(e.cardId).slice(0, CLOUD_SYNC_MAX_CARD_ID_LENGTH),
+        quantity: Math.max(1, Math.min(CLOUD_SYNC_MAX_QUANTITY, Math.round(Number(e.quantity) || 1))),
+      }));
+    deckSnapshots.set(
+      deckId,
+      serializeDeckSnapshot(safeName, safeFmt, safeArch, safeFolderId, safeCat, safeUpdated, cleanEntries)
+    );
+  }
+}
+
+function writeCloudLibraryCache(uid: string, folders: DeckFolder[], decks: Deck[]): void {
+  try {
+    writeBrowserCacheItem(
+      `${CLOUD_LIBRARY_CACHE_PREFIX}${uid}`,
+      JSON.stringify({
+        uid,
+        fetchedAt: Date.now(),
+        folders,
+        decks,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getUidSnapshotMap(store: Map<string, Map<string, string>>, uid: string): Map<string, string> {
   let map = store.get(uid);
@@ -130,9 +356,14 @@ function serializeDeckSnapshot(
   return JSON.stringify([name, format, archetype, folderId, category, updatedAt, entries]);
 }
 
-export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
+export async function syncUserAccountsOnSignIn(
+  user: User,
+  options?: { forceRefresh?: boolean; store?: AccountSyncStoreAdapter }
+): Promise<void> {
   if (!user?.uid || !user.emailVerified || isCloudQuotaCooldownActive() || isBrowserOffline()) return;
   const uid = user.uid;
+  handleCloudUidTransition(uid);
+
   const displayName = (
     user.displayName?.trim() ||
     user.email?.split('@')[0]?.trim() ||
@@ -143,18 +374,31 @@ export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
   if (email.length < 3) return;
 
   const accountSig = `${email}|${displayName}|${photoURL}`;
-  if (syncedAccountSignatureByUid.get(uid) === accountSig) {
+  if (!options?.forceRefresh && syncedAccountSignatureByUid.get(uid) === accountSig) {
+    return;
+  }
+  if (!options?.forceRefresh && readAccountSyncCache(uid, accountSig)) {
+    syncedAccountSignatureByUid.set(uid, accountSig);
     return;
   }
 
-  const userRef = doc(db, 'users', uid);
-  const profileRef = doc(db, 'publicProfiles', uid);
+  const userPath = `users/${uid}`;
+  const profilePath = `publicProfiles/${uid}`;
+  const store = options?.store;
+  const userRef = store ? null : doc(db, userPath);
+  const profileRef = store ? null : doc(db, profilePath);
 
   let currentOp: OperationType = OperationType.GET;
   try {
-    const existingUser = await getDoc(userRef);
-    if (existingUser.exists()) {
-      const existingData = existingUser.data();
+    const existingUserSnap = store ? await store.getDoc(userPath) : await getDoc(userRef!);
+    const userExists = store
+      ? (existingUserSnap as { exists: boolean }).exists
+      : (existingUserSnap as { exists: () => boolean }).exists();
+    if (userExists) {
+      const existingData =
+        (store
+          ? (existingUserSnap as { data?: Record<string, any> }).data
+          : (existingUserSnap as { data: () => Record<string, any> }).data()) || {};
       const unchanged =
         String(existingData.email || '') === email &&
         String(existingData.displayName || '') === displayName &&
@@ -162,80 +406,121 @@ export async function syncUserAccountsOnSignIn(user: User): Promise<void> {
       if (!unchanged) {
         currentOp = OperationType.UPDATE;
         await guardFirestoreWrite(() =>
-          updateDoc(userRef, {
-            email,
-            displayName,
-            photoURL,
-            updatedAt: serverTimestamp(),
-          })
+          store
+            ? store.updateDoc(userPath, {
+                email,
+                displayName,
+                photoURL,
+                updatedAt: serverTimestamp(),
+              })
+            : updateDoc(userRef!, {
+                email,
+                displayName,
+                photoURL,
+                updatedAt: serverTimestamp(),
+              })
         );
       }
     } else {
       currentOp = OperationType.CREATE;
       await guardFirestoreWrite(() =>
-        setDoc(userRef, {
-          uid,
-          email,
-          displayName,
-          photoURL,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        })
+        store
+          ? store.setDoc(userPath, {
+              uid,
+              email,
+              displayName,
+              photoURL,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          : setDoc(userRef!, {
+              uid,
+              email,
+              displayName,
+              photoURL,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
       );
     }
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
       return;
     }
-    rethrowFirestoreError(error, currentOp, `users/${uid}`);
+    rethrowFirestoreError(error, currentOp, userPath);
   }
 
   let profileOp: OperationType = OperationType.GET;
   try {
-    const existingProfile = await getDoc(profileRef);
-    if (existingProfile.exists()) {
-      const existingProf = existingProfile.data();
+    const existingProfileSnap = store ? await store.getDoc(profilePath) : await getDoc(profileRef!);
+    const profileExists = store
+      ? (existingProfileSnap as { exists: boolean }).exists
+      : (existingProfileSnap as { exists: () => boolean }).exists();
+    if (profileExists) {
+      const existingProf =
+        (store
+          ? (existingProfileSnap as { data?: Record<string, any> }).data
+          : (existingProfileSnap as { data: () => Record<string, any> }).data()) || {};
       const unchanged =
         String(existingProf.displayName || '') === displayName &&
         String(existingProf.photoURL || '') === photoURL;
       if (!unchanged) {
         profileOp = OperationType.UPDATE;
         await guardFirestoreWrite(() =>
-          updateDoc(profileRef, {
-            displayName,
-            photoURL,
-            updatedAt: serverTimestamp(),
-          })
+          store
+            ? store.updateDoc(profilePath, {
+                displayName,
+                photoURL,
+                updatedAt: serverTimestamp(),
+              })
+            : updateDoc(profileRef!, {
+                displayName,
+                photoURL,
+                updatedAt: serverTimestamp(),
+              })
         );
       }
     } else {
       profileOp = OperationType.CREATE;
       await guardFirestoreWrite(() =>
-        setDoc(profileRef, {
-          uid,
-          displayName,
-          photoURL,
-          bio: 'Battle Spirits deck architect & tournament contender.',
-          favoriteColor: 'Red',
-          followersCount: 0,
-          isPublic: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        })
+        store
+          ? store.setDoc(profilePath, {
+              uid,
+              displayName,
+              photoURL,
+              bio: 'Battle Spirits deck architect & tournament contender.',
+              favoriteColor: 'Red',
+              followersCount: 0,
+              isPublic: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          : setDoc(profileRef!, {
+              uid,
+              displayName,
+              photoURL,
+              bio: 'Battle Spirits deck architect & tournament contender.',
+              favoriteColor: 'Red',
+              followersCount: 0,
+              isPublic: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
       );
     }
     syncedAccountSignatureByUid.set(uid, accountSig);
+    writeAccountSyncCache(uid, accountSig);
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
       return;
     }
-    rethrowFirestoreError(error, profileOp, `publicProfiles/${uid}`);
+    rethrowFirestoreError(error, profileOp, profilePath);
   }
 }
 
 export async function fetchUserCloudLibrary(
   uid: string,
-  options?: { store?: CloudSyncStoreAdapter }
+  options?: { store?: CloudSyncStoreAdapter; forceRefresh?: boolean; useCache?: boolean }
 ): Promise<{
   folders: DeckFolder[];
   decks: Deck[];
@@ -246,6 +531,16 @@ export async function fetchUserCloudLibrary(
   }
   if (isBrowserOffline()) {
     throw createOfflineError();
+  }
+
+  handleCloudUidTransition(uid);
+  const allowBrowserCache = options?.useCache ?? !options?.store;
+  if (allowBrowserCache && !options?.forceRefresh) {
+    const cached = readCloudLibraryCache(uid);
+    if (cached) {
+      rehydrateUidSnapshotsFromLibrary(uid, cached.folders, cached.decks);
+      return cached;
+    }
   }
 
   const foldersPath = `users/${uid}/folders`;
@@ -327,6 +622,10 @@ export async function fetchUserCloudLibrary(
     rethrowFirestoreError(error, OperationType.LIST, decksPath);
   }
 
+  if (allowBrowserCache) {
+    writeCloudLibraryCache(uid, folders, decks);
+  }
+
   return { folders, decks };
 }
 
@@ -334,7 +633,7 @@ export async function syncAllDecksAndFoldersToCloud(
   uid: string,
   folders: DeckFolder[],
   decks: Deck[],
-  options?: { force?: boolean; store?: CloudSyncStoreAdapter }
+  options?: { force?: boolean; store?: CloudSyncStoreAdapter; useCache?: boolean }
 ): Promise<void> {
   if (!uid) return;
   const previous = syncQueueByUid.get(uid) ?? Promise.resolve();
@@ -356,7 +655,7 @@ async function runSyncAllDecksAndFoldersToCloud(
   uid: string,
   folders: DeckFolder[],
   decks: Deck[],
-  options?: { force?: boolean; store?: CloudSyncStoreAdapter }
+  options?: { force?: boolean; store?: CloudSyncStoreAdapter; useCache?: boolean }
 ): Promise<void> {
   if (!uid) return;
   if (isCloudQuotaCooldownActive()) {
@@ -630,6 +929,11 @@ async function runSyncAllDecksAndFoldersToCloud(
       rethrowFirestoreError(error, OperationType.WRITE, path);
     }
   }
+
+  if (!options?.store || options?.useCache) {
+    const prevCached = folders.length === 0 ? readCloudLibraryCache(uid) : null;
+    writeCloudLibraryCache(uid, prevCached ? prevCached.folders : folders, decks);
+  }
 }
 
 export async function deleteCloudDeck(uid: string, deckId: string): Promise<void> {
@@ -639,6 +943,7 @@ export async function deleteCloudDeck(uid: string, deckId: string): Promise<void
   try {
     await guardFirestoreWrite(() => deleteDoc(doc(db, path)));
     syncedDeckSnapshotByUid.get(uid)?.delete(safeId);
+    removeBrowserCacheByPrefixOrKey(CLOUD_LIBRARY_CACHE_PREFIX, `${CLOUD_LIBRARY_CACHE_PREFIX}${uid}`);
   } catch (error) {
     rethrowFirestoreError(error, OperationType.DELETE, path);
   }
@@ -651,6 +956,7 @@ export async function deleteCloudFolder(uid: string, folderId: string): Promise<
   try {
     await guardFirestoreWrite(() => deleteDoc(doc(db, path)));
     syncedFolderSnapshotByUid.get(uid)?.delete(safeId);
+    removeBrowserCacheByPrefixOrKey(CLOUD_LIBRARY_CACHE_PREFIX, `${CLOUD_LIBRARY_CACHE_PREFIX}${uid}`);
   } catch (error) {
     rethrowFirestoreError(error, OperationType.DELETE, path);
   }

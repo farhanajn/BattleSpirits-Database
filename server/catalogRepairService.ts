@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
+import type { CatalogBackupBundle } from '../src/utils/catalogBackupAndRollback.ts';
 import {
   evaluateCardCompleteness,
   extractArtworkFileParam,
@@ -32,12 +34,14 @@ import {
 } from './wikiCardLookup.ts';
 import { findManualCardMapping } from './manualCardMappings.ts';
 import {
+  assertValidRuntimeImportProvenance,
   getActiveCatalogState,
   isSyntheticCardNumber,
   normalizeSetCode,
   reprocessAndRetryCatalogEntries,
   saveCatalogScanState,
   validateCatalogImport,
+  verifyAndTrackPreMutationBackupScope,
   type CatalogDependencies,
   type CatalogScanState,
   type DiscoveredCardEntry,
@@ -201,12 +205,76 @@ interface PublicCardsJsonFile {
   cards: BattleSpiritsCard[];
 }
 
+function getAllowedRepairRoots(): string[] {
+  const roots = [
+    path.resolve(process.cwd()),
+    path.resolve(resolveCatalogRuntimeDir()),
+    path.resolve(os.tmpdir()),
+  ];
+  const out = new Set<string>(roots);
+  for (const r of roots) {
+    try {
+      if (fs.existsSync(r)) {
+        out.add(fs.realpathSync(r));
+      }
+    } catch {
+      // ignore realpath failure
+    }
+  }
+  return Array.from(out);
+}
+
+function isPathInsideAllowedRoots(resolvedPath: string, roots: string[]): boolean {
+  return roots.some(
+    (root) => resolvedPath === root || resolvedPath.startsWith(root + path.sep)
+  );
+}
+
+export function assertConfinedRepairPath(candidatePath: string, label = 'path'): string {
+  const raw = String(candidatePath || '').trim();
+  if (!raw || raw.includes('\0')) {
+    throw new Error(`Invalid ${label}: empty or null-byte path rejected.`);
+  }
+  if (raw.split(/[/\\]+/).includes('..')) {
+    throw new Error(`Invalid ${label}: path traversal ("..") is prohibited.`);
+  }
+  const resolved = path.resolve(raw);
+  const roots = getAllowedRepairRoots();
+  if (!isPathInsideAllowedRoots(resolved, roots)) {
+    throw new Error(
+      `Invalid ${label}: resolved path escapes allowed project/runtime directories.`
+    );
+  }
+  try {
+    const existingAncestor = fs.existsSync(resolved) ? resolved : path.dirname(resolved);
+    if (fs.existsSync(existingAncestor)) {
+      const real = fs.realpathSync(existingAncestor);
+      if (!isPathInsideAllowedRoots(real, roots)) {
+        throw new Error(
+          `Invalid ${label}: target symlink escapes allowed project/runtime directories.`
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && /escapes allowed/i.test(err.message)) {
+      throw err;
+    }
+  }
+  return resolved;
+}
+
 function getDefaultPublicCardsPath(overridePath?: string): string {
-  return overridePath || path.resolve(process.cwd(), 'public', 'cards.json');
+  if (overridePath !== undefined) {
+    return assertConfinedRepairPath(overridePath, 'publicCardsJsonPath');
+  }
+  return path.resolve(process.cwd(), 'public', 'cards.json');
 }
 
 function getRepairStatePath(overridePath?: string): string {
-  return overridePath || path.join(resolveCatalogRuntimeDir(), 'catalog-repair-state.json');
+  if (overridePath !== undefined) {
+    return assertConfinedRepairPath(overridePath, 'repairStatePath');
+  }
+  return path.join(resolveCatalogRuntimeDir(), 'catalog-repair-state.json');
 }
 
 function createEmptyRepairState(): CatalogRepairState {
@@ -301,11 +369,12 @@ let backupSeqCounter = 0;
 
 export function resolveCatalogBackupDir(deps?: Pick<RepairDependencies, 'backupDir' | 'repairStatePath' | 'stateFilePath'>): string {
   if (deps?.backupDir && deps.backupDir.trim()) {
-    return path.resolve(deps.backupDir.trim());
+    return assertConfinedRepairPath(deps.backupDir.trim(), 'backupDir');
   }
   const customStatePath = deps?.repairStatePath?.trim() || deps?.stateFilePath?.trim();
   if (customStatePath) {
-    return path.join(path.dirname(path.resolve(customStatePath)), 'backups');
+    const confinedState = assertConfinedRepairPath(customStatePath, 'stateFilePath');
+    return path.join(path.dirname(confinedState), 'backups');
   }
   return path.join(resolveCatalogRuntimeDir(), 'backups');
 }
@@ -341,7 +410,7 @@ export function createVerifiedCatalogBackup(
   }
 
   const targetBackupDir = backupDirOverride
-    ? path.resolve(backupDirOverride)
+    ? assertConfinedRepairPath(backupDirOverride, 'backupDir')
     : path.join(resolveCatalogRuntimeDir(), 'backups');
   fs.mkdirSync(targetBackupDir, { recursive: true });
 
@@ -409,7 +478,7 @@ export function rollbackCatalogFromBackup(
   backupPath: string,
   publicCardsJsonPath?: string
 ): CatalogRollbackResult {
-  const resolvedBackup = path.resolve(backupPath);
+  const resolvedBackup = assertConfinedRepairPath(backupPath, 'backupPath');
   if (!fs.existsSync(resolvedBackup)) {
     throw new Error(`Catalog rollback failed: backup file does not exist (${resolvedBackup}).`);
   }
@@ -1356,6 +1425,7 @@ async function runStrictArtworkOnlyRepairBatch(params: {
   requestedMode: RepairMode;
   batchSize: number;
   updatePublic: boolean;
+  authorizeStaticCatalogWrite: boolean;
   repairState: CatalogRepairState;
   publicPayload: PublicCardsJsonFile | null;
   publicIndexById: Map<string, number>;
@@ -1367,6 +1437,7 @@ async function runStrictArtworkOnlyRepairBatch(params: {
     requestedMode,
     batchSize,
     updatePublic,
+    authorizeStaticCatalogWrite,
     repairState,
     publicPayload,
     publicIndexById,
@@ -1375,13 +1446,19 @@ async function runStrictArtworkOnlyRepairBatch(params: {
     deps,
   } = params;
 
+  if (updatePublic && !authorizeStaticCatalogWrite) {
+    throw new Error(
+      'Static catalog repair refused: updating public/cards.json requires explicit authorizeStaticCatalogWrite authorization.'
+    );
+  }
+
   const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
   const batchVerifyFn = deps?.batchVerifyFilesFn || batchVerifyWikiFilesExist;
   const backupFn = deps?.createBackupFn || createVerifiedCatalogBackup;
 
   // Mandatory verified backup BEFORE any queue, sync state, or public/cards.json mutation
   let backupResult: CatalogBackupResult | undefined;
-  if (updatePublic && !deps?.existingCardsProvider) {
+  if (updatePublic && authorizeStaticCatalogWrite && !deps?.existingCardsProvider) {
     const targetPublicPath = getDefaultPublicCardsPath(deps?.publicCardsJsonPath);
     if (fs.existsSync(targetPublicPath)) {
       backupResult = backupFn(targetPublicPath, resolveCatalogBackupDir(deps));
@@ -1731,7 +1808,14 @@ async function runStrictArtworkOnlyRepairBatch(params: {
   if (syncStateDirty) {
     saveCatalogScanState(state, deps?.stateFilePath);
   }
-  if (updatePublic && publicCardsDirty && publicPayload && !deps?.existingCardsProvider) {
+  if (
+    updatePublic &&
+    authorizeStaticCatalogWrite &&
+    publicCardsDirty &&
+    publicPayload &&
+    !deps?.existingCardsProvider &&
+    repairState.stats.repairedCards > 0
+  ) {
     writePublicCardsFile(publicPayload, deps?.publicCardsJsonPath);
   }
 
@@ -1766,7 +1850,16 @@ export async function runCatalogRepairBatch(
     setCodes?: string[];
     batchSize?: number;
     updatePublicCardsJson?: boolean;
+    authorizeStaticCatalogWrite?: boolean;
     autoImportRecovered?: boolean;
+    initiatedByUid?: string;
+    initiatedByEmail?: string;
+    backupId?: string;
+    backupSha256?: string;
+    requireVerifiedBackup?: boolean;
+    verifiedBackupBundle?: CatalogBackupBundle;
+    projectId?: string;
+    databaseId?: string;
   },
   deps?: RepairDependencies
 ): Promise<CatalogRepairBatchResult> {
@@ -1775,9 +1868,31 @@ export async function runCatalogRepairBatch(
   }
   repairMutex = true;
   try {
+  if (deps?.stateFilePath) {
+    assertConfinedRepairPath(deps.stateFilePath, 'stateFilePath');
+  }
+  if (deps?.repairStatePath) {
+    assertConfinedRepairPath(deps.repairStatePath, 'repairStatePath');
+  }
+  if (deps?.publicCardsJsonPath) {
+    assertConfinedRepairPath(deps.publicCardsJsonPath, 'publicCardsJsonPath');
+  }
+  if (deps?.backupDir) {
+    assertConfinedRepairPath(deps.backupDir, 'backupDir');
+  }
+
+  const updatePublic = options?.updatePublicCardsJson === true;
+  const authorizeStaticCatalogWrite = options?.authorizeStaticCatalogWrite === true;
+  if (updatePublic && !authorizeStaticCatalogWrite) {
+    throw new Error(
+      'Static catalog repair refused: updating public/cards.json requires explicit authorizeStaticCatalogWrite authorization.'
+    );
+  }
+
+  const provenance = assertValidRuntimeImportProvenance(options);
+
   const mode: RepairMode = options?.mode || 'all_incomplete';
   const batchSize = Math.max(1, Math.min(500, options?.batchSize ?? 120));
-  const updatePublic = options?.updatePublicCardsJson !== false;
   const setFilter = options?.setCodes?.length
     ? new Set(options.setCodes.map((s) => normalizeSetCode(s)))
     : null;
@@ -1787,6 +1902,10 @@ export async function runCatalogRepairBatch(
     deps,
     setFilter
   );
+  const releasePreMutationScope = verifyAndTrackPreMutationBackupScope(state, provenance, {
+    setCodes: options?.setCodes,
+  });
+  try {
   const poolById = new Map(pool.map((p) => [p.card.id, p]));
   const effectiveMode: RepairMode =
     mode === 'resume' && repairState.mode ? repairState.mode : mode;
@@ -1815,6 +1934,7 @@ export async function runCatalogRepairBatch(
       requestedMode: mode,
       batchSize,
       updatePublic,
+      authorizeStaticCatalogWrite,
       repairState,
       publicPayload,
       publicIndexById,
@@ -2195,12 +2315,9 @@ export async function runCatalogRepairBatch(
     }
 
     const comp = evaluateCardCompleteness(updated, hints);
-    updated = {
+    const provisional = {
       ...updated,
       ...comp,
-      recordSaved: true,
-      lastAuditAt: nowIso,
-      lastRepairedAt: nowIso,
     };
 
     // Track concrete improvements
@@ -2216,10 +2333,35 @@ export async function runCatalogRepairBatch(
         Boolean(updated.families?.length)) ||
       (!original.jpName && Boolean(updated.jpName));
 
+    const cardSubstantivelyChanged =
+      artRecovered ||
+      effRecovered ||
+      metaRecovered ||
+      provisional.artworkImage !== original.artworkImage ||
+      provisional.artworkVerified !== original.artworkVerified ||
+      provisional.artworkStatus !== original.artworkStatus ||
+      provisional.effectVerified !== original.effectVerified ||
+      provisional.effectStatus !== original.effectStatus ||
+      provisional.metadataVerified !== original.metadataVerified ||
+      provisional.metadataStatus !== original.metadataStatus ||
+      provisional.completionStatus !== original.completionStatus ||
+      provisional.isWikiLoaded !== original.isWikiLoaded ||
+      provisional.needsManualReview !== original.needsManualReview ||
+      provisional.wikiTitle !== original.wikiTitle;
+
+    const didRepair = artRecovered || effRecovered || metaRecovered || comp.completionStatus === 'complete';
+    updated = {
+      ...provisional,
+      recordSaved: didRepair || cardSubstantivelyChanged ? true : original.recordSaved,
+      ...(didRepair || cardSubstantivelyChanged
+        ? { lastAuditAt: nowIso, lastRepairedAt: nowIso }
+        : {}),
+    };
+
     if (artRecovered) repairState.stats.repairedArtwork++;
     if (effRecovered) repairState.stats.repairedEffects++;
     if (metaRecovered) repairState.stats.repairedMetadata++;
-    if (artRecovered || effRecovered || metaRecovered || comp.completionStatus === 'complete') {
+    if (didRepair) {
       repairState.stats.repairedCards++;
       if (repairedSampleIds.length < 30) repairedSampleIds.push(updated.id);
     } else {
@@ -2227,13 +2369,13 @@ export async function runCatalogRepairBatch(
     }
     updatedCards.push(updated);
 
-    // Write back into publicPayload & state.importedCards
+    // Write back into publicPayload & state.importedCards ONLY when substantive repair/changes occurred
     const pubIdx = publicIndexById.get(updated.id);
-    if (publicPayload && pubIdx !== undefined) {
+    if (updatePublic && authorizeStaticCatalogWrite && cardSubstantivelyChanged && publicPayload && pubIdx !== undefined) {
       publicPayload.cards[pubIdx] = updated;
       publicCardsDirty = true;
     }
-    if (state.importedCards[updated.id]) {
+    if (state.importedCards[updated.id] && (didRepair || cardSubstantivelyChanged)) {
       state.importedCards[updated.id] = updated;
       syncStateDirty = true;
     }
@@ -2305,6 +2447,14 @@ export async function runCatalogRepairBatch(
         setCodes: options?.setCodes,
         autoImport: Boolean(options?.autoImportRecovered || mode === 'reprocess_rejected'),
         rehydrateSynthetic: true,
+        initiatedByUid: provenance.initiatedByUid,
+        initiatedByEmail: options?.initiatedByEmail,
+        backupId: provenance.backupId,
+        backupSha256: provenance.backupSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: provenance.bundle,
+        projectId: provenance.projectId,
+        databaseId: provenance.databaseId,
       },
       buildCatalogDeps(deps)
     );
@@ -2322,7 +2472,14 @@ export async function runCatalogRepairBatch(
   if (syncStateDirty) {
     saveCatalogScanState(state, deps?.stateFilePath);
   }
-  if (updatePublic && publicCardsDirty && publicPayload && !deps?.existingCardsProvider) {
+  if (
+    updatePublic &&
+    authorizeStaticCatalogWrite &&
+    publicCardsDirty &&
+    publicPayload &&
+    !deps?.existingCardsProvider &&
+    repairState.stats.repairedCards > 0
+  ) {
     writePublicCardsFile(publicPayload, deps?.publicCardsJsonPath);
   }
 
@@ -2348,6 +2505,9 @@ export async function runCatalogRepairBatch(
     reprocessResult,
     repairState,
   };
+  } finally {
+    releasePreMutationScope();
+  }
   } finally {
     repairMutex = false;
   }

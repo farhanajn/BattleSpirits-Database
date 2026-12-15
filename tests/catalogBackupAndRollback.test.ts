@@ -22,6 +22,7 @@ import {
   exportCatalogBackupFromFirestore,
   rollbackCatalogBatchInFirestore,
   type FirestoreBackupRollbackAdapter,
+  type FirestoreRollbackTransactionContext,
   type FirestoreRollbackWriteOp,
 } from '../src/utils/catalogCloudSync.ts';
 import {
@@ -190,6 +191,31 @@ function createInMemoryFirestoreAdapter(initial?: {
   const getStore = (col: 'catalogSets' | 'catalogCards') =>
     col === 'catalogSets' ? setsStore : cardsStore;
 
+  const applyOps = (ops: FirestoreRollbackWriteOp[]) => {
+    for (const op of ops) {
+      committedOpsLog.push(structuredClone(op));
+      const store = getStore(op.collectionName);
+      if (op.type === 'delete') {
+        store.delete(op.id);
+      } else if (op.type === 'update') {
+        const existing = store.get(op.id);
+        if (!existing) {
+          throw new Error(`Document ${op.collectionName}/${op.id} missing during update.`);
+        }
+        store.set(op.id, {
+          ...structuredClone(op.data || {}),
+          createdAt: existing.createdAt,
+          updatedAt: { __type: 'timestamp', iso: '2026-12-11T03:00:00.000Z' },
+        });
+      } else if (op.type === 'set') {
+        store.set(op.id, {
+          ...structuredClone(op.data || {}),
+          updatedAt: { __type: 'timestamp', iso: '2026-12-11T03:00:00.000Z' },
+        });
+      }
+    }
+  };
+
   const adapter: FirestoreBackupRollbackAdapter = {
     readCollection: async (collectionName) => {
       if (collectionName === 'catalogSets' && initial?.failSetsReadError) {
@@ -211,28 +237,23 @@ function createInMemoryFirestoreAdapter(initial?: {
       return existing ? structuredClone(existing) : null;
     },
     commitOperations: async (ops) => {
-      for (const op of ops) {
-        committedOpsLog.push(structuredClone(op));
-        const store = getStore(op.collectionName);
-        if (op.type === 'delete') {
-          store.delete(op.id);
-        } else if (op.type === 'update') {
-          const existing = store.get(op.id);
-          if (!existing) {
-            throw new Error(`Document ${op.collectionName}/${op.id} missing during update.`);
-          }
-          store.set(op.id, {
-            ...structuredClone(op.data || {}),
-            createdAt: existing.createdAt,
-            updatedAt: { __type: 'timestamp', iso: '2026-12-11T03:00:00.000Z' },
-          });
-        } else if (op.type === 'set') {
-          store.set(op.id, {
-            ...structuredClone(op.data || {}),
-            updatedAt: { __type: 'timestamp', iso: '2026-12-11T03:00:00.000Z' },
-          });
-        }
-      }
+      applyOps(ops);
+    },
+    runInTransaction: async <T>(fn: (tx: FirestoreRollbackTransactionContext) => Promise<T>) => {
+      const pendingOps: FirestoreRollbackWriteOp[] = [];
+      const txCtx: FirestoreRollbackTransactionContext = {
+        getDocument: async (collectionName, id) => {
+          const store = getStore(collectionName);
+          const existing = store.get(id);
+          return existing ? structuredClone(existing) : null;
+        },
+        applyOperations: (ops) => {
+          pendingOps.push(...ops);
+        },
+      };
+      const result = await fn(txCtx);
+      applyOps(pendingOps);
+      return result;
     },
   };
 
@@ -1189,10 +1210,19 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
       assert.equal(batchRecord?.status, 'rolled_back');
 
       // Direct unit check on executeCatalogImport + service SelectiveRollbackError
+      const directPreBackup = await createRuntimeCatalogBackup({
+        stateFilePath,
+        initiatedByUid: 'admin-owner-1',
+        saveToDisk: true,
+      });
       const directRes = executeCatalogImport(
         {
           setCodes: ['26RBS02'],
           initiatedByUid: 'admin-owner-1',
+          backupId: directPreBackup.bundle.backupId,
+          backupSha256: directPreBackup.bundle.manifest.payloadSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: directPreBackup.bundle,
         },
         deps
       );

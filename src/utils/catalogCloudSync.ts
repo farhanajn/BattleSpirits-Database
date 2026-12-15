@@ -51,11 +51,15 @@ import {
 } from './cardFilterNormalization';
 import { isPlaceholderArtworkUrl } from './cardCompletion';
 import {
+  clearPublishedCatalogCooldown,
   guardFirestoreWrite,
   isCloudQuotaCooldownActive,
   isCloudWriteCooldownActive,
   isFirestoreQuotaError,
+  isPublishedCatalogCooldownActive,
   markCloudQuotaExhausted,
+  markPublishedCatalogCooldown,
+  TRANSIENT_PUBLISHED_CATALOG_BACKOFF_MS,
 } from './firestoreQuota';
 
 export interface ClientArtworkValidationRecord {
@@ -295,7 +299,9 @@ function normalizeValidFormats(raw: unknown): GameFormat[] {
 }
 
 const PUBLISHED_CATALOG_CACHE_KEY = 'bsdatabase_published_catalog_cache_v1';
+const CLOUD_CATALOG_SYNC_OPT_IN_KEY = 'bsdatabase_cloud_catalog_sync_enabled_v1';
 const PUBLISHED_CATALOG_CACHE_TTL_MS = 30 * 60 * 1000;
+const PUBLISHED_CATALOG_EMPTY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PUBLISHED_CATALOG_ENDPOINT = '/api/catalog/published';
 
 interface PublishedCatalogCachePayload {
@@ -306,17 +312,40 @@ interface PublishedCatalogCachePayload {
   cards: BattleSpiritsCard[];
 }
 
-function readPublishedCatalogCache(): PublishedCatalogCachePayload | null {
+function getSafeLocalStorage(): Storage | null {
   try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(PUBLISHED_CATALOG_CACHE_KEY);
+    return typeof localStorage !== 'undefined' && localStorage ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function readPublishedCatalogCache(): PublishedCatalogCachePayload | null {
+  const storage = getSafeLocalStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(PUBLISHED_CATALOG_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PublishedCatalogCachePayload;
-    if (!parsed || !Array.isArray(parsed.sets) || !Array.isArray(parsed.cards)) return null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.fetchedAt !== 'number' ||
+      !Number.isFinite(parsed.fetchedAt) ||
+      parsed.fetchedAt < 0 ||
+      !Array.isArray(parsed.sets) ||
+      !Array.isArray(parsed.cards)
+    ) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
   }
+}
+
+function hasValidCachedPublishedAdditions(cached: PublishedCatalogCachePayload | null): boolean {
+  return Boolean(cached && (cached.sets.length > 0 || cached.cards.length > 0));
 }
 
 function writePublishedCatalogCache(
@@ -324,8 +353,9 @@ function writePublishedCatalogCache(
   cards: BattleSpiritsCard[],
   meta?: { etag?: string; revision?: string }
 ): void {
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    if (typeof localStorage === 'undefined') return;
     const payload: PublishedCatalogCachePayload = {
       fetchedAt: Date.now(),
       ...(meta?.etag ? { etag: meta.etag } : {}),
@@ -333,17 +363,73 @@ function writePublishedCatalogCache(
       sets,
       cards,
     };
-    localStorage.setItem(PUBLISHED_CATALOG_CACHE_KEY, JSON.stringify(payload));
+    storage.setItem(PUBLISHED_CATALOG_CACHE_KEY, JSON.stringify(payload));
   } catch {
     // ignore quota/storage errors
   }
 }
 
-export function invalidatePublishedCatalogCache(): void {
+export function markCloudCatalogAdditionsKnown(known: boolean): void {
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(PUBLISHED_CATALOG_CACHE_KEY);
+    if (known) {
+      storage.setItem(CLOUD_CATALOG_SYNC_OPT_IN_KEY, '1');
+    } else {
+      storage.removeItem(CLOUD_CATALOG_SYNC_OPT_IN_KEY);
     }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isCloudCatalogAutoSyncEnabled(options?: {
+  envFlag?: unknown;
+  search?: string;
+}): boolean {
+  const envVal =
+    options?.envFlag !== undefined
+      ? options.envFlag
+      : typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_ENABLE_CLOUD_CATALOG_SYNC
+      : undefined;
+  if (String(envVal || '').trim().toLowerCase() === 'true') {
+    return true;
+  }
+
+  try {
+    const search =
+      options?.search !== undefined
+        ? options.search
+        : typeof window !== 'undefined' && window.location
+        ? window.location.search
+        : '';
+    if (search && new URLSearchParams(search).get('syncCloud') === '1') {
+      return true;
+    }
+  } catch {
+    // ignore malformed URL search string
+  }
+
+  const storage = getSafeLocalStorage();
+  if (storage) {
+    try {
+      if (storage.getItem(CLOUD_CATALOG_SYNC_OPT_IN_KEY) === '1') {
+        return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  return hasValidCachedPublishedAdditions(readPublishedCatalogCache());
+}
+
+export function invalidatePublishedCatalogCache(): void {
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(PUBLISHED_CATALOG_CACHE_KEY);
   } catch {
     // ignore
   }
@@ -387,6 +473,29 @@ let inflightPublishedCatalogFetch: Promise<{
   cards: BattleSpiritsCard[];
 }> | null = null;
 
+export async function syncPublishedCatalogAdditionsOnStartup(options?: {
+  envFlag?: unknown;
+  search?: string;
+  endpoint?: string;
+  httpFetch?: typeof fetch;
+  forceRefresh?: boolean;
+}): Promise<{
+  sets: ProductSet[];
+  cards: BattleSpiritsCard[];
+}> {
+  const cached = readPublishedCatalogCache();
+  if (!options?.forceRefresh && !isCloudCatalogAutoSyncEnabled(options)) {
+    return hasValidCachedPublishedAdditions(cached)
+      ? { sets: cached!.sets, cards: cached!.cards }
+      : { sets: [], cards: [] };
+  }
+  return fetchPublishedCatalogAdditions({
+    forceRefresh: options?.forceRefresh,
+    endpoint: options?.endpoint,
+    httpFetch: options?.httpFetch,
+  });
+}
+
 export async function fetchPublishedCatalogAdditions(options?: {
   forceRefresh?: boolean;
   endpoint?: string;
@@ -402,13 +511,16 @@ export async function fetchPublishedCatalogAdditions(options?: {
   cards: BattleSpiritsCard[];
 }> {
   const cached = readPublishedCatalogCache();
-  if (isCloudQuotaCooldownActive()) {
+  if (isCloudQuotaCooldownActive() || isPublishedCatalogCooldownActive()) {
     return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
   }
+  const effectiveTtlMs = hasValidCachedPublishedAdditions(cached)
+    ? PUBLISHED_CATALOG_CACHE_TTL_MS
+    : PUBLISHED_CATALOG_EMPTY_CACHE_TTL_MS;
   if (
     !options?.forceRefresh &&
     cached &&
-    Date.now() - cached.fetchedAt < PUBLISHED_CATALOG_CACHE_TTL_MS
+    Date.now() - cached.fetchedAt < effectiveTtlMs
   ) {
     return { sets: cached.sets, cards: cached.cards };
   }
@@ -423,6 +535,10 @@ export async function fetchPublishedCatalogAdditions(options?: {
     if (options?.fetchImpl) {
       try {
         const res = await options.fetchImpl();
+        clearPublishedCatalogCooldown();
+        if (res.sets.length > 0 || res.cards.length > 0) {
+          markCloudCatalogAdditionsKnown(true);
+        }
         writePublishedCatalogCache(res.sets, res.cards, {
           etag: res.etag,
           revision: res.revision,
@@ -431,6 +547,7 @@ export async function fetchPublishedCatalogAdditions(options?: {
       } catch (err) {
         if (isFirestoreQuotaError(err)) {
           markCloudQuotaExhausted();
+          markPublishedCatalogCooldown();
         }
         return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
       }
@@ -458,7 +575,12 @@ export async function fetchPublishedCatalogAdditions(options?: {
       }
 
       const res = await fetchFn(url, { headers });
+      const headerCacheStatus = String(res.headers?.get?.('x-bsdatabase-catalog-cache') || '')
+        .trim()
+        .toUpperCase();
+
       if (res.status === 304 && cached) {
+        clearPublishedCatalogCooldown();
         writePublishedCatalogCache(cached.sets, cached.cards, {
           etag: res.headers?.get?.('etag') || cached.etag,
           revision: cached.revision,
@@ -467,6 +589,11 @@ export async function fetchPublishedCatalogAdditions(options?: {
       }
 
       if (!res.ok) {
+        if (res.status === 429 || headerCacheStatus === 'COOLDOWN') {
+          markPublishedCatalogCooldown();
+        } else if (res.status >= 500 || headerCacheStatus === 'STALE') {
+          markPublishedCatalogCooldown(TRANSIENT_PUBLISHED_CATALOG_BACKOFF_MS);
+        }
         return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
       }
 
@@ -481,12 +608,27 @@ export async function fetchPublishedCatalogAdditions(options?: {
         quotaCooldownActive?: boolean;
       };
 
-      const isServerDegraded = Boolean(
-        payload?.stale ||
-          payload?.quotaCooldownActive ||
-          payload?.cacheStatus === 'STALE' ||
-          payload?.cacheStatus === 'COOLDOWN'
+      const isCooldownResponse = Boolean(
+        payload?.quotaCooldownActive ||
+          payload?.cacheStatus === 'COOLDOWN' ||
+          headerCacheStatus === 'COOLDOWN'
       );
+      const isStaleResponse =
+        !isCooldownResponse &&
+        Boolean(
+          payload?.stale ||
+            payload?.cacheStatus === 'STALE' ||
+            headerCacheStatus === 'STALE'
+        );
+      const isServerDegraded = isCooldownResponse || isStaleResponse;
+
+      if (isCooldownResponse) {
+        markPublishedCatalogCooldown();
+      } else if (isStaleResponse) {
+        markPublishedCatalogCooldown(TRANSIENT_PUBLISHED_CATALOG_BACKOFF_MS);
+      } else {
+        clearPublishedCatalogCooldown();
+      }
 
       if (payload?.unchanged) {
         if (cached) {
@@ -527,12 +669,13 @@ export async function fetchPublishedCatalogAdditions(options?: {
       // stale, in quota cooldown, or an empty fallback — never overwrite valid cached data
       // or poison first-time localStorage with empty arrays from transient server failures.
       if (isServerDegraded) {
-        if (cached && (cached.sets.length > 0 || cached.cards.length > 0)) {
-          return { sets: cached.sets, cards: cached.cards };
+        if (hasValidCachedPublishedAdditions(cached)) {
+          return { sets: cached!.sets, cards: cached!.cards };
         }
         return { sets, cards };
       }
 
+      markCloudCatalogAdditionsKnown(sets.length > 0 || cards.length > 0);
       writePublishedCatalogCache(sets, cards, {
         etag: payload?.etag || res.headers?.get?.('etag') || undefined,
         revision: payload?.revision,
@@ -541,6 +684,7 @@ export async function fetchPublishedCatalogAdditions(options?: {
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markCloudQuotaExhausted();
+        markPublishedCatalogCooldown();
       }
       return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
     }
@@ -801,6 +945,10 @@ export interface PublishCatalogOptions {
   backupId?: string;
   backupSha256?: string;
   expectedBackupScope?: CatalogBackupScope;
+  verifiedBackupBundle?: CatalogBackupBundle;
+  idbPersisted?: boolean;
+  roundIndex?: number;
+  previousBatchId?: string;
   projectId?: string;
   databaseId?: string;
   adapter?: PublishCatalogFirestoreAdapter;
@@ -826,7 +974,80 @@ export async function publishCatalogAdditionsToFirestore(
   cards: BattleSpiritsCard[],
   options?: PublishCatalogOptions
 ): Promise<PublishCatalogResult> {
-  const safeAdminUid = sanitizeFirestoreId(adminUid, 'admin');
+  const rawAdminUid = String(adminUid || '').trim();
+  if (!rawAdminUid || rawAdminUid === 'system' || !isValidCatalogDocId(rawAdminUid)) {
+    throw new Error(
+      'Cloud sync refused: valid authenticated administrator UID is required.'
+    );
+  }
+  if (options?.idbPersisted === false) {
+    throw new Error(
+      'Cloud sync refused: pre-sync backup failed IndexedDB persistence — rollback readiness is blocked.'
+    );
+  }
+  const cleanBackupId = String(options?.backupId || '').trim();
+  const cleanBackupSha = String(options?.backupSha256 || '').trim().toLowerCase();
+  if (!cleanBackupId || !isValidCatalogDocId(cleanBackupId) || !/^[a-f0-9]{64}$/i.test(cleanBackupSha)) {
+    throw new Error(
+      'Cloud sync refused: verified pre-sync backupId and 64-character SHA-256 backupSha256 are required.'
+    );
+  }
+  const expectedProjectId =
+    options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s';
+  const expectedDatabaseId =
+    options?.databaseId ||
+    firebaseConfig.firestoreDatabaseId ||
+    'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0';
+
+  if (options?.verifiedBackupBundle) {
+    const verification = await verifyCatalogBackupBundle(options.verifiedBackupBundle, {
+      expectedProjectId,
+      expectedDatabaseId,
+      expectedSource: 'firestore',
+    });
+    if (!verification.valid) {
+      throw new Error(
+        `Cloud sync refused: Firestore backup "${cleanBackupId}" failed verification (${verification.errors.join(
+          '; '
+        )}).`
+      );
+    }
+    if (
+      options.verifiedBackupBundle.backupId !== cleanBackupId ||
+      options.verifiedBackupBundle.manifest?.payloadSha256?.toLowerCase() !== cleanBackupSha
+    ) {
+      throw new Error(
+        'Cloud sync refused: provided backupId/backupSha256 does not match verified Firestore backup bundle.'
+      );
+    }
+  }
+
+  const effectiveBackupScope: CatalogBackupScope | undefined =
+    options?.expectedBackupScope ??
+    (options?.verifiedBackupBundle?.backupMode === 'targeted'
+      ? options.verifiedBackupBundle.scope
+      : undefined);
+
+  const isVerifiedFullBundle =
+    Boolean(options?.verifiedBackupBundle) &&
+    (options?.verifiedBackupBundle?.backupMode ?? 'full') === 'full';
+
+  if (!effectiveBackupScope && !isVerifiedFullBundle) {
+    throw new Error(
+      'Cloud sync refused: signed targeted expectedBackupScope (or a verified full Firestore backup bundle) is required.'
+    );
+  }
+  if (
+    effectiveBackupScope &&
+    (!Array.isArray(effectiveBackupScope.inspectedSetIds) ||
+      !Array.isArray(effectiveBackupScope.inspectedCardIds))
+  ) {
+    throw new Error(
+      'Cloud sync refused: expectedBackupScope must contain valid inspectedSetIds and inspectedCardIds arrays.'
+    );
+  }
+
+  const safeAdminUid = sanitizeFirestoreId(rawAdminUid, 'admin');
   let pushedSets = 0;
   let pushedCards = 0;
   let skippedUnchangedSets = 0;
@@ -1077,6 +1298,28 @@ export async function publishCatalogAdditionsToFirestore(
     preparedCards.push(preparedCard);
   }
 
+  if (effectiveBackupScope) {
+    const scopedSetIds = new Set(effectiveBackupScope.inspectedSetIds || []);
+    const scopedCardIds = new Set(effectiveBackupScope.inspectedCardIds || []);
+    const outOfScopeSets = preparedSets
+      .map((s) => s.safeCode)
+      .filter((code) => !scopedSetIds.has(code));
+    const outOfScopeCards = preparedCards
+      .map((c) => c.safeId)
+      .filter((id) => !scopedCardIds.has(id));
+    if (outOfScopeSets.length > 0 || outOfScopeCards.length > 0) {
+      const sample = [
+        ...outOfScopeSets.map((s) => `set:${s}`),
+        ...outOfScopeCards.map((c) => `card:${c}`),
+      ];
+      throw new Error(
+        `Cloud sync refused: ${sample.length} target document(s) fall outside the active targeted backup scope (${sample
+          .slice(0, 5)
+          .join(', ')}). Create a fresh targeted backup covering the current scope first.`
+      );
+    }
+  }
+
   let quotaHit = isCloudWriteCooldownActive() || isCloudQuotaCooldownActive();
   let setLookupFailed = false;
   let cardLookupFailed = false;
@@ -1325,11 +1568,9 @@ export async function publishCatalogAdditionsToFirestore(
     }
   }
 
-  // When a targeted backup scope is supplied, fail closed BEFORE executing any Firestore writes
-  // if any planned set or card write falls outside the signed targeted backup scope.
-  if (options?.expectedBackupScope) {
-    const scopedSetIds = new Set(options.expectedBackupScope.inspectedSetIds || []);
-    const scopedCardIds = new Set(options.expectedBackupScope.inspectedCardIds || []);
+  if (effectiveBackupScope) {
+    const scopedSetIds = new Set(effectiveBackupScope.inspectedSetIds || []);
+    const scopedCardIds = new Set(effectiveBackupScope.inspectedCardIds || []);
     const outOfScopeSets = setEntries
       .map((s) => s.safeCode)
       .filter((code) => !scopedSetIds.has(code));
@@ -1557,6 +1798,7 @@ export async function publishCatalogAdditionsToFirestore(
   }
 
   if (pushedSets > 0 || pushedCards > 0) {
+    markCloudCatalogAdditionsKnown(true);
     invalidatePublishedCatalogCache();
     if (options?.invalidateServerCache) {
       await Promise.resolve(
@@ -1576,15 +1818,14 @@ export async function publishCatalogAdditionsToFirestore(
   const batchManifest: CatalogImportBatchRecord = {
     batchId: `cloud-batch-${Date.now().toString(36)}`,
     initiatedByUid: safeAdminUid,
-    projectId: options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s',
-    databaseId:
-      options?.databaseId ||
-      firebaseConfig.firestoreDatabaseId ||
-      'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0',
+    projectId: expectedProjectId,
+    databaseId: expectedDatabaseId,
     createdAt: new Date().toISOString(),
     status: failedSets.length === 0 && failedCards.length === 0 ? 'committed' : 'interrupted',
-    ...(options?.backupId ? { backupId: options.backupId } : {}),
-    ...(options?.backupSha256 ? { backupSha256: options.backupSha256 } : {}),
+    backupId: cleanBackupId,
+    backupSha256: cleanBackupSha,
+    ...(options?.roundIndex !== undefined ? { roundIndex: options.roundIndex } : {}),
+    ...(options?.previousBatchId ? { previousBatchId: options.previousBatchId } : {}),
     createdCardIds: Array.from(new Set(createdCardIds)),
     updatedCardIds: Array.from(new Set(updatedCardIds)),
     createdSetCodes: Array.from(new Set(createdSetCodes)),
@@ -2812,6 +3053,16 @@ export async function rollbackCatalogBatchInFirestore(params: {
   }
 
   const adapter = params.adapter ?? createLiveFirestoreBackupRollbackAdapter();
+  if (!adapter.runInTransaction) {
+    const rec = buildRejected(
+      'Selective Firestore rollback refused: atomic runInTransaction support is unavailable.'
+    );
+    await emitAudit(rec);
+    throw Object.assign(new Error(rec.reason || 'Atomic transaction support unavailable'), {
+      auditRecord: rec,
+      code: 'failed-precondition',
+    });
+  }
   const safeAdminUid = sanitizeFirestoreId(params.adminUser.uid, 'admin');
 
   // Pre-fetch current Firestore state using chunked targeted reads (`fetchByIds`, <= 30 IDs/query)
@@ -3184,147 +3435,86 @@ export async function rollbackCatalogBatchInFirestore(params: {
       .map((op) => op.id);
 
     try {
-      let appliedInChunk: Array<(typeof chunk)[number]> = chunk;
-      if (adapter.runInTransaction) {
-        appliedInChunk = await adapter.runInTransaction(async (tx) => {
-          const activeOps: Array<(typeof chunk)[number]> = [];
-          const txReads = await Promise.all(
-            chunk.map(async (op) => ({
-              op,
-              latest: await tx.getDocument(op.collectionName, op.id),
-            }))
-          );
-          for (const { op, latest } of txReads) {
-            if (op.type === 'delete') {
-              if (!latest) continue;
-              const actualHash = await computeCatalogDocumentStateHash(latest, {
-                stripTimestamps: true,
+      const appliedInChunk = await adapter.runInTransaction!(async (tx) => {
+        const activeOps: Array<(typeof chunk)[number]> = [];
+        const txReads = await Promise.all(
+          chunk.map(async (op) => ({
+            op,
+            latest: await tx.getDocument(op.collectionName, op.id),
+          }))
+        );
+        for (const { op, latest } of txReads) {
+          if (op.type === 'delete') {
+            if (!latest) continue;
+            const actualHash = await computeCatalogDocumentStateHash(latest, {
+              stripTimestamps: true,
+            });
+            if (actualHash !== op.expectedPostImportHash) {
+              throw new TxConflictError({
+                entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                id: op.id,
+                reason: `${op.collectionName}/${op.id} changed inside transaction before delete (expected ${op.expectedPostImportHash.slice(
+                  0,
+                  12
+                )}, actual ${actualHash.slice(0, 12)}).`,
+                expectedHash: op.expectedPostImportHash,
+                actualHash,
               });
-              if (actualHash !== op.expectedPostImportHash) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} changed inside transaction before delete (expected ${op.expectedPostImportHash.slice(
-                    0,
-                    12
-                  )}, actual ${actualHash.slice(0, 12)}).`,
-                  expectedHash: op.expectedPostImportHash,
-                  actualHash,
-                });
-              }
-              activeOps.push(op);
-            } else {
-              if (!latest) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} was deleted before restore transaction.`,
-                  expectedHash: op.expectedPostImportHash,
-                });
-              }
-              if (
-                op.backupDocData &&
-                canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(latest))) ===
-                  canonicalJsonStringify(
-                    normalizeForDeterministicJson(stripTimestampFields(op.backupDocData))
-                  )
-              ) {
-                continue;
-              }
-              if (op.backupDocData) {
-                const compat = validateFirestoreRestoreCompatibility(
-                  op.collectionName,
-                  op.id,
-                  op.backupDocData,
-                  latest,
-                  true
-                );
-                if (!compat.valid) {
-                  throw new Error(compat.reason || 'Restore compatibility failed inside transaction.');
-                }
-              }
-              const actualHash = await computeCatalogDocumentStateHash(latest, {
-                stripTimestamps: true,
-              });
-              if (actualHash !== op.expectedPostImportHash) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} changed inside transaction before restore (expected ${op.expectedPostImportHash.slice(
-                    0,
-                    12
-                  )}, actual ${actualHash.slice(0, 12)}).`,
-                  expectedHash: op.expectedPostImportHash,
-                  actualHash,
-                });
-              }
-              activeOps.push(op);
             }
-          }
-          if (activeOps.length > 0) {
-            tx.applyOperations(activeOps);
-          }
-          return activeOps;
-        });
-      } else {
-        if (chunkIndex > 0) {
-          for (const op of chunk) {
-            const latest = await adapter.getDocument(op.collectionName, op.id);
-            if (op.type === 'delete') {
-              if (!latest) continue;
-              const actualHash = await computeCatalogDocumentStateHash(latest, {
-                stripTimestamps: true,
+            activeOps.push(op);
+          } else {
+            if (!latest) {
+              throw new TxConflictError({
+                entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                id: op.id,
+                reason: `${op.collectionName}/${op.id} was deleted before restore transaction.`,
+                expectedHash: op.expectedPostImportHash,
               });
-              if (actualHash !== op.expectedPostImportHash) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} was modified between chunks (expected ${op.expectedPostImportHash.slice(
-                    0,
-                    12
-                  )}, actual ${actualHash.slice(0, 12)}).`,
-                  expectedHash: op.expectedPostImportHash,
-                  actualHash,
-                });
-              }
-            } else {
-              if (!latest) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} was deleted between chunks.`,
-                  expectedHash: op.expectedPostImportHash,
-                });
-              }
-              if (
-                op.backupDocData &&
-                canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(latest))) ===
-                  canonicalJsonStringify(
-                    normalizeForDeterministicJson(stripTimestampFields(op.backupDocData))
-                  )
-              ) {
-                continue;
-              }
-              const actualHash = await computeCatalogDocumentStateHash(latest, {
-                stripTimestamps: true,
-              });
-              if (actualHash !== op.expectedPostImportHash) {
-                throw new TxConflictError({
-                  entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
-                  id: op.id,
-                  reason: `${op.collectionName}/${op.id} was modified between chunks (expected ${op.expectedPostImportHash.slice(
-                    0,
-                    12
-                  )}, actual ${actualHash.slice(0, 12)}).`,
-                  expectedHash: op.expectedPostImportHash,
-                  actualHash,
-                });
+            }
+            if (
+              op.backupDocData &&
+              canonicalJsonStringify(normalizeForDeterministicJson(stripTimestampFields(latest))) ===
+                canonicalJsonStringify(
+                  normalizeForDeterministicJson(stripTimestampFields(op.backupDocData))
+                )
+            ) {
+              continue;
+            }
+            if (op.backupDocData) {
+              const compat = validateFirestoreRestoreCompatibility(
+                op.collectionName,
+                op.id,
+                op.backupDocData,
+                latest,
+                true
+              );
+              if (!compat.valid) {
+                throw new Error(compat.reason || 'Restore compatibility failed inside transaction.');
               }
             }
+            const actualHash = await computeCatalogDocumentStateHash(latest, {
+              stripTimestamps: true,
+            });
+            if (actualHash !== op.expectedPostImportHash) {
+              throw new TxConflictError({
+                entityType: op.collectionName === 'catalogCards' ? 'card' : 'set',
+                id: op.id,
+                reason: `${op.collectionName}/${op.id} changed inside transaction before restore (expected ${op.expectedPostImportHash.slice(
+                  0,
+                  12
+                )}, actual ${actualHash.slice(0, 12)}).`,
+                expectedHash: op.expectedPostImportHash,
+                actualHash,
+              });
+            }
+            activeOps.push(op);
           }
         }
-        await adapter.commitOperations(chunk);
-      }
+        if (activeOps.length > 0) {
+          tx.applyOperations(activeOps);
+        }
+        return activeOps;
+      });
 
       chunkProgress.completedChunks += 1;
       chunkProgress.committedOpsCount += appliedInChunk.length;
@@ -3403,7 +3593,13 @@ export async function rollbackCatalogBatchInFirestore(params: {
     }
   }
 
-  if (ops.length > 0) {
+  const totalAppliedWrites =
+    deletedCardIds.length +
+    restoredCardIds.length +
+    deletedSetCodes.length +
+    restoredSetCodes.length;
+
+  if (totalAppliedWrites > 0) {
     await applyCommittedCacheInvalidation();
   }
 
@@ -3423,8 +3619,8 @@ export async function rollbackCatalogBatchInFirestore(params: {
     restoredSetCodes,
     skippedAlreadyRolledBackCardIds: skippedCardIds,
     skippedAlreadyRolledBackSetCodes: skippedSetCodes,
-    status: ops.length === 0 ? 'already_rolled_back' : 'completed',
-    chunkProgress: ops.length > 0 ? chunkProgress : undefined,
+    status: totalAppliedWrites === 0 ? 'already_rolled_back' : 'completed',
+    chunkProgress: totalAppliedWrites > 0 ? chunkProgress : undefined,
     timestamp: nowIso,
   };
   await emitAudit(audit);

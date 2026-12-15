@@ -131,7 +131,7 @@ import {
   doesFileCardNumberConflict,
   isNonCardArtworkUrlOrFile,
 } from './utils/wikiImageClient';
-import { useAdmin } from './hooks/useAdmin';
+import { clearAdminVerificationCache, useAdmin } from './hooks/useAdmin';
 import {
   DEFAULT_FEATURED_MODE,
   FeaturedCardsMode,
@@ -1999,6 +1999,8 @@ export default function App({
             if (!user) {
               cloudHydratedUidRef.current = null;
               lastSyncedLibrarySignatureRef.current = '';
+              cloudSyncMod.clearUserCloudCaches();
+              clearAdminVerificationCache();
               return;
             }
 
@@ -2282,7 +2284,9 @@ export default function App({
 
     const cloudTimer = window.setTimeout(() => {
       void import('./utils/catalogCloudSync')
-        .then(({ fetchPublishedCatalogAdditions }) => fetchPublishedCatalogAdditions())
+        .then(({ syncPublishedCatalogAdditionsOnStartup }) =>
+          syncPublishedCatalogAdditionsOnStartup()
+        )
         .then(({ sets, cards }) => {
           if (cancelled) return;
           if (sets.length > 0 || cards.length > 0) {
@@ -3169,13 +3173,18 @@ export default function App({
 
   const handleGoogleSignOut = useCallback(async () => {
     try {
-      const { signOutGoogle } = await import('./firebase');
+      const [{ signOutGoogle }, { clearUserCloudCaches }] = await Promise.all([
+        import('./firebase'),
+        import('./utils/cloudSync'),
+      ]);
+      clearUserCloudCaches(currentUser?.uid);
+      clearAdminVerificationCache(currentUser?.uid);
       await signOutGoogle();
       showToast('Signed out from Google Cloud');
     } catch {
       showToast('Unable to sign out right now');
     }
-  }, [showToast]);
+  }, [currentUser?.uid, showToast]);
 
   const handleManualCloudSync = useCallback(async () => {
     if (!currentUser || cloudSyncing) return;

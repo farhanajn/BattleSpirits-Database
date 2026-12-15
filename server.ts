@@ -504,15 +504,38 @@ export async function createServerApp(
           ? `public, max-age=60, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`
           : `public, max-age=${DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC}, stale-while-revalidate=${DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC}`;
 
-      res.setHeader('ETag', feed.etag);
       res.setHeader('Cache-Control', cacheControl);
       res.setHeader('X-BSDatabase-Catalog-Cache', feed.cacheStatus);
       res.setHeader('Vary', 'Accept-Encoding');
 
+      if (isUnverifiedEmptyFallback) {
+        // Never emit an ETag header and bypass Express res.json()/res.send() ETag + req.fresh
+        // evaluation so neither Express nor upstream proxies can convert a no-store unverified
+        // empty fallback into HTTP 304 Not Modified.
+        const fallbackBody = JSON.stringify({
+          sets: feed.sets,
+          cards: feed.cards,
+          revision: feed.revision,
+          etag: feed.etag,
+          cachedAtIso: feed.cachedAtIso,
+          cacheStatus: feed.cacheStatus,
+          stale: feed.stale,
+          quotaCooldownActive: feed.quotaCooldownActive,
+        });
+        res.removeHeader('ETag');
+        res.status(200);
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Length', String(Buffer.byteLength(fallbackBody, 'utf8')));
+        res.end(fallbackBody);
+        return;
+      }
+
+      res.setHeader('ETag', feed.etag);
+
       const rawIfNoneMatch = typeof req.headers['if-none-match'] === 'string'
         ? req.headers['if-none-match']
         : '';
-      if (!isUnverifiedEmptyFallback && rawIfNoneMatch) {
+      if (rawIfNoneMatch) {
         const candidates = rawIfNoneMatch
           .split(',')
           .map((token) => token.trim().replace(/^W\//, ''))
@@ -524,7 +547,7 @@ export async function createServerApp(
         }
       }
 
-      if (!isUnverifiedEmptyFallback && sinceRevision && sinceRevision === feed.revision) {
+      if (sinceRevision && sinceRevision === feed.revision) {
         res.status(200).json({
           unchanged: true,
           revision: feed.revision,
@@ -1107,11 +1130,32 @@ export async function createServerApp(
         res.status(400).json({ error: 'Invalid request body' });
         return;
       }
-      const rawMode = typeof req.body?.mode === 'string' ? req.body.mode.trim() : '';
-      const mode =
-        rawMode === 'single' || rawMode === 'needs_review' || rawMode === 'all' || rawMode === 'recoverable'
-          ? rawMode
-          : undefined;
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      if (!adminUser?.uid || adminUser.emailVerified !== true) {
+        res.status(403).json({ error: 'Forbidden: verified Admin privileges required' });
+        return;
+      }
+      let mode: 'single' | 'needs_review' | 'all' | 'recoverable' | undefined;
+      if (req.body?.mode !== undefined && req.body?.mode !== null && req.body?.mode !== '') {
+        if (typeof req.body.mode !== 'string') {
+          res.status(400).json({ error: 'Invalid mode parameter' });
+          return;
+        }
+        const trimmedMode = req.body.mode.trim();
+        if (
+          trimmedMode !== 'single' &&
+          trimmedMode !== 'needs_review' &&
+          trimmedMode !== 'all' &&
+          trimmedMode !== 'recoverable'
+        ) {
+          res.status(400).json({
+            error: `Invalid reprocess mode "${trimmedMode}".`,
+          });
+          return;
+        }
+        mode = trimmedMode;
+      }
+
       const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
         fieldName: 'setCodes',
         maxItems: 500,
@@ -1156,20 +1200,112 @@ export async function createServerApp(
         return;
       }
 
-      const result = await reprocessAndRetryCatalogEntries({
-        mode,
-        discoveryKeys: discoveryKeysParsed.value,
-        discoveryKey: discoveryKeyParsed.value,
-        setCodes: setCodesParsed.value,
-        autoImport: req.body?.autoImport !== false,
-        rehydrateSynthetic: req.body?.rehydrateSynthetic !== false,
-        batchSize: batchSizeParsed.value,
-        cursor: cursorParsed.value,
-      });
+      const autoImport = req.body?.autoImport === true;
+      let verifiedBackup:
+        | Awaited<ReturnType<typeof validateRuntimeBackupProvenanceForImport>>
+        | null = null;
+      let backupIdValue: string | undefined;
+      let backupShaValue: string | undefined;
+      let roundIndexValue: number | undefined;
+      let previousBatchIdValue: string | undefined;
+
+      if (autoImport) {
+        const backupIdParsed = parseOptionalBoundedString(req.body?.backupId, {
+          maxLength: 128,
+          fieldName: 'backupId',
+        });
+        if (!backupIdParsed.ok) {
+          res.status(400).json({ error: backupIdParsed.error });
+          return;
+        }
+        const backupShaParsed = parseOptionalBoundedString(req.body?.backupSha256, {
+          maxLength: 128,
+          fieldName: 'backupSha256',
+        });
+        if (!backupShaParsed.ok) {
+          res.status(400).json({ error: backupShaParsed.error });
+          return;
+        }
+        const roundIndexParsed = parseBoundedIntParam(req.body?.roundIndex, {
+          fieldName: 'roundIndex',
+          min: 0,
+          max: 10000,
+        });
+        if (!roundIndexParsed.ok) {
+          res.status(400).json({ error: roundIndexParsed.error });
+          return;
+        }
+        const previousBatchIdParsed = parseOptionalBoundedString(req.body?.previousBatchId, {
+          maxLength: 128,
+          fieldName: 'previousBatchId',
+        });
+        if (!previousBatchIdParsed.ok) {
+          res.status(400).json({ error: previousBatchIdParsed.error });
+          return;
+        }
+        if (!backupIdParsed.value || !backupShaParsed.value) {
+          res.status(400).json({
+            error:
+              'Import refused: verified pre-import backupId and backupSha256 provenance are required when autoImport is enabled.',
+          });
+          return;
+        }
+        verifiedBackup = await validateRuntimeBackupProvenanceForImport({
+          backupId: backupIdParsed.value,
+          backupSha256: backupShaParsed.value,
+          stateFilePath: options?.catalogStateFilePath,
+        });
+        backupIdValue = backupIdParsed.value;
+        backupShaValue = backupShaParsed.value;
+        roundIndexValue = roundIndexParsed.value;
+        previousBatchIdValue = previousBatchIdParsed.value;
+      }
+
+      const deps = options?.catalogStateFilePath
+        ? { stateFilePath: options.catalogStateFilePath }
+        : undefined;
+
+      const result = await reprocessAndRetryCatalogEntries(
+        {
+          mode,
+          discoveryKeys: discoveryKeysParsed.value,
+          discoveryKey: discoveryKeyParsed.value,
+          setCodes: setCodesParsed.value,
+          autoImport,
+          rehydrateSynthetic: req.body?.rehydrateSynthetic !== false,
+          batchSize: batchSizeParsed.value,
+          cursor: cursorParsed.value,
+          ...(verifiedBackup
+            ? {
+                initiatedByUid: adminUser.uid,
+                initiatedByEmail: adminUser.email,
+                backupId: backupIdValue,
+                backupSha256: backupShaValue,
+                requireVerifiedBackup: true,
+                verifiedBackupBundle: verifiedBackup.bundle,
+                projectId: verifiedBackup.projectId,
+                databaseId: verifiedBackup.databaseId,
+                roundIndex: roundIndexValue,
+                previousBatchId: previousBatchIdValue,
+              }
+            : {}),
+        },
+        deps
+      );
       res.json(result);
     } catch (err) {
+      if (err instanceof RuntimeBackupProvenanceError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Catalog reprocessing failed';
-      const status = /already running/i.test(message) ? 409 : 500;
+      const status =
+        /already running/i.test(message) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+          ? 409
+          : /Import refused:/i.test(message)
+          ? 400
+          : 500;
       res.status(status).json({ error: message });
     }
   });
@@ -1203,11 +1339,17 @@ export async function createServerApp(
         res.status(400).json({ error: maxOnlineParsed.error });
         return;
       }
-      const report = await auditCatalogRecords({
-        setCodes,
-        verifyArtworkOnline,
-        maxOnlineVerifyCount: maxOnlineParsed.value ?? 600,
-      });
+      const deps = options?.catalogStateFilePath
+        ? { stateFilePath: options.catalogStateFilePath }
+        : undefined;
+      const report = await auditCatalogRecords(
+        {
+          setCodes,
+          verifyArtworkOnline,
+          maxOnlineVerifyCount: maxOnlineParsed.value ?? 600,
+        },
+        deps
+      );
       res.json(report);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog audit failed';
@@ -1217,7 +1359,10 @@ export async function createServerApp(
 
   app.get('/api/admin/catalog/repair/status', (_req, res) => {
     try {
-      const status = getCatalogRepairStatus();
+      const deps = options?.catalogStateFilePath
+        ? { stateFilePath: options.catalogStateFilePath }
+        : undefined;
+      const status = getCatalogRepairStatus(deps);
       res.json(status);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load repair status';
@@ -1231,7 +1376,24 @@ export async function createServerApp(
         res.status(400).json({ error: 'Invalid request body' });
         return;
       }
-      const rawMode = String(req.body?.mode || 'all_incomplete');
+      const adminUser = (req as AuthenticatedAdminRequest).adminUser;
+      if (!adminUser?.uid || adminUser.emailVerified !== true) {
+        res.status(403).json({ error: 'Forbidden: verified Admin privileges required' });
+        return;
+      }
+
+      if (
+        req.body?.stateFilePath !== undefined ||
+        req.body?.repairStatePath !== undefined ||
+        req.body?.publicCardsJsonPath !== undefined ||
+        req.body?.backupDir !== undefined
+      ) {
+        res.status(400).json({
+          error: 'Filesystem path overrides are not permitted on the repair endpoint.',
+        });
+        return;
+      }
+
       const allowedModes: RepairMode[] = [
         'all_incomplete',
         'artwork_only',
@@ -1240,9 +1402,22 @@ export async function createServerApp(
         'reprocess_rejected',
         'resume',
       ];
-      const mode: RepairMode = allowedModes.includes(rawMode as RepairMode)
-        ? (rawMode as RepairMode)
-        : 'all_incomplete';
+      let mode: RepairMode = 'all_incomplete';
+      if (req.body?.mode !== undefined && req.body?.mode !== null && req.body?.mode !== '') {
+        if (typeof req.body.mode !== 'string') {
+          res.status(400).json({ error: 'Invalid repair mode parameter' });
+          return;
+        }
+        const trimmedMode = req.body.mode.trim();
+        if (!allowedModes.includes(trimmedMode as RepairMode)) {
+          res.status(400).json({
+            error: `Invalid repair mode "${trimmedMode}". Allowed modes: ${allowedModes.join(', ')}`,
+          });
+          return;
+        }
+        mode = trimmedMode as RepairMode;
+      }
+
       const setCodesParsed = parseOptionalStringArray(req.body?.setCodes, {
         fieldName: 'setCodes',
         maxItems: 500,
@@ -1262,17 +1437,84 @@ export async function createServerApp(
         res.status(400).json({ error: batchSizeParsed.error });
         return;
       }
-      const result = await runCatalogRepairBatch({
-        mode,
-        setCodes: setCodesParsed.value,
-        batchSize: batchSizeParsed.value ?? 120,
-        updatePublicCardsJson: req.body?.updatePublicCardsJson !== false,
-        autoImportRecovered: Boolean(req.body?.autoImportRecovered),
+
+      const updatePublicCardsJson = req.body?.updatePublicCardsJson === true;
+      const authorizeStaticCatalogWrite = req.body?.authorizeStaticCatalogWrite === true;
+      if (updatePublicCardsJson && !authorizeStaticCatalogWrite) {
+        res.status(403).json({
+          error:
+            'Repair refused: modifying static public/cards.json is disabled without explicit authorizeStaticCatalogWrite authorization.',
+        });
+        return;
+      }
+
+      const backupIdParsed = parseOptionalBoundedString(req.body?.backupId, {
+        maxLength: 128,
+        fieldName: 'backupId',
       });
+      if (!backupIdParsed.ok) {
+        res.status(400).json({ error: backupIdParsed.error });
+        return;
+      }
+      const backupShaParsed = parseOptionalBoundedString(req.body?.backupSha256, {
+        maxLength: 128,
+        fieldName: 'backupSha256',
+      });
+      if (!backupShaParsed.ok) {
+        res.status(400).json({ error: backupShaParsed.error });
+        return;
+      }
+      if (!backupIdParsed.value || !backupShaParsed.value) {
+        res.status(400).json({
+          error:
+            'Repair refused: verified pre-repair backupId and backupSha256 provenance are required.',
+        });
+        return;
+      }
+
+      const verifiedBackup = await validateRuntimeBackupProvenanceForImport({
+        backupId: backupIdParsed.value,
+        backupSha256: backupShaParsed.value,
+        stateFilePath: options?.catalogStateFilePath,
+      });
+
+      const deps = options?.catalogStateFilePath
+        ? { stateFilePath: options.catalogStateFilePath }
+        : undefined;
+
+      const result = await runCatalogRepairBatch(
+        {
+          mode,
+          setCodes: setCodesParsed.value,
+          batchSize: batchSizeParsed.value ?? 120,
+          updatePublicCardsJson,
+          authorizeStaticCatalogWrite,
+          autoImportRecovered: Boolean(req.body?.autoImportRecovered),
+          initiatedByUid: adminUser.uid,
+          initiatedByEmail: adminUser.email,
+          backupId: backupIdParsed.value,
+          backupSha256: backupShaParsed.value,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: verifiedBackup.bundle,
+          projectId: verifiedBackup.projectId,
+          databaseId: verifiedBackup.databaseId,
+        },
+        deps
+      );
       res.json(result);
     } catch (err) {
+      if (err instanceof RuntimeBackupProvenanceError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Catalog repair failed';
-      const status = /already running/i.test(message) ? 409 : 500;
+      const status =
+        /already running/i.test(message) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+          ? 409
+          : /Static catalog repair refused:|Import refused:|Invalid /i.test(message)
+          ? 400
+          : 500;
       res.status(status).json({ error: message });
     }
   });

@@ -34,9 +34,9 @@ const VALID_FORMATS: GameFormat[] = ['Standard', 'Eternal'];
  * Memorystore coordination layer in order to preserve zero-cost infrastructure.
  * Calling `invalidatePublishedCatalogServerCache` updates only the handling
  * instance; sibling autoscaled Cloud Run instances refresh naturally once their
- * per-instance TTL (`DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS`, 30 min) expires.
+ * per-instance TTL (`DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS`, 6 hours) expires.
  */
-export const DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS = 30 * 60 * 1000; // 30 minutes
+export const DEFAULT_PUBLISHED_CATALOG_SERVER_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const DEFAULT_PUBLISHED_CATALOG_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours fallback window
 export const DEFAULT_PUBLISHED_CATALOG_HTTP_MAX_AGE_SEC = 300; // 5 minutes
 export const DEFAULT_PUBLISHED_CATALOG_HTTP_SWR_SEC = 3600; // 1 hour stale-while-revalidate
@@ -99,6 +99,16 @@ export interface PublishedCatalogDeltaFetchResult {
   readOperations?: number;
 }
 
+export interface PublishedCatalogMetadata {
+  revision: string;
+  setsCount?: number;
+  cardsCount?: number;
+  hasFirestoreAdditions?: boolean;
+  updatedAtIso?: string | null;
+  verified?: boolean;
+  readOperations?: number;
+}
+
 export interface PublishedCatalogCacheOptions {
   projectId?: string;
   databaseId?: string;
@@ -116,6 +126,17 @@ export interface PublishedCatalogCacheOptions {
     databaseId: string;
     watermarkIso: string;
   }) => Promise<PublishedCatalogDeltaFetchResult | null>;
+  /**
+   * Optional 1-read published catalog metadata probe (for future authorized metadata doc
+   * `appConfig/publishedCatalogMeta` once firestore.rules and atomic publish/rollback metadata
+   * writes are deployed, or mocked in tests). Intentionally omitted by default in production
+   * because current firestore.rules forbids arbitrary appConfig IDs and speculative shortcuts
+   * must never hide Firestore-only additions.
+   */
+  fetchMetadataFn?: (params: {
+    projectId: string;
+    databaseId: string;
+  }) => Promise<PublishedCatalogMetadata | null>;
 }
 
 interface FirebaseConfigFile {
@@ -496,6 +517,34 @@ function computeCatalogRevision(sets: ProductSet[], cards: BattleSpiritsCard[]):
     .slice(0, 24);
 }
 
+export const EMPTY_PUBLISHED_CATALOG_REVISION = computeCatalogRevision([], []);
+
+function isValidPublishedCatalogMetadata(raw: unknown): raw is PublishedCatalogMetadata {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const meta = raw as Record<string, unknown>;
+  if (meta.verified !== true) return false;
+  if (typeof meta.revision !== 'string' || !meta.revision.trim()) return false;
+  if (
+    meta.setsCount !== undefined &&
+    (typeof meta.setsCount !== 'number' || !Number.isInteger(meta.setsCount) || meta.setsCount < 0)
+  ) {
+    return false;
+  }
+  if (
+    meta.cardsCount !== undefined &&
+    (typeof meta.cardsCount !== 'number' || !Number.isInteger(meta.cardsCount) || meta.cardsCount < 0)
+  ) {
+    return false;
+  }
+  if (
+    meta.hasFirestoreAdditions !== undefined &&
+    typeof meta.hasFirestoreAdditions !== 'boolean'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function formatStrongEtag(revision: string): string {
   return `"bsdb-${revision}"`;
 }
@@ -692,7 +741,8 @@ export async function getPublishedCatalogFeed(
   }
 
   // 3. Single-flight coalescing so concurrent cold visitors trigger at most 1 upstream Firestore read cycle
-  const inflight = inflightRefreshes.get(cacheFilePath);
+  const inflightKey = `${cacheFilePath}::${projectId}::${databaseId}`;
+  const inflight = inflightRefreshes.get(inflightKey);
   if (!options?.forceRefresh && inflight) {
     return inflight;
   }
@@ -700,6 +750,109 @@ export async function getPublishedCatalogFeed(
   const runRefresh = async (): Promise<PublishedCatalogFeedResult> => {
     const refreshStart = nowFn();
     try {
+      // Optional 1-read verified metadata check (only runs when explicitly configured).
+      // Missing, invalid, unverified, or non-quota-unavailable metadata always falls through
+      // to delta/full Firestore queries so published additions are never hidden.
+      if (!options?.forceRefresh && options?.fetchMetadataFn) {
+        let metadata: PublishedCatalogMetadata | null = null;
+        try {
+          metadata = await options.fetchMetadataFn({ projectId, databaseId });
+        } catch (metaErr) {
+          if (isFirestoreQuotaError(metaErr)) {
+            throw metaErr;
+          }
+          metadata = null;
+        }
+
+        if (isValidPublishedCatalogMetadata(metadata)) {
+          const metaReads =
+            typeof metadata.readOperations === 'number' &&
+            Number.isFinite(metadata.readOperations) &&
+            metadata.readOperations >= 0
+              ? metadata.readOperations
+              : 1;
+          const metaRevision = metadata.revision.trim();
+
+          // Warm expired snapshot verified unchanged by metadata -> extend TTL with 1 read
+          if (
+            existing &&
+            !hasSnapshotError &&
+            metaRevision === existing.revision &&
+            (metadata.setsCount === undefined || metadata.setsCount === existing.sets.length) &&
+            (metadata.cardsCount === undefined || metadata.cardsCount === existing.cards.length)
+          ) {
+            const refreshedSnapshot: PublishedCatalogSnapshot = {
+              ...existing,
+              cachedAtMs: refreshStart,
+              cachedAtIso: new Date(refreshStart).toISOString(),
+              expiresAtMs: refreshStart + ttlMs,
+              staleUntilMs: refreshStart + staleTtlMs,
+              quotaCooldownUntilMs: 0,
+              lastError: null,
+            };
+            memorySnapshots.set(cacheFilePath, refreshedSnapshot);
+            writeSnapshotToDisk(cacheFilePath, refreshedSnapshot);
+            return {
+              sets: refreshedSnapshot.sets,
+              cards: refreshedSnapshot.cards,
+              revision: refreshedSnapshot.revision,
+              etag: refreshedSnapshot.etag,
+              cachedAtIso: refreshedSnapshot.cachedAtIso,
+              expiresAtMs: refreshedSnapshot.expiresAtMs,
+              cacheStatus: 'HIT',
+              stale: false,
+              quotaCooldownActive: false,
+              source: hydrated?.source ?? 'memory',
+              firestoreReadOperations: metaReads,
+              lastError: null,
+            };
+          }
+
+          // Cold start (or prior error fallback): ONLY skip full-collection queries when metadata
+          // explicitly confirms zero published Firestore additions & exact empty revision hash.
+          if (
+            (!existing || hasSnapshotError) &&
+            metadata.hasFirestoreAdditions === false &&
+            metadata.setsCount === 0 &&
+            metadata.cardsCount === 0 &&
+            metaRevision === EMPTY_PUBLISHED_CATALOG_REVISION
+          ) {
+            const emptyVerifiedSnapshot: PublishedCatalogSnapshot = {
+              version: 1,
+              projectId,
+              databaseId,
+              cachedAtMs: refreshStart,
+              cachedAtIso: new Date(refreshStart).toISOString(),
+              expiresAtMs: refreshStart + ttlMs,
+              staleUntilMs: refreshStart + staleTtlMs,
+              revision: EMPTY_PUBLISHED_CATALOG_REVISION,
+              etag: formatStrongEtag(EMPTY_PUBLISHED_CATALOG_REVISION),
+              watermarkIso: metadata.updatedAtIso ?? new Date(refreshStart).toISOString(),
+              sets: [],
+              cards: [],
+              quotaCooldownUntilMs: 0,
+              lastError: null,
+            };
+            memorySnapshots.set(cacheFilePath, emptyVerifiedSnapshot);
+            writeSnapshotToDisk(cacheFilePath, emptyVerifiedSnapshot);
+            return {
+              sets: [],
+              cards: [],
+              revision: emptyVerifiedSnapshot.revision,
+              etag: emptyVerifiedSnapshot.etag,
+              cachedAtIso: emptyVerifiedSnapshot.cachedAtIso,
+              expiresAtMs: emptyVerifiedSnapshot.expiresAtMs,
+              cacheStatus: 'MISS',
+              stale: false,
+              quotaCooldownActive: false,
+              source: 'firestore',
+              firestoreReadOperations: metaReads,
+              lastError: null,
+            };
+          }
+        }
+      }
+
       // Optional incremental delta refresh when verified non-error-empty snapshot already has a watermark
       if (
         !options?.forceRefresh &&
@@ -865,11 +1018,11 @@ export async function getPublishedCatalogFeed(
   };
 
   const task = runRefresh().finally(() => {
-    if (inflightRefreshes.get(cacheFilePath) === task) {
-      inflightRefreshes.delete(cacheFilePath);
+    if (inflightRefreshes.get(inflightKey) === task) {
+      inflightRefreshes.delete(inflightKey);
     }
   });
-  inflightRefreshes.set(cacheFilePath, task);
+  inflightRefreshes.set(inflightKey, task);
   return task;
 }
 
@@ -973,7 +1126,11 @@ export function resetPublishedCatalogServerCacheForTests(cacheFilePath?: string)
   if (cacheFilePath) {
     const resolved = resolvePublishedCatalogCacheFile(cacheFilePath);
     memorySnapshots.delete(resolved);
-    inflightRefreshes.delete(resolved);
+    for (const key of Array.from(inflightRefreshes.keys())) {
+      if (key === resolved || key.startsWith(`${resolved}::`)) {
+        inflightRefreshes.delete(key);
+      }
+    }
     try {
       if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
     } catch {

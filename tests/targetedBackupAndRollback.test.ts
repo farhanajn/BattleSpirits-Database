@@ -41,6 +41,7 @@ import {
   publishCatalogAdditionsToFirestore,
   rollbackCatalogBatchInFirestore,
   type FirestoreBackupRollbackAdapter,
+  type FirestoreRollbackTransactionContext,
   type FirestoreRollbackWriteOp,
   type PublishCatalogFirestoreAdapter,
 } from '../src/utils/catalogCloudSync.ts';
@@ -427,6 +428,7 @@ describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollb
         sessionCache: backupOut.sessionCache,
         backupId: backupOut.bundle.backupId,
         backupSha256: backupOut.bundle.manifest.payloadSha256,
+        expectedBackupScope: backupOut.bundle.scope,
         adapter: publishAdapter,
       }
     );
@@ -486,6 +488,14 @@ describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollb
       ['unrelated-bs01-001', { id: 'unrelated-bs01-001', setCode: 'BS01', name: 'Untouched' }],
     ]);
 
+    const applyOps = (ops: FirestoreRollbackWriteOp[]) => {
+      for (const op of ops) {
+        const src = op.collectionName === 'catalogSets' ? firestoreSets : firestoreCards;
+        if (op.type === 'delete') src.delete(op.id);
+        else if (op.data) src.set(op.id, structuredClone(op.data));
+      }
+    };
+
     const adapter: FirestoreBackupRollbackAdapter = {
       fetchByIds: async (col, ids) => {
         const src = col === 'catalogSets' ? firestoreSets : firestoreCards;
@@ -501,11 +511,22 @@ describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollb
         return src.get(id) ? structuredClone(src.get(id)!) : null;
       },
       commitOperations: async (ops) => {
-        for (const op of ops) {
-          const src = op.collectionName === 'catalogSets' ? firestoreSets : firestoreCards;
-          if (op.type === 'delete') src.delete(op.id);
-          else if (op.data) src.set(op.id, structuredClone(op.data));
-        }
+        applyOps(ops);
+      },
+      runInTransaction: async <T>(fn: (tx: FirestoreRollbackTransactionContext) => Promise<T>) => {
+        const pendingOps: FirestoreRollbackWriteOp[] = [];
+        const txCtx: FirestoreRollbackTransactionContext = {
+          getDocument: async (col, id) => {
+            const src = col === 'catalogSets' ? firestoreSets : firestoreCards;
+            return src.get(id) ? structuredClone(src.get(id)!) : null;
+          },
+          applyOperations: (ops) => {
+            pendingOps.push(...ops);
+          },
+        };
+        const result = await fn(txCtx);
+        applyOps(pendingOps);
+        return result;
       },
     };
 
@@ -667,6 +688,16 @@ describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollb
 
     let commitAttempts = 0;
     let failSecondChunk = true;
+    const applyChunkOps = (ops: FirestoreRollbackWriteOp[]) => {
+      commitAttempts += 1;
+      if (failSecondChunk && commitAttempts === 2) {
+        throw new Error('Transient chunk 2 network failure');
+      }
+      for (const op of ops) {
+        if (op.type === 'delete') firestoreCards.delete(op.id);
+      }
+    };
+
     const adapter: FirestoreBackupRollbackAdapter = {
       fetchByIds: async (col, ids) => {
         const found = new Map<string, Record<string, unknown>>();
@@ -681,13 +712,20 @@ describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollb
       getDocument: async (col, id) =>
         col === 'catalogCards' ? (firestoreCards.get(id) ?? null) : null,
       commitOperations: async (ops: FirestoreRollbackWriteOp[]) => {
-        commitAttempts += 1;
-        if (failSecondChunk && commitAttempts === 2) {
-          throw new Error('Transient chunk 2 network failure');
-        }
-        for (const op of ops) {
-          if (op.type === 'delete') firestoreCards.delete(op.id);
-        }
+        applyChunkOps(ops);
+      },
+      runInTransaction: async <T>(fn: (tx: FirestoreRollbackTransactionContext) => Promise<T>) => {
+        const pendingOps: FirestoreRollbackWriteOp[] = [];
+        const txCtx: FirestoreRollbackTransactionContext = {
+          getDocument: async (col, id) =>
+            col === 'catalogCards' ? (firestoreCards.get(id) ?? null) : null,
+          applyOperations: (ops) => {
+            pendingOps.push(...ops);
+          },
+        };
+        const result = await fn(txCtx);
+        applyChunkOps(pendingOps);
+        return result;
       },
     };
 

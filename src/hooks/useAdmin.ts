@@ -18,12 +18,19 @@ export interface ResolveAdminDependencies {
   hasFirestoreAdminRecord?: (uid: string) => Promise<boolean>;
 }
 
-async function defaultHasFirestoreAdminRecord(uid: string): Promise<boolean> {
+interface FirestoreAdminLookupOutcome {
+  verified: boolean;
+  isAdmin: boolean;
+}
+
+async function defaultHasFirestoreAdminRecordDetailed(
+  uid: string
+): Promise<FirestoreAdminLookupOutcome> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return false;
+    return { verified: false, isAdmin: false };
   }
   if (isCloudQuotaCooldownActive()) {
-    return false;
+    return { verified: false, isAdmin: false };
   }
   try {
     const [{ doc, getDoc }, { db }] = await Promise.all([
@@ -34,13 +41,70 @@ async function defaultHasFirestoreAdminRecord(uid: string): Promise<boolean> {
       getDoc(doc(db, 'admins', uid)),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
     ]);
-    if (!marker) return false;
-    return marker.exists() && marker.data()?.role === 'admin';
+    if (!marker) return { verified: false, isAdmin: false };
+    return {
+      verified: true,
+      isAdmin: marker.exists() && marker.data()?.role === 'admin',
+    };
   } catch (err) {
     if (isFirestoreQuotaError(err)) {
       markCloudQuotaExhausted();
     }
-    return false;
+    return { verified: false, isAdmin: false };
+  }
+}
+
+async function resolveAdminStatusInternal(
+  user: User | null,
+  deps?: ResolveAdminDependencies
+): Promise<FirestoreAdminLookupOutcome> {
+  if (!user || user.isAnonymous || user.emailVerified !== true) {
+    return { verified: true, isAdmin: false };
+  }
+
+  const readTokenResult =
+    deps?.getIdTokenResult ?? ((u: User, forceRefresh?: boolean) => u.getIdTokenResult(forceRefresh));
+
+  try {
+    const tokenResult = await readTokenResult(user, false);
+    const claims = (tokenResult?.claims || {}) as Record<string, unknown>;
+
+    // Consistency with server/middleware/adminAuth.ts and firestore.rules:
+    // reject whenever token claims explicitly indicate unverified email or user.emailVerified !== true.
+    if (user.emailVerified !== true || claims.email_verified === false) {
+      return { verified: true, isAdmin: false };
+    }
+
+    // Primary check: explicit Firebase Auth custom claim `admin: true` (after verified email)
+    if (claims.admin === true) {
+      return { verified: true, isAdmin: true };
+    }
+
+    const tokenEmail = typeof claims.email === 'string' ? claims.email : '';
+    const candidateEmail = (tokenEmail || user.email || '').trim().toLowerCase();
+    if (candidateEmail && ADMIN_EMAILS.has(candidateEmail)) {
+      return { verified: true, isAdmin: true };
+    }
+
+    if (user.uid) {
+      if (deps?.hasFirestoreAdminRecord) {
+        try {
+          const hasRecord = await deps.hasFirestoreAdminRecord(user.uid);
+          return { verified: true, isAdmin: hasRecord === true };
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) {
+            markCloudQuotaExhausted();
+          }
+          return { verified: false, isAdmin: false };
+        }
+      }
+      return await defaultHasFirestoreAdminRecordDetailed(user.uid);
+    }
+
+    return { verified: true, isAdmin: false };
+  } catch {
+    // Fail closed on any token inspection or verification error and do NOT cache failed outcomes
+    return { verified: false, isAdmin: false };
   }
 }
 
@@ -54,47 +118,8 @@ export async function resolveAdminStatusFromUser(
   user: User | null,
   deps?: ResolveAdminDependencies
 ): Promise<boolean> {
-  if (!user || user.isAnonymous) {
-    return false;
-  }
-
-  const readTokenResult =
-    deps?.getIdTokenResult ?? ((u: User, forceRefresh?: boolean) => u.getIdTokenResult(forceRefresh));
-  const checkAdminDoc = deps?.hasFirestoreAdminRecord ?? defaultHasFirestoreAdminRecord;
-
-  try {
-    const tokenResult = await readTokenResult(user, false);
-    const claims = (tokenResult?.claims || {}) as Record<string, unknown>;
-
-    // Primary check: explicit Firebase Auth custom claim `admin: true`
-    if (claims.admin === true) {
-      return true;
-    }
-
-    // Verified identity required before evaluating allowlist or Firestore admin record
-    const emailVerified = user.emailVerified === true || claims.email_verified === true;
-    if (!emailVerified) {
-      return false;
-    }
-
-    const tokenEmail = typeof claims.email === 'string' ? claims.email : '';
-    const candidateEmail = (tokenEmail || user.email || '').trim().toLowerCase();
-    if (candidateEmail && ADMIN_EMAILS.has(candidateEmail)) {
-      return true;
-    }
-
-    if (user.uid) {
-      const hasAdminRecord = await checkAdminDoc(user.uid);
-      if (hasAdminRecord) {
-        return true;
-      }
-    }
-
-    return false;
-  } catch {
-    // Fail closed on any token inspection or verification error
-    return false;
-  }
+  const outcome = await resolveAdminStatusInternal(user, deps);
+  return outcome.isAdmin === true;
 }
 
 interface CachedAdminVerification {
@@ -103,8 +128,11 @@ interface CachedAdminVerification {
 }
 
 const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000;
+const ADMIN_NEGATIVE_SESSION_CACHE_PREFIX = 'bsdatabase_admin_neg_cache_v1:';
+const ADMIN_NEGATIVE_SESSION_TTL_MS = 10 * 60 * 1000;
 const resolvedAdminCache = new Map<string, CachedAdminVerification>();
 const inflightAdminChecks = new Map<string, Promise<boolean>>();
+let lastActiveAdminUid: string | null = null;
 
 function buildAdminCacheKey(user: User | null): string | null {
   if (!user || user.isAnonymous || !user.uid) return null;
@@ -113,36 +141,172 @@ function buildAdminCacheKey(user: User | null): string | null {
   return `${user.uid}|${emailVerified}|${email}`;
 }
 
-function readCachedAdminStatus(cacheKey: string | null): boolean | null {
-  if (!cacheKey) return null;
-  const cached = resolvedAdminCache.get(cacheKey);
-  if (!cached) return null;
-  if (Date.now() - cached.verifiedAt > ADMIN_CACHE_TTL_MS) {
-    resolvedAdminCache.delete(cacheKey);
+function getSessionStorageSafe(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage ? sessionStorage : null;
+  } catch {
     return null;
   }
-  return cached.isAdmin;
 }
 
-function resolveAdminStatusShared(user: User, cacheKey: string): Promise<boolean> {
-  const cached = readCachedAdminStatus(cacheKey);
+function readNegativeSessionAdminCache(uid: string, cacheKey: string): boolean | null {
+  const storage = getSessionStorageSafe();
+  if (!storage || !uid || !cacheKey) return null;
+  try {
+    const raw = storage.getItem(`${ADMIN_NEGATIVE_SESSION_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      uid?: unknown;
+      key?: unknown;
+      isAdmin?: unknown;
+      verifiedAt?: unknown;
+    };
+    // Security invariant: NEVER honor `isAdmin: true` from browser storage.
+    // Only a verified negative (`isAdmin === false`) for the exact matching UID & key is cached.
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.uid !== uid ||
+      parsed.key !== cacheKey ||
+      parsed.isAdmin !== false ||
+      typeof parsed.verifiedAt !== 'number' ||
+      !Number.isFinite(parsed.verifiedAt) ||
+      parsed.verifiedAt <= 0 ||
+      Date.now() - parsed.verifiedAt > ADMIN_NEGATIVE_SESSION_TTL_MS
+    ) {
+      storage.removeItem(`${ADMIN_NEGATIVE_SESSION_CACHE_PREFIX}${uid}`);
+      return null;
+    }
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+function writeNegativeSessionAdminCache(uid: string, cacheKey: string): void {
+  const storage = getSessionStorageSafe();
+  if (!storage || !uid || !cacheKey) return;
+  try {
+    storage.setItem(
+      `${ADMIN_NEGATIVE_SESSION_CACHE_PREFIX}${uid}`,
+      JSON.stringify({
+        uid,
+        key: cacheKey,
+        isAdmin: false,
+        verifiedAt: Date.now(),
+      })
+    );
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export function clearAdminVerificationCache(uid?: string): void {
+  if (uid) {
+    for (const key of Array.from(resolvedAdminCache.keys())) {
+      if (key.startsWith(`${uid}|`)) {
+        resolvedAdminCache.delete(key);
+      }
+    }
+    const storage = getSessionStorageSafe();
+    if (storage) {
+      try {
+        storage.removeItem(`${ADMIN_NEGATIVE_SESSION_CACHE_PREFIX}${uid}`);
+      } catch {
+        // ignore
+      }
+    }
+    if (lastActiveAdminUid === uid) {
+      lastActiveAdminUid = null;
+    }
+    return;
+  }
+
+  resolvedAdminCache.clear();
+  inflightAdminChecks.clear();
+  lastActiveAdminUid = null;
+  const storage = getSessionStorageSafe();
+  if (storage) {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key && key.startsWith(ADMIN_NEGATIVE_SESSION_CACHE_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        storage.removeItem(key);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function resetAdminInMemoryCacheForTests(): void {
+  resolvedAdminCache.clear();
+  inflightAdminChecks.clear();
+  lastActiveAdminUid = null;
+}
+
+function readCachedAdminStatus(cacheKey: string | null, uid: string | null): boolean | null {
+  if (!cacheKey || !uid) return null;
+  const cached = resolvedAdminCache.get(cacheKey);
+  if (cached) {
+    if (Date.now() - cached.verifiedAt <= ADMIN_CACHE_TTL_MS) {
+      return cached.isAdmin;
+    }
+    resolvedAdminCache.delete(cacheKey);
+  }
+  return readNegativeSessionAdminCache(uid, cacheKey);
+}
+
+export function resolveAdminStatusCached(
+  user: User | null,
+  deps?: ResolveAdminDependencies
+): Promise<boolean> {
+  const uid = user?.uid ?? null;
+  if (!uid || !user || user.isAnonymous || user.emailVerified !== true) {
+    if (lastActiveAdminUid) {
+      clearAdminVerificationCache(lastActiveAdminUid);
+    }
+    return Promise.resolve(false);
+  }
+
+  if (lastActiveAdminUid && lastActiveAdminUid !== uid) {
+    clearAdminVerificationCache(lastActiveAdminUid);
+  }
+  lastActiveAdminUid = uid;
+
+  const cacheKey = buildAdminCacheKey(user);
+  if (!cacheKey) return Promise.resolve(false);
+
+  const cached = readCachedAdminStatus(cacheKey, uid);
   if (cached !== null) {
     return Promise.resolve(cached);
   }
   const existing = inflightAdminChecks.get(cacheKey);
-  if (existing) return existing;
+  if (existing && !deps) return existing;
 
-  const pending = resolveAdminStatusFromUser(user)
-    .then((ok) => {
-      const normalized = ok === true;
-      resolvedAdminCache.set(cacheKey, { isAdmin: normalized, verifiedAt: Date.now() });
+  const pending = resolveAdminStatusInternal(user, deps)
+    .then((outcome) => {
+      const normalized = outcome.isAdmin === true;
+      if (outcome.verified) {
+        resolvedAdminCache.set(cacheKey, { isAdmin: normalized, verifiedAt: Date.now() });
+        if (!normalized) {
+          writeNegativeSessionAdminCache(uid, cacheKey);
+        }
+      }
       return normalized;
     })
     .finally(() => {
       inflightAdminChecks.delete(cacheKey);
     });
 
-  inflightAdminChecks.set(cacheKey, pending);
+  if (!deps) {
+    inflightAdminChecks.set(cacheKey, pending);
+  }
   return pending;
 }
 
@@ -204,7 +368,7 @@ export function useAdmin(
   const activeAuthReady = isControlled ? (controlledAuthReady ?? true) : internalAuthReady;
   const activeUid = activeUser?.uid ?? null;
   const activeCacheKey = activeAuthReady ? buildAdminCacheKey(activeUser) : null;
-  const initialCached = readCachedAdminStatus(activeCacheKey);
+  const initialCached = readCachedAdminStatus(activeCacheKey, activeUid);
 
   const [verifiedUid, setVerifiedUid] = useState<string | null>(() =>
     initialCached !== null && activeUid ? activeUid : null
@@ -215,6 +379,7 @@ export function useAdmin(
   );
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const prevUidRef = useRef<string | null>(activeUid);
 
   useEffect(() => {
     const seq = ++requestSeqRef.current;
@@ -227,6 +392,11 @@ export function useAdmin(
       return;
     }
 
+    if (prevUidRef.current && prevUidRef.current !== activeUid) {
+      clearAdminVerificationCache(prevUidRef.current);
+    }
+    prevUidRef.current = activeUid;
+
     if (!activeUser || !activeUid || !activeCacheKey) {
       setVerifiedUid(null);
       setVerifiedResult(false);
@@ -235,7 +405,7 @@ export function useAdmin(
       return;
     }
 
-    const cached = readCachedAdminStatus(activeCacheKey);
+    const cached = readCachedAdminStatus(activeCacheKey, activeUid);
     if (cached !== null) {
       setVerifiedUid(activeUid);
       setVerifiedResult(cached);
@@ -251,7 +421,7 @@ export function useAdmin(
 
     let cancelled = false;
 
-    void resolveAdminStatusShared(activeUser, activeCacheKey)
+    void resolveAdminStatusCached(activeUser)
       .then((ok) => {
         if (cancelled || requestSeqRef.current !== seq) return;
         setVerifiedUid(activeUid);
@@ -272,7 +442,7 @@ export function useAdmin(
   }, [activeAuthReady, activeUser, activeUid, activeCacheKey]);
 
   // Synchronous fail-closed gate: never leak previous user's admin state across re-renders
-  const cachedResult = readCachedAdminStatus(activeCacheKey);
+  const cachedResult = readCachedAdminStatus(activeCacheKey, activeUid);
   const isSameUserVerified = Boolean(
     activeAuthReady &&
       activeUser &&

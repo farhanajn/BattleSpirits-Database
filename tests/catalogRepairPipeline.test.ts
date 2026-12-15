@@ -22,6 +22,7 @@ import {
   runCatalogRepairBatch,
   type RepairDependencies,
 } from '../server/catalogRepairService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import {
   loadCatalogScanState,
   resetCachedStateForTests,
@@ -77,6 +78,23 @@ function makeTempEnv() {
   const stateFilePath = path.join(dir, 'catalog-sync-state.json');
   const repairStatePath = path.join(dir, 'catalog-repair-state.json');
   return { dir, publicCardsJsonPath, stateFilePath, repairStatePath };
+}
+
+async function makeRepairBackupOpts(stateFilePath: string, initiatedByUid = 'admin-owner-1') {
+  const backup = await createRuntimeCatalogBackup({
+    stateFilePath,
+    initiatedByUid,
+    saveToDisk: false,
+  });
+  return {
+    initiatedByUid,
+    backupId: backup.bundle.backupId,
+    backupSha256: backup.bundle.manifest.payloadSha256,
+    requireVerifiedBackup: true,
+    verifiedBackupBundle: backup.bundle,
+    updatePublicCardsJson: true,
+    authorizeStaticCatalogWrite: true,
+  };
 }
 
 function writeTestPublicCards(filePath: string, cards: BattleSpiritsCard[]) {
@@ -287,7 +305,10 @@ test('3. Missing artwork only, missing effect only, and both missing repair clea
   assert.equal(beforeAudit.categories.missingEffectText, 2);
   assert.equal(beforeAudit.categories.incompleteDespiteSuccess, 3);
 
-  const res = await runCatalogRepairBatch({ mode: 'all_incomplete', batchSize: 50 }, deps);
+  const res = await runCatalogRepairBatch(
+    { mode: 'all_incomplete', batchSize: 50, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+    deps
+  );
   assert.equal(res.jobStatus, 'completed');
   assert.equal(res.stats.repairedArtwork, 3);
   assert.equal(res.stats.repairedEffects, 2);
@@ -407,7 +428,10 @@ test('4. Johnny Bepp (26RCB02-057 vs SD50-CP01) prevents cross-edition false hyd
     },
   };
 
-  const res = await runCatalogRepairBatch({ mode: 'retry_matching', batchSize: 50 }, deps);
+  const res = await runCatalogRepairBatch(
+    { mode: 'retry_matching', batchSize: 50, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+    deps
+  );
   assert.equal(res.jobStatus, 'completed');
 
   const persisted = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
@@ -592,7 +616,7 @@ test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable ch
 
     // Resumable execution with batchSize=1
     const step1 = await runCatalogRepairBatch(
-      { mode: 'all_incomplete', batchSize: 1 },
+      { mode: 'all_incomplete', batchSize: 1, ...(await makeRepairBackupOpts(env.stateFilePath)) },
       deps
     );
     assert.equal(step1.batchProcessedCount, 1);
@@ -600,7 +624,12 @@ test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable ch
     assert.equal(step1.jobStatus, 'paused');
 
     const step2 = await runCatalogRepairBatch(
-      { mode: 'resume', batchSize: 10, autoImportRecovered: true },
+      {
+        mode: 'resume',
+        batchSize: 10,
+        autoImportRecovered: true,
+        ...(await makeRepairBackupOpts(env.stateFilePath)),
+      },
       deps
     );
     assert.equal(step2.batchProcessedCount, 1);
@@ -863,7 +892,10 @@ test('11. Catalog repair strips persisted Six-color core.png/Main1.png icons and
   };
 
   // Pass 1: Wiki has not uploaded the image yet; poisoned Six-color core.png + Main1.png gallery must be stripped -> unavailable
-  const pass1 = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 10 }, deps);
+  const pass1 = await runCatalogRepairBatch(
+    { mode: 'artwork_only', batchSize: 10, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+    deps
+  );
   assert.equal(pass1.jobStatus, 'completed');
 
   const afterPass1 = JSON.parse(fs.readFileSync(env.publicCardsJsonPath, 'utf8')) as {
@@ -878,7 +910,10 @@ test('11. Catalog repair strips persisted Six-color core.png/Main1.png icons and
   // Pass 2: Wiki later uploads 26RCB02-063.png; artwork_only mode includes 'unavailable' and repairs it cleanly
   wikiUploaded = true;
   resetCatalogRepairStateForTests(env.repairStatePath);
-  const pass2 = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 10 }, deps);
+  const pass2 = await runCatalogRepairBatch(
+    { mode: 'artwork_only', batchSize: 10, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+    deps
+  );
   assert.equal(pass2.jobStatus, 'completed');
   assert.equal(pass2.stats.repairedArtwork, 1);
 
@@ -1050,7 +1085,10 @@ test('12. artwork_only strictly changes only the 5 permitted fields, skips full 
 
     assert.equal(isCardEligibleForRepairMode(originalVerifiedWithBadGallery, 'artwork_only'), true);
 
-    const res = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 20 }, deps);
+    const res = await runCatalogRepairBatch(
+      { mode: 'artwork_only', batchSize: 20, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+      deps
+    );
     assert.equal(res.jobStatus, 'completed');
     assert.equal(res.batchProcessedCount, 3);
     assert.equal(searchDiscoveryCalls, 0, 'Discovery search must not run in artwork_only mode');
@@ -1184,7 +1222,10 @@ test('13. Real public/cards.json post-repair cleanliness & isolated 191-card / 1
       batchVerifyFilesFn: async () => new Map(),
     };
 
-    const res = await runCatalogRepairBatch({ mode: 'artwork_only', batchSize: 300 }, deps);
+    const res = await runCatalogRepairBatch(
+      { mode: 'artwork_only', batchSize: 300, ...(await makeRepairBackupOpts(env.stateFilePath)) },
+      deps
+    );
     assert.equal(res.jobStatus, 'completed');
     assert.equal(res.batchProcessedCount, eligible.length);
 
@@ -1267,7 +1308,7 @@ test('14. Failed or invalid Wiki lookups preserve existing valid artwork and nev
     writeTestPublicCards(env.publicCardsJsonPath, cards);
 
     const res = await runCatalogRepairBatch(
-      { mode: 'artwork_only', batchSize: 20 },
+      { mode: 'artwork_only', batchSize: 20, ...(await makeRepairBackupOpts(env.stateFilePath)) },
       {
         publicCardsJsonPath: env.publicCardsJsonPath,
         stateFilePath: env.stateFilePath,
@@ -1344,7 +1385,7 @@ test('15. Mandatory pre-repair backup creates verified byte-identical files, nev
     fs.writeFileSync(fileInsteadOfDir, 'blocker', 'utf8');
     await assert.rejects(
       runCatalogRepairBatch(
-        { mode: 'artwork_only', batchSize: 10 },
+        { mode: 'artwork_only', batchSize: 10, ...(await makeRepairBackupOpts(env.stateFilePath)) },
         {
           publicCardsJsonPath: env.publicCardsJsonPath,
           stateFilePath: env.stateFilePath,
@@ -1359,7 +1400,7 @@ test('15. Mandatory pre-repair backup creates verified byte-identical files, nev
     // 3. Successful artwork_only repair creates retained backup before mutating cards.json
     resetCatalogRepairStateForTests(env.repairStatePath);
     const res = await runCatalogRepairBatch(
-      { mode: 'artwork_only', batchSize: 10 },
+      { mode: 'artwork_only', batchSize: 10, ...(await makeRepairBackupOpts(env.stateFilePath)) },
       {
         publicCardsJsonPath: env.publicCardsJsonPath,
         stateFilePath: env.stateFilePath,
@@ -1439,7 +1480,7 @@ test('16. Regression guard: Main1, Burst1, SoulBurst1, and Six-color core icons 
     assert.equal(isCardEligibleForRepairMode(cards[0], 'artwork_only'), true);
 
     const res = await runCatalogRepairBatch(
-      { mode: 'artwork_only', batchSize: 10 },
+      { mode: 'artwork_only', batchSize: 10, ...(await makeRepairBackupOpts(env.stateFilePath)) },
       {
         publicCardsJsonPath: env.publicCardsJsonPath,
         stateFilePath: env.stateFilePath,

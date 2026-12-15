@@ -36,6 +36,8 @@ import {
   publishCatalogAdditionsToFirestore,
   rollbackCatalogBatchInFirestore,
   type FirestoreBackupRollbackAdapter,
+  type FirestoreRollbackTransactionContext,
+  type FirestoreRollbackWriteOp,
   type PublishCatalogFirestoreAdapter,
   type PublishCatalogFirestoreWriteOp,
 } from '../src/utils/catalogCloudSync.ts';
@@ -193,6 +195,21 @@ function createInMemoryFirestoreTestEnv(initial?: {
     },
   };
 
+  const applyRollbackOps = (ops: FirestoreRollbackWriteOp[]) => {
+    for (const op of ops) {
+      const store = op.collectionName === 'catalogSets' ? setsStore : cardsStore;
+      if (op.type === 'delete') {
+        store.delete(op.id);
+      } else if (op.type === 'update' && op.data) {
+        const prev = store.get(op.id);
+        if (!prev) throw new Error(`Missing doc during rollback update: ${op.collectionName}/${op.id}`);
+        store.set(op.id, { ...prev, ...structuredClone(op.data) });
+      } else if (op.type === 'set' && op.data) {
+        store.set(op.id, structuredClone(op.data));
+      }
+    }
+  };
+
   const backupRollbackAdapter: FirestoreBackupRollbackAdapter = {
     readCollection: async (collectionName) => {
       const store = collectionName === 'catalogSets' ? setsStore : cardsStore;
@@ -208,18 +225,23 @@ function createInMemoryFirestoreTestEnv(initial?: {
       return docVal ? structuredClone(docVal) : null;
     },
     commitOperations: async (ops) => {
-      for (const op of ops) {
-        const store = op.collectionName === 'catalogSets' ? setsStore : cardsStore;
-        if (op.type === 'delete') {
-          store.delete(op.id);
-        } else if (op.type === 'update' && op.data) {
-          const prev = store.get(op.id);
-          if (!prev) throw new Error(`Missing doc during rollback update: ${op.collectionName}/${op.id}`);
-          store.set(op.id, { ...prev, ...structuredClone(op.data) });
-        } else if (op.type === 'set' && op.data) {
-          store.set(op.id, structuredClone(op.data));
-        }
-      }
+      applyRollbackOps(ops);
+    },
+    runInTransaction: async <T>(fn: (tx: FirestoreRollbackTransactionContext) => Promise<T>) => {
+      const pendingOps: FirestoreRollbackWriteOp[] = [];
+      const txCtx: FirestoreRollbackTransactionContext = {
+        getDocument: async (collectionName, id) => {
+          const store = collectionName === 'catalogSets' ? setsStore : cardsStore;
+          const docVal = store.get(id);
+          return docVal ? structuredClone(docVal) : null;
+        },
+        applyOperations: (ops) => {
+          pendingOps.push(...ops);
+        },
+      };
+      const result = await fn(txCtx);
+      applyRollbackOps(pendingOps);
+      return result;
     },
   };
 
@@ -554,6 +576,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
           skipExistingOverwrite: false,
           backupId: bundle.backupId,
           backupSha256: bundle.manifest.payloadSha256,
+          verifiedBackupBundle: bundle,
           adapter: env.publishAdapter,
           invalidateServerCache: async (payload) => {
             await fetch(`${baseUrl}/api/admin/catalog/published-cache/invalidate`, {
@@ -645,6 +668,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
         {
           backupId: bundle.backupId,
           backupSha256: bundle.manifest.payloadSha256,
+          verifiedBackupBundle: bundle,
           adapter: env.publishAdapter,
         }
       );
@@ -737,12 +761,22 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
       },
     });
 
+    const fix3Backup = await exportCatalogBackupFromFirestore(
+      { uid: 'MixedCaseAdminUid_42', emailVerified: true, claims: { admin: true } },
+      { adapter: env.backupRollbackAdapter }
+    );
+    const fix3BackupOpts = {
+      backupId: fix3Backup.bundle.backupId,
+      backupSha256: fix3Backup.bundle.manifest.payloadSha256,
+      verifiedBackupBundle: fix3Backup.bundle,
+    };
+
     // 2. Uppercase ID colliding against normalized lowercase Firestore doc (`bs99-001`)
     const upperVsLowerRes = await publishCatalogAdditionsToFirestore(
       'MixedCaseAdminUid_42',
       [],
       [makeCard('BS99-001', 'BS99', { cardNumber: 'BS99-999', name: 'Evil Overwrite' })],
-      { skipExistingOverwrite: false, adapter: env.publishAdapter }
+      { skipExistingOverwrite: false, ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.deepEqual(upperVsLowerRes.collisionCardIds, ['bs99-001']);
     assert.equal(upperVsLowerRes.failedCards.length, 1);
@@ -755,7 +789,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
       'MixedCaseAdminUid_42',
       [],
       [makeCard('BS99-002', 'BS99', { cardNumber: 'OTHER-002', name: 'Conflicting Update' })],
-      { skipExistingOverwrite: false, adapter: env.publishAdapter }
+      { skipExistingOverwrite: false, ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.deepEqual(legacyCaseHitRes.collisionCardIds, ['bs99-002']);
     assert.equal(legacyCaseHitRes.pushedCards, 0);
@@ -766,7 +800,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
       'MixedCaseAdminUid_42',
       [],
       [makeCard('bs99-ambig', 'BS99', { cardNumber: 'WIKI', name: 'Different Card Name' })],
-      { skipExistingOverwrite: false, adapter: env.publishAdapter }
+      { skipExistingOverwrite: false, ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.deepEqual(ambiguousExistingRes.collisionCardIds, ['bs99-ambig']);
     assert.equal(ambiguousExistingRes.failedCards.length, 1);
@@ -781,7 +815,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
         makeCard('bs99-010', 'BS99', { cardNumber: 'BS99-010', name: 'Twin Flame Wyvern' }),
         makeCard('BS99-010', 'BS99', { cardNumber: 'BS99-010', name: 'Twin Flame Wyvern' }),
       ],
-      { adapter: env.publishAdapter }
+      { ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.equal(sameIdentityDupRes.pushedCards, 1);
     assert.equal(sameIdentityDupRes.collisionCardIds?.length, 0);
@@ -799,7 +833,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
         makeCard('bs99-011', 'BS99', { cardNumber: 'BS99-011', name: 'First Candidate' }),
         makeCard('BS99-011', 'BS99', { cardNumber: 'BS99-911', name: 'Conflicting Candidate' }),
       ],
-      { adapter: env.publishAdapter }
+      { ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.deepEqual(intraConflictRes.collisionCardIds, ['bs99-011']);
     assert.equal(intraConflictRes.failedCards.length, 1);
@@ -814,7 +848,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
         makeCard('bs99-012', 'BS99', { cardNumber: '', name: 'Ambiguous A' }),
         makeCard('BS99-012', 'BS99', { cardNumber: 'WIKI', name: 'Ambiguous B' }),
       ],
-      { adapter: env.publishAdapter }
+      { ...fix3BackupOpts, adapter: env.publishAdapter }
     );
     assert.deepEqual(intraAmbiguousRes.collisionCardIds, ['bs99-012']);
     assert.equal(intraAmbiguousRes.failedCards.length, 1);
@@ -969,29 +1003,47 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
         batchSize: 1,
         initiatedByUid: 'admin-owner-1',
         ...runtimeImportFields,
+        verifiedBackupBundle: runtimeBackup.bundle,
       },
       importDeps
     );
+    const runtimeBackupRound2 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-owner-1',
+      saveToDisk: true,
+    });
     const round2 = executeCatalogImport(
       {
         setCodes: ['26RBS02'],
         batchSize: 1,
         cursor: round1.nextCursor,
         initiatedByUid: 'admin-owner-1',
-        ...runtimeImportFields,
+        backupId: runtimeBackupRound2.bundle.backupId,
+        backupSha256: runtimeBackupRound2.bundle.manifest.payloadSha256,
+        verifiedBackupBundle: runtimeBackupRound2.bundle,
       },
       importDeps
     );
+    const verifiedRound2 = extractVerifiedBackupProvenance(
+      runtimeBackupRound2.bundle,
+      runtimeBackupRound2.verification,
+      'runtime_overlay'
+    );
+    assert.ok(verifiedRound2);
     prov = {
       ...prov,
+      runtimeVerifiedBackup: verifiedRound2,
       serverBatchManifests: retainBatchManifestRecord(
         retainBatchManifestRecord(prov.serverBatchManifests, round1.batchManifest),
         round2.batchManifest
       ),
     };
     assert.equal(prov.serverBatchManifests.length, 2);
-    assert.equal(prov.serverBatchManifests[0].backupId, verifiedRuntime.backupId);
-    assert.equal(prov.serverBatchManifests[1].backupSha256, verifiedRuntime.backupSha256);
+    assert.equal(prov.serverBatchManifests[0].backupId, runtimeBackupRound2.bundle.backupId);
+    assert.equal(
+      prov.serverBatchManifests[1].backupSha256,
+      verifiedRuntime.backupSha256
+    );
     assert.equal(getSelectiveRollbackReadinessStatus(prov, 'runtime_overlay').ready, true);
 
     // Selective rollback on round1 works cleanly & preserves pre-existing record
@@ -1037,6 +1089,7 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
       [card1, card2],
       {
         adapter: fsEnv.publishAdapter,
+        verifiedBackupBundle: fsBackup.bundle,
         ...cloudFields,
       }
     );

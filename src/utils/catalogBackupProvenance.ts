@@ -32,6 +32,8 @@ export interface AdminCatalogProvenanceState {
   rollbackAudits: CatalogRollbackAuditRecord[];
   batchPersistenceErrors?: Record<string, string>;
   lastAuditPersistenceError?: string | null;
+  indexedDbAvailable?: boolean;
+  indexedDbError?: string | null;
 }
 
 export interface SelectiveRollbackReadiness {
@@ -40,6 +42,7 @@ export interface SelectiveRollbackReadiness {
   hasBatchManifests: boolean;
   boundManifestCount: number;
   latestManifest: CatalogImportBatchRecord | null;
+  matchedBackupId?: string | null;
   reason: string;
 }
 
@@ -54,6 +57,8 @@ export function createEmptyAdminCatalogProvenanceState(): AdminCatalogProvenance
     rollbackAudits: [],
     batchPersistenceErrors: {},
     lastAuditPersistenceError: null,
+    indexedDbAvailable: true,
+    indexedDbError: null,
   };
 }
 
@@ -165,13 +170,86 @@ export function retainRollbackAuditRecord(
   return [normalized, ...filtered].slice(0, Math.max(1, maxEntries));
 }
 
+function normalizeStoredBackupCandidate(
+  candidate: VerifiedCatalogBackupProvenance | CatalogBackupBundle,
+  target: CatalogBackupSource
+): VerifiedCatalogBackupProvenance | null {
+  if ('bundle' in candidate && candidate.bundle) {
+    if (candidate.target !== target) return null;
+    if (
+      candidate.bundle.status !== 'complete' ||
+      !candidate.backupId ||
+      !VALID_SHA256_RE.test(candidate.backupSha256)
+    ) {
+      return null;
+    }
+    return candidate;
+  }
+  const bundle = candidate as CatalogBackupBundle;
+  if (bundle.source !== target || bundle.status !== 'complete') {
+    return null;
+  }
+  const backupId = typeof bundle.backupId === 'string' ? bundle.backupId.trim() : '';
+  const backupSha256 =
+    typeof bundle.manifest?.payloadSha256 === 'string'
+      ? bundle.manifest.payloadSha256.trim().toLowerCase()
+      : '';
+  if (!backupId || !VALID_SHA256_RE.test(backupSha256)) {
+    return null;
+  }
+  return {
+    target,
+    backupMode: bundle.backupMode === 'targeted' ? 'targeted' : 'full',
+    scope: bundle.scope,
+    backupId,
+    backupSha256,
+    createdAt: bundle.createdAt || '',
+    totalSets: Number(bundle.manifest?.counts?.catalogSets ?? bundle.collections?.catalogSets?.length ?? 0),
+    totalCards: Number(bundle.manifest?.counts?.catalogCards ?? bundle.collections?.catalogCards?.length ?? 0),
+    bundle,
+    idbPersisted: true,
+  };
+}
+
+export function resolveBackupProvenanceForBatch(
+  state: AdminCatalogProvenanceState,
+  target: CatalogBackupSource,
+  selectedManifest: CatalogImportBatchRecord | null,
+  availableBackups?: Array<VerifiedCatalogBackupProvenance | CatalogBackupBundle>
+): VerifiedCatalogBackupProvenance | null {
+  const activeBackup =
+    target === 'runtime_overlay' ? state.runtimeVerifiedBackup : state.firestoreVerifiedBackup;
+
+  if (!selectedManifest) {
+    return activeBackup;
+  }
+
+  if (
+    activeBackup &&
+    selectedManifest.backupId &&
+    activeBackup.backupId === selectedManifest.backupId
+  ) {
+    return activeBackup;
+  }
+
+  if (selectedManifest.backupId && Array.isArray(availableBackups)) {
+    for (const candidate of availableBackups) {
+      const normalized = normalizeStoredBackupCandidate(candidate, target);
+      if (normalized && normalized.backupId === selectedManifest.backupId) {
+        return normalized;
+      }
+    }
+  }
+
+  return activeBackup;
+}
+
 export function getSelectiveRollbackReadinessStatus(
   state: AdminCatalogProvenanceState,
   target: CatalogBackupSource,
-  targetBatchId?: string
+  targetBatchId?: string,
+  availableBackups?: Array<VerifiedCatalogBackupProvenance | CatalogBackupBundle>
 ): SelectiveRollbackReadiness {
-  const backup =
-    target === 'runtime_overlay' ? state.runtimeVerifiedBackup : state.firestoreVerifiedBackup;
   const manifests =
     target === 'runtime_overlay' ? state.serverBatchManifests : state.firestoreBatchManifests;
   const selectedManifest =
@@ -182,6 +260,29 @@ export function getSelectiveRollbackReadinessStatus(
     Boolean(m.backupId && m.backupSha256 && VALID_SHA256_RE.test(m.backupSha256))
   ).length;
 
+  if (state.indexedDbAvailable === false) {
+    return {
+      ready: false,
+      hasVerifiedBackup: Boolean(
+        target === 'runtime_overlay' ? state.runtimeVerifiedBackup : state.firestoreVerifiedBackup
+      ),
+      hasBatchManifests: manifests.length > 0,
+      boundManifestCount,
+      latestManifest: selectedManifest,
+      matchedBackupId: null,
+      reason:
+        state.indexedDbError ||
+        'IndexedDB browser storage is unavailable — durable backup/manifest persistence cannot be verified, so selective rollback is blocked.',
+    };
+  }
+
+  const backup = resolveBackupProvenanceForBatch(
+    state,
+    target,
+    selectedManifest,
+    availableBackups
+  );
+
   if (!backup) {
     return {
       ready: false,
@@ -189,6 +290,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: manifests.length > 0,
       boundManifestCount,
       latestManifest: selectedManifest,
+      matchedBackupId: null,
       reason:
         target === 'runtime_overlay'
           ? 'No verified runtime backup in session — selective rollback is not ready.'
@@ -203,6 +305,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: manifests.length > 0,
       boundManifestCount,
       latestManifest: selectedManifest,
+      matchedBackupId: backup.backupId,
       reason:
         backup.idbPersistError ||
         'Backup IndexedDB persistence failed — download the JSON backup and re-import it after resolving browser storage.',
@@ -216,6 +319,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: false,
       boundManifestCount,
       latestManifest: null,
+      matchedBackupId: backup.backupId,
       reason: 'Verified backup active; no import or cloud sync batch manifest recorded yet.',
     };
   }
@@ -228,6 +332,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: true,
       boundManifestCount,
       latestManifest: selectedManifest,
+      matchedBackupId: backup.backupId,
       reason: `Batch ${selectedManifest.batchId} IndexedDB persistence failed: ${batchPersistErr}`,
     };
   }
@@ -243,6 +348,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: true,
       boundManifestCount,
       latestManifest: selectedManifest,
+      matchedBackupId: backup.backupId,
       reason:
         'Selected batch manifest is not bound to the active verified backup — load the matching backup JSON or create a fresh backup.',
     };
@@ -262,6 +368,7 @@ export function getSelectiveRollbackReadinessStatus(
         hasBatchManifests: true,
         boundManifestCount,
         latestManifest: selectedManifest,
+        matchedBackupId: backup.backupId,
         reason: `Batch ${selectedManifest.batchId} was interrupted before writing any documents.`,
       };
     }
@@ -272,6 +379,7 @@ export function getSelectiveRollbackReadinessStatus(
       hasBatchManifests: true,
       boundManifestCount,
       latestManifest: selectedManifest,
+      matchedBackupId: backup.backupId,
       reason: `Batch ${selectedManifest.batchId} has status "${selectedManifest.status}" and is not eligible for rollback.`,
     };
   }
@@ -284,6 +392,7 @@ export function getSelectiveRollbackReadinessStatus(
         hasBatchManifests: true,
         boundManifestCount,
         latestManifest: selectedManifest,
+        matchedBackupId: backup.backupId,
         reason: 'Targeted backup is missing signed scope metadata.',
       };
     }
@@ -299,6 +408,7 @@ export function getSelectiveRollbackReadinessStatus(
         hasBatchManifests: true,
         boundManifestCount,
         latestManifest: selectedManifest,
+        matchedBackupId: backup.backupId,
         reason: `Batch card ID "${missingCard}" is outside the signed targeted backup scope.`,
       };
     }
@@ -310,6 +420,7 @@ export function getSelectiveRollbackReadinessStatus(
         hasBatchManifests: true,
         boundManifestCount,
         latestManifest: selectedManifest,
+        matchedBackupId: backup.backupId,
         reason: `Batch set code "${missingSet}" is outside the signed targeted backup scope.`,
       };
     }
@@ -321,6 +432,7 @@ export function getSelectiveRollbackReadinessStatus(
     hasBatchManifests: true,
     boundManifestCount,
     latestManifest: selectedManifest,
+    matchedBackupId: backup.backupId,
     reason: `Selective rollback ready for batch ${selectedManifest.batchId} (${selectedManifest.status}) with verified ${backup.backupMode} backup ${backup.backupId}.`,
   };
 }

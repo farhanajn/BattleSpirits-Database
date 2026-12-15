@@ -453,6 +453,13 @@ describe('Priority Firestore Read Optimizations Suite', () => {
     const sessionCache = createCatalogCloudSyncSessionCache();
     let invalidatedCount = 0;
 
+    const testBackupSha = 'a'.repeat(64);
+    const testBackupScope = {
+      targetSetCodes: ['26RBS02'],
+      inspectedSetIds: ['26RBS02'],
+      inspectedCardIds: ['26rbs02-001', '26rbs02-002', '26rbs02-003', '26rbs02-004'],
+    };
+
     // Batch 1: incoming set 26RBS02 + 1 existing card + 1 colliding card + 2 new cards
     const batch1Cards = [
       makeCard('26rbs02-001', '26RBS02', { name: 'Existing Preserved Dragon' }),
@@ -468,7 +475,8 @@ describe('Priority Firestore Read Optimizations Suite', () => {
         sessionCache,
         skipExistingOverwrite: true,
         backupId: 'backup-test-1',
-        backupSha256: 'sha256-test',
+        backupSha256: testBackupSha,
+        expectedBackupScope: testBackupScope,
         adapter,
         invalidateServerCache: () => {
           invalidatedCount++;
@@ -491,7 +499,7 @@ describe('Priority Firestore Read Optimizations Suite', () => {
     assert.equal(res1.pushedCards, 2);
     assert.deepEqual(res1.batchManifest?.createdCardIds, ['26rbs02-002', '26rbs02-003']);
     assert.equal(res1.batchManifest?.backupId, 'backup-test-1');
-    assert.equal(res1.batchManifest?.backupSha256, 'sha256-test');
+    assert.equal(res1.batchManifest?.backupSha256, testBackupSha);
     assert.equal(invalidatedCount, 1);
     assert.equal(cardsStore.get('26rbs02-001')?.name, 'Existing Preserved Dragon');
     assert.equal(setsStore.get('26RBS02')?.name, '26RBS02 Existing Curated Name');
@@ -501,7 +509,14 @@ describe('Priority Firestore Read Optimizations Suite', () => {
       'admin-uid-1',
       [makeSet('26RBS02')],
       [makeCard('26rbs02-002', '26RBS02'), makeCard('26rbs02-004', '26RBS02')],
-      { sessionCache, skipExistingOverwrite: true, adapter }
+      {
+        sessionCache,
+        skipExistingOverwrite: true,
+        backupId: 'backup-test-1',
+        backupSha256: testBackupSha,
+        expectedBackupScope: testBackupScope,
+        adapter,
+      }
     );
     // Session cache skips catalogSets lookup AND skips 26rbs02-002 lookup!
     assert.equal(fetchByIdsCalls.length, 3);
@@ -517,7 +532,13 @@ describe('Priority Firestore Read Optimizations Suite', () => {
       'admin-uid-1',
       [makeSet('26RBS02')],
       [makeCard('26rbs02-004', '26RBS02')],
-      { skipExistingOverwrite: false, adapter }
+      {
+        skipExistingOverwrite: false,
+        backupId: 'backup-test-1',
+        backupSha256: testBackupSha,
+        expectedBackupScope: testBackupScope,
+        adapter,
+      }
     );
     assert.equal(resIdempotent.pushedCards, 0);
     assert.equal(resIdempotent.skippedUnchangedCards, 1);
@@ -527,7 +548,13 @@ describe('Priority Firestore Read Optimizations Suite', () => {
       'admin-uid-1',
       [],
       [makeCard('26rbs02-001', '26RBS02', { cardNumber: 'DIFFERENT-NUM-99' })],
-      { skipExistingOverwrite: false, adapter }
+      {
+        skipExistingOverwrite: false,
+        backupId: 'backup-test-1',
+        backupSha256: testBackupSha,
+        expectedBackupScope: testBackupScope,
+        adapter,
+      }
     );
     assert.deepEqual(collisionRes.collisionCardIds, ['26rbs02-001']);
     assert.equal(collisionRes.pushedCards, 0);
@@ -540,7 +567,12 @@ describe('Priority Firestore Read Optimizations Suite', () => {
       'admin-uid-1',
       [],
       [makeCard('26rbs02-001', '26RBS02')],
-      { adapter: failState.adapter }
+      {
+        backupId: 'backup-test-1',
+        backupSha256: testBackupSha,
+        expectedBackupScope: testBackupScope,
+        adapter: failState.adapter,
+      }
     );
     assert.equal(lookupErrRes.pushedCards, 0);
     assert.equal(failState.writeBatchCalls.length, 0);

@@ -19,6 +19,7 @@ import {
   validateCatalogImport,
   type CatalogDependencies,
 } from '../server/catalogSyncService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import {
   batchFetchWikiPages,
   getWikiRequestStats,
@@ -497,18 +498,64 @@ describe('Complete Wiki Catalog Global Discovery, Reconciliation & Batched Impor
     assert.ok(validation.willAddCards >= 6);
 
     // 4. Resumable Batched Import (batchSize=2 with cursor) + strict idempotency
-    const batch1 = executeCatalogImport({ batchSize: 2 }, deps);
+    const bkp1 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const batch1 = executeCatalogImport(
+      {
+        batchSize: 2,
+        initiatedByUid: 'admin-1',
+        backupId: bkp1.bundle.backupId,
+        backupSha256: bkp1.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp1.bundle,
+      },
+      deps
+    );
     assert.equal(batch1.processedInBatch, 2);
     assert.ok(batch1.remainingToImport > 0);
     assert.equal(typeof batch1.nextCursor, 'string');
     assert.ok(batch1.nextCursor && batch1.nextCursor.length > 0);
 
-    const batch2 = executeCatalogImport({ batchSize: 10, cursor: batch1.nextCursor ?? undefined }, deps);
+    const bkp2 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const batch2 = executeCatalogImport(
+      {
+        batchSize: 10,
+        cursor: batch1.nextCursor ?? undefined,
+        initiatedByUid: 'admin-1',
+        backupId: bkp2.bundle.backupId,
+        backupSha256: bkp2.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp2.bundle,
+      },
+      deps
+    );
     assert.equal(batch2.remainingToImport, 0);
     assert.equal(batch2.nextCursor, null);
 
     // Idempotent repeat execution adds 0 duplicates
-    const idempotentRepeat = executeCatalogImport({ batchSize: 50 }, deps);
+    const bkp3 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const idempotentRepeat = executeCatalogImport(
+      {
+        batchSize: 50,
+        initiatedByUid: 'admin-1',
+        backupId: bkp3.bundle.backupId,
+        backupSha256: bkp3.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp3.bundle,
+      },
+      deps
+    );
     assert.equal(idempotentRepeat.addedCardsCount, 0);
     assert.equal(idempotentRepeat.totalEligible, 0);
 
@@ -674,9 +721,22 @@ describe('Complete Wiki Catalog Global Discovery, Reconciliation & Batched Impor
       );
       res.json(result);
     });
-    app.post('/api/admin/catalog/import', (req, res) => {
+    app.post('/api/admin/catalog/import', async (req, res) => {
+      const backup = await createRuntimeCatalogBackup({
+        stateFilePath,
+        initiatedByUid: 'admin-1',
+        saveToDisk: false,
+      });
       const result = executeCatalogImport(
-        { batchSize: req.body?.batchSize, cursor: req.body?.cursor },
+        {
+          batchSize: req.body?.batchSize,
+          cursor: req.body?.cursor,
+          initiatedByUid: 'admin-1',
+          backupId: backup.bundle.backupId,
+          backupSha256: backup.bundle.manifest.payloadSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: backup.bundle,
+        },
         deps
       );
       res.json(result);

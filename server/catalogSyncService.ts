@@ -20,10 +20,15 @@ import {
 } from '../src/utils/cardCompletion.ts';
 import { sanitizeCatalogDocumentId, sanitizeCatalogSetCodeId } from '../src/utils/catalogDocumentId.ts';
 import {
+  CATALOG_BACKUP_SCHEMA_VERSION,
   canonicalJsonStringify,
+  isValidCatalogDocId,
+  normalizeForDeterministicJson,
   type CatalogBackupBundle,
+  type CatalogBackupScope,
   type CatalogImportBatchRecord,
 } from '../src/utils/catalogBackupAndRollback.ts';
+import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 import {
   classifyWikiPageBundle,
   isStrictSystemWikiTitle,
@@ -72,6 +77,13 @@ export {
   streamChunkedCatalogEntries,
   type StorageRecoveryReport,
 };
+
+const DEFAULT_RUNTIME_PROJECT_ID =
+  process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || 'totemic-day-3xq1s';
+const DEFAULT_RUNTIME_DATABASE_ID =
+  process.env.FIRESTORE_DATABASE_ID ||
+  firebaseConfig.firestoreDatabaseId ||
+  'ai-studio-bsdatabase-50b6a983-9848-440c-a013-8832bf63f5b0';
 
 export type SetScanStatus = 'pending' | 'scanning' | 'completed' | 'failed';
 export type ComparisonClassification =
@@ -3698,6 +3710,213 @@ export function computeRuntimeDocumentSha256(docData: Record<string, unknown>): 
   return crypto.createHash('sha256').update(canonicalJsonStringify(docData)).digest('hex');
 }
 
+function normalizeScopeIdsSync(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const val of values) {
+    const clean = typeof val === 'string' ? val.trim() : '';
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function assertValidRuntimeImportProvenance(options?: {
+  initiatedByUid?: string;
+  backupId?: string;
+  backupSha256?: string;
+  requireVerifiedBackup?: boolean;
+  verifiedBackupBundle?: CatalogBackupBundle;
+  projectId?: string;
+  databaseId?: string;
+}): {
+  initiatedByUid: string;
+  backupId: string;
+  backupSha256: string;
+  bundle: CatalogBackupBundle;
+  projectId: string;
+  databaseId: string;
+} {
+  const rawUid = String(options?.initiatedByUid || '').trim();
+  if (!rawUid || rawUid === 'system' || !isValidCatalogDocId(rawUid)) {
+    throw new Error(
+      'Import refused: authenticated administrator UID (initiatedByUid) is required.'
+    );
+  }
+
+  const cleanBackupId = String(options?.backupId || '').trim();
+  const cleanBackupSha = String(options?.backupSha256 || '').trim().toLowerCase();
+  if (!cleanBackupId || !isValidCatalogDocId(cleanBackupId) || !/^[a-f0-9]{64}$/i.test(cleanBackupSha)) {
+    throw new Error(
+      'Import refused: valid backupId and 64-character SHA-256 backupSha256 provenance are required.'
+    );
+  }
+
+  const bundle = options?.verifiedBackupBundle;
+  if (!bundle) {
+    throw new Error(
+      `Import refused: verified pre-import backup bundle "${cleanBackupId}" is required.`
+    );
+  }
+  if (bundle.schemaVersion !== CATALOG_BACKUP_SCHEMA_VERSION) {
+    throw new Error(
+      `Import refused: unsupported backup schemaVersion "${String(bundle.schemaVersion)}".`
+    );
+  }
+  if (bundle.source !== 'runtime_overlay' || bundle.status !== 'complete') {
+    throw new Error(
+      'Import refused: pre-import backup must be a complete runtime_overlay backup.'
+    );
+  }
+  if (
+    !bundle.collectionStates?.catalogSets?.complete ||
+    !bundle.collectionStates?.catalogCards?.complete
+  ) {
+    throw new Error('Import refused: pre-import backup collections are marked incomplete.');
+  }
+
+  const expectedProjectId = options?.projectId || DEFAULT_RUNTIME_PROJECT_ID;
+  const expectedDatabaseId = options?.databaseId || DEFAULT_RUNTIME_DATABASE_ID;
+  if (bundle.projectId !== expectedProjectId) {
+    throw new Error(
+      `Import refused: backup projectId mismatch (expected "${expectedProjectId}", got "${bundle.projectId}").`
+    );
+  }
+  if (bundle.databaseId !== expectedDatabaseId) {
+    throw new Error(
+      `Import refused: backup databaseId mismatch (expected "${expectedDatabaseId}", got "${bundle.databaseId}").`
+    );
+  }
+
+  if (
+    bundle.backupId !== cleanBackupId ||
+    bundle.manifest?.payloadSha256?.toLowerCase() !== cleanBackupSha
+  ) {
+    throw new Error(
+      'Import refused: provided backupId/backupSha256 does not match verified backup bundle.'
+    );
+  }
+
+  const safeSets = (Array.isArray(bundle.collections?.catalogSets) ? bundle.collections.catalogSets : [])
+    .slice()
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((r) => ({
+      id: String(r.id),
+      documentPath: String(r.documentPath),
+      data: normalizeForDeterministicJson(r.data) as Record<string, unknown>,
+    }));
+  const safeCards = (Array.isArray(bundle.collections?.catalogCards) ? bundle.collections.catalogCards : [])
+    .slice()
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((r) => ({
+      id: String(r.id),
+      documentPath: String(r.documentPath),
+      data: normalizeForDeterministicJson(r.data) as Record<string, unknown>,
+    }));
+
+  const hashPayload: Record<string, unknown> = {
+    schemaVersion: CATALOG_BACKUP_SCHEMA_VERSION,
+    projectId: bundle.projectId,
+    databaseId: bundle.databaseId,
+    source: bundle.source,
+    status: bundle.status,
+    collections: {
+      catalogSets: safeSets,
+      catalogCards: safeCards,
+    },
+  };
+  if (bundle.backupMode === 'targeted' || bundle.scope !== undefined) {
+    const scope: CatalogBackupScope | null = bundle.scope
+      ? {
+          targetSetCodes: normalizeScopeIdsSync(bundle.scope.targetSetCodes),
+          inspectedSetIds: normalizeScopeIdsSync(bundle.scope.inspectedSetIds),
+          inspectedCardIds: normalizeScopeIdsSync(bundle.scope.inspectedCardIds),
+        }
+      : null;
+    hashPayload.backupMode = bundle.backupMode || 'targeted';
+    hashPayload.scope = scope;
+  }
+  const recomputedSha256 = crypto
+    .createHash('sha256')
+    .update(canonicalJsonStringify(hashPayload))
+    .digest('hex');
+  if (recomputedSha256 !== cleanBackupSha) {
+    throw new Error(
+      'Import refused: pre-import backup bundle SHA-256 integrity verification failed.'
+    );
+  }
+
+  return {
+    initiatedByUid: rawUid,
+    backupId: cleanBackupId,
+    backupSha256: cleanBackupSha,
+    bundle,
+    projectId: expectedProjectId,
+    databaseId: expectedDatabaseId,
+  };
+}
+
+const preMutationVerifiedBundles = new WeakMap<
+  CatalogBackupBundle,
+  { preExistingSetCodes: Set<string>; preExistingCardIds: Set<string> }
+>();
+
+export function verifyAndTrackPreMutationBackupScope(
+  state: CatalogScanState,
+  provenance: ReturnType<typeof assertValidRuntimeImportProvenance>,
+  filter?: { setCodes?: string[] }
+): () => void {
+  const { bundle, backupId } = provenance;
+  if (preMutationVerifiedBundles.has(bundle)) {
+    return () => {};
+  }
+  const scopedSetFilter =
+    filter?.setCodes && filter.setCodes.length > 0
+      ? new Set(filter.setCodes.map((s) => normalizeSetCode(s)))
+      : null;
+  const backupSetsMap = new Map(bundle.collections.catalogSets.map((s) => [s.id, s.data]));
+  const backupCardsMap = new Map(bundle.collections.catalogCards.map((c) => [c.id, c.data]));
+
+  for (const [setCode, currentSet] of Object.entries(state.sets)) {
+    if (scopedSetFilter && !scopedSetFilter.has(normalizeSetCode(setCode))) continue;
+    const backupSet = backupSetsMap.get(setCode);
+    if (
+      !backupSet ||
+      computeRuntimeDocumentSha256(currentSet as unknown as Record<string, unknown>) !==
+        computeRuntimeDocumentSha256(backupSet)
+    ) {
+      throw new Error(
+        `Import refused: backup "${backupId}" is stale for preexisting set "${setCode}". Create a fresh runtime backup before importing.`
+      );
+    }
+  }
+
+  for (const [cardId, currentCard] of Object.entries(state.importedCards)) {
+    if (scopedSetFilter && !scopedSetFilter.has(normalizeSetCode(currentCard.setCode))) continue;
+    const backupCard = backupCardsMap.get(cardId);
+    if (
+      !backupCard ||
+      computeRuntimeDocumentSha256(currentCard as unknown as Record<string, unknown>) !==
+        computeRuntimeDocumentSha256(backupCard)
+    ) {
+      throw new Error(
+        `Import refused: backup "${backupId}" is stale for preexisting card "${cardId}". Create a fresh runtime backup before importing.`
+      );
+    }
+  }
+
+  preMutationVerifiedBundles.set(bundle, {
+    preExistingSetCodes: new Set(Object.keys(state.sets)),
+    preExistingCardIds: new Set(Object.keys(state.importedCards)),
+  });
+
+  return () => {
+    preMutationVerifiedBundles.delete(bundle);
+  };
+}
+
 /**
  * Idempotent, non-destructive, resumable batch import of verified missing cards & approved metadata updates.
  * Never deletes existing cards, never merges unapproved uncertain matches, and never overwrites ManualWikiMapping.
@@ -3728,6 +3947,7 @@ export function executeCatalogImport(
   }
   importMutex = true;
   try {
+  const provenance = assertValidRuntimeImportProvenance(options);
   const resolvedStatePath = resolveStateFilePath(deps?.stateFilePath);
   const state = getActiveCatalogState(resolvedStatePath);
   const validation = validateCatalogImport(options, deps);
@@ -3755,100 +3975,68 @@ export function executeCatalogImport(
       ? batchKeys[batchKeys.length - 1]
       : null;
 
-  const provenanceRequested =
-    Boolean(options?.requireVerifiedBackup) ||
-    Boolean(options?.backupId) ||
-    Boolean(options?.backupSha256) ||
-    Boolean(options?.verifiedBackupBundle);
-
-  if (provenanceRequested) {
-    const cleanBackupId = String(options?.backupId || '').trim();
-    const cleanBackupSha = String(options?.backupSha256 || '').trim().toLowerCase();
-    if (!cleanBackupId || !/^[a-f0-9]{64}$/i.test(cleanBackupSha)) {
+  const bundle = provenance.bundle;
+  if (bundle.backupMode === 'targeted') {
+    const scopedSets = new Set(bundle.scope?.inspectedSetIds || []);
+    const scopedCards = new Set(bundle.scope?.inspectedCardIds || []);
+    const missingSets = (validation.plannedScope?.setCodes || []).filter((s) => !scopedSets.has(s));
+    const missingCards = (validation.plannedScope?.cardIds || []).filter((c) => !scopedCards.has(c));
+    if (missingSets.length > 0 || missingCards.length > 0) {
       throw new Error(
-        'Import refused: valid backupId and 64-character SHA-256 backupSha256 provenance are required.'
+        `Import refused: target documents fall outside signed targeted backup scope (${[
+          ...missingSets,
+          ...missingCards,
+        ]
+          .slice(0, 5)
+          .join(', ')}).`
       );
     }
-    const bundle = options?.verifiedBackupBundle;
-    if (options?.requireVerifiedBackup && !bundle) {
-      throw new Error(
-        `Import refused: verified pre-import backup bundle "${cleanBackupId}" was not provided.`
-      );
-    }
-    if (bundle) {
-      if (bundle.source !== 'runtime_overlay' || bundle.status !== 'complete') {
-        throw new Error(
-          'Import refused: pre-import backup must be a complete runtime_overlay backup.'
-        );
-      }
+  }
+  const backupSetsMap = new Map(bundle.collections.catalogSets.map((s) => [s.id, s.data]));
+  const backupCardsMap = new Map(bundle.collections.catalogCards.map((c) => [c.id, c.data]));
+  const preMutationVerified = preMutationVerifiedBundles.has(bundle);
+  if (!preMutationVerified) {
+    for (const setCode of validation.plannedScope?.setCodes || []) {
+      const currentSet = state.sets[setCode];
+      if (!currentSet) continue;
+      const backupSet = backupSetsMap.get(setCode);
       if (
-        bundle.backupId !== cleanBackupId ||
-        bundle.manifest?.payloadSha256?.toLowerCase() !== cleanBackupSha
+        !backupSet ||
+        computeRuntimeDocumentSha256(currentSet as unknown as Record<string, unknown>) !==
+          computeRuntimeDocumentSha256(backupSet)
       ) {
         throw new Error(
-          'Import refused: provided backupId/backupSha256 does not match verified backup bundle.'
+          `Import refused: backup "${provenance.backupId}" is stale for preexisting set "${setCode}". Create a fresh runtime backup before importing.`
         );
       }
-      if (bundle.backupMode === 'targeted') {
-        const scopedSets = new Set(bundle.scope?.inspectedSetIds || []);
-        const scopedCards = new Set(bundle.scope?.inspectedCardIds || []);
-        const missingSets = (validation.plannedScope?.setCodes || []).filter((s) => !scopedSets.has(s));
-        const missingCards = (validation.plannedScope?.cardIds || []).filter((c) => !scopedCards.has(c));
-        if (missingSets.length > 0 || missingCards.length > 0) {
-          throw new Error(
-            `Import refused: target documents fall outside signed targeted backup scope (${[
-              ...missingSets,
-              ...missingCards,
-            ]
-              .slice(0, 5)
-              .join(', ')}).`
-          );
-        }
-      }
-      const backupSetsMap = new Map(bundle.collections.catalogSets.map((s) => [s.id, s.data]));
-      const backupCardsMap = new Map(bundle.collections.catalogCards.map((c) => [c.id, c.data]));
-      for (const setCode of validation.plannedScope?.setCodes || []) {
-        const currentSet = state.sets[setCode];
-        if (!currentSet) continue;
-        const backupSet = backupSetsMap.get(setCode);
-        if (
-          !backupSet ||
-          computeRuntimeDocumentSha256(currentSet as unknown as Record<string, unknown>) !==
-            computeRuntimeDocumentSha256(backupSet)
-        ) {
-          throw new Error(
-            `Import refused: backup "${cleanBackupId}" is stale for preexisting set "${setCode}". Create a fresh runtime backup before importing.`
-          );
-        }
-      }
-      for (const cardId of validation.plannedScope?.cardIds || []) {
-        const currentCard = state.importedCards[cardId];
-        if (!currentCard) continue;
-        const backupCard = backupCardsMap.get(cardId);
-        if (
-          !backupCard ||
-          computeRuntimeDocumentSha256(currentCard as unknown as Record<string, unknown>) !==
-            computeRuntimeDocumentSha256(backupCard)
-        ) {
-          throw new Error(
-            `Import refused: backup "${cleanBackupId}" is stale for preexisting card "${cardId}". Create a fresh runtime backup before importing.`
-          );
-        }
+    }
+    for (const cardId of validation.plannedScope?.cardIds || []) {
+      const currentCard = state.importedCards[cardId];
+      if (!currentCard) continue;
+      const backupCard = backupCardsMap.get(cardId);
+      if (
+        !backupCard ||
+        computeRuntimeDocumentSha256(currentCard as unknown as Record<string, unknown>) !==
+          computeRuntimeDocumentSha256(backupCard)
+      ) {
+        throw new Error(
+          `Import refused: backup "${provenance.backupId}" is stale for preexisting card "${cardId}". Create a fresh runtime backup before importing.`
+        );
       }
     }
   }
 
-  const initiatedByUid = (options?.initiatedByUid || 'system').trim() || 'system';
+  const initiatedByUid = provenance.initiatedByUid;
   const batchJournal = beginImportBatchJournal(resolvedStatePath, {
     cursorBefore: options?.cursor ?? null,
     cursorAfter: nextCursor,
     plannedKeysCount: batchKeys.length,
     initiatedByUid,
     initiatedByEmail: options?.initiatedByEmail,
-    projectId: options?.projectId,
-    databaseId: options?.databaseId,
-    backupId: options?.backupId,
-    backupSha256: options?.backupSha256,
+    projectId: provenance.projectId,
+    databaseId: provenance.databaseId,
+    backupId: provenance.backupId,
+    backupSha256: provenance.backupSha256,
     roundIndex: options?.roundIndex,
     previousBatchId: options?.previousBatchId,
   });
@@ -4068,7 +4256,11 @@ export function executeCatalogImport(
     for (const code of touchedSets) {
       const s = state.sets[code];
       if (!s) continue;
-      updatedSetCodes.push(code);
+      if (!backupSetsMap.has(code)) {
+        createdSetCodes.push(code);
+      } else {
+        updatedSetCodes.push(code);
+      }
       if (!s.inBsDatabase) {
         s.inBsDatabase = true;
         addedSetsCount++;
@@ -4343,6 +4535,16 @@ export function reprocessCachedCatalogEntries(
     setCodes?: string[];
     discoveryKeys?: string[];
     autoImport?: boolean;
+    initiatedByUid?: string;
+    initiatedByEmail?: string;
+    backupId?: string;
+    backupSha256?: string;
+    requireVerifiedBackup?: boolean;
+    verifiedBackupBundle?: CatalogBackupBundle;
+    projectId?: string;
+    databaseId?: string;
+    roundIndex?: number;
+    previousBatchId?: string;
   },
   deps?: CatalogDependencies
 ): {
@@ -4353,6 +4555,10 @@ export function reprocessCachedCatalogEntries(
   importResult: ImportExecutionResult | null;
   overview: CatalogOverviewSummary;
 } {
+  const autoImport = options?.autoImport === true;
+  if (autoImport) {
+    assertValidRuntimeImportProvenance(options);
+  }
   const state = getActiveCatalogState(deps?.stateFilePath);
   const scopedSetCodes = options?.setCodes?.length
     ? new Set(options.setCodes.map((s) => normalizeSetCode(s)))
@@ -4504,8 +4710,24 @@ export function reprocessCachedCatalogEntries(
     { setCodes: options?.setCodes, discoveryKeys: options?.discoveryKeys },
     deps
   );
-  const importResult = options?.autoImport
-    ? executeCatalogImport({ setCodes: options?.setCodes, discoveryKeys: options?.discoveryKeys }, deps)
+  const importResult = autoImport
+    ? executeCatalogImport(
+        {
+          setCodes: options?.setCodes,
+          discoveryKeys: options?.discoveryKeys,
+          initiatedByUid: options?.initiatedByUid,
+          initiatedByEmail: options?.initiatedByEmail,
+          backupId: options?.backupId,
+          backupSha256: options?.backupSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: options?.verifiedBackupBundle,
+          projectId: options?.projectId,
+          databaseId: options?.databaseId,
+          roundIndex: options?.roundIndex,
+          previousBatchId: options?.previousBatchId,
+        },
+        deps
+      )
     : null;
 
   const overview = getCatalogOverview(deps);
@@ -4535,6 +4757,16 @@ export interface ReprocessOptions {
   rehydrateSynthetic?: boolean;
   batchSize?: number;
   cursor?: string | null;
+  initiatedByUid?: string;
+  initiatedByEmail?: string;
+  backupId?: string;
+  backupSha256?: string;
+  requireVerifiedBackup?: boolean;
+  verifiedBackupBundle?: CatalogBackupBundle;
+  projectId?: string;
+  databaseId?: string;
+  roundIndex?: number;
+  previousBatchId?: string;
 }
 
 /**
@@ -4557,9 +4789,17 @@ export async function reprocessAndRetryCatalogEntries(
   if (reprocessMutex) {
     throw new Error('Catalog reprocessing is already running. Wait for the current run to finish.');
   }
+  const autoImport = options?.autoImport === true;
+  const provenance = autoImport ? assertValidRuntimeImportProvenance(options) : null;
   reprocessMutex = true;
+  let releasePreMutationScope: (() => void) | null = null;
   try {
   const state = getActiveCatalogState(deps?.stateFilePath);
+  if (provenance) {
+    releasePreMutationScope = verifyAndTrackPreMutationBackupScope(state, provenance, {
+      setCodes: options?.setCodes,
+    });
+  }
   const batchFetchFn = deps?.batchFetchPagesFn || batchFetchWikiPages;
   const scopedSetCodes = options?.setCodes?.length
     ? new Set(options.setCodes.map((s) => normalizeSetCode(s)))
@@ -4572,7 +4812,6 @@ export async function reprocessAndRetryCatalogEntries(
   );
   const mode: CatalogRetrySummary['mode'] =
     options?.mode || (explicitKeys.length > 0 ? 'single' : 'recoverable');
-  const autoImport = options?.autoImport ?? true;
   const nowIso = new Date().toISOString();
 
   // Capture baseline diagnostics before retry
@@ -5034,7 +5273,22 @@ export async function reprocessAndRetryCatalogEntries(
     });
 
     if (keysToImport.length > 0) {
-      importResult = executeCatalogImport({ discoveryKeys: keysToImport }, deps);
+      importResult = executeCatalogImport(
+        {
+          discoveryKeys: keysToImport,
+          initiatedByUid: options?.initiatedByUid,
+          initiatedByEmail: options?.initiatedByEmail,
+          backupId: options?.backupId,
+          backupSha256: options?.backupSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: options?.verifiedBackupBundle,
+          projectId: options?.projectId,
+          databaseId: options?.databaseId,
+          roundIndex: options?.roundIndex,
+          previousBatchId: options?.previousBatchId,
+        },
+        deps
+      );
     } else {
       importResult = {
         addedSetsCount: 0,
@@ -5184,6 +5438,7 @@ export async function reprocessAndRetryCatalogEntries(
     diagnostics,
   };
   } finally {
+    releasePreMutationScope?.();
     reprocessMutex = false;
   }
 }

@@ -33,6 +33,7 @@ import {
   validateCatalogImport,
   type CatalogDependencies,
 } from '../server/catalogSyncService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import {
   buildDeterministicMappingKey,
   getDefaultValidationStateFile,
@@ -98,6 +99,21 @@ function makeBaselineCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsC
     isWikiLoaded: true,
     rulings: [],
     ...overrides,
+  };
+}
+
+async function createRuntimeImportOptions(stateFilePath: string, initiatedByUid = 'admin-owner-1') {
+  const backup = await createRuntimeCatalogBackup({
+    stateFilePath,
+    initiatedByUid,
+    saveToDisk: false,
+  });
+  return {
+    initiatedByUid,
+    backupId: backup.bundle.backupId,
+    backupSha256: backup.bundle.manifest.payloadSha256,
+    requireVerifiedBackup: true,
+    verifiedBackupBundle: backup.bundle,
   };
 }
 
@@ -345,12 +361,12 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     const kizunaEntry = cmp.entries.find((e) => e.card.cardNumber === 'BS72-084')!;
     setDiscoveredCardApproval(kizunaEntry.discoveryKey, true, deps);
 
-    const firstImport = executeCatalogImport({}, deps);
+    const firstImport = executeCatalogImport(await createRuntimeImportOptions(stateFile), deps);
     assert.ok(firstImport.addedCardsCount >= 3);
     assert.equal(firstImport.updatedMetadataCount, 1);
 
     // Repeat execution MUST be idempotent (0 duplicates added)
-    const secondImport = executeCatalogImport({}, deps);
+    const secondImport = executeCatalogImport(await createRuntimeImportOptions(stateFile), deps);
     assert.equal(secondImport.addedCardsCount, 0);
     assert.equal(secondImport.updatedMetadataCount, 0);
     assert.equal(secondImport.addedSetsCount, 0);
@@ -777,7 +793,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     assert.equal(px26Entry?.card.rarity, 'P');
     assert.equal(px28CatEntry?.classification, 'missing');
 
-    const importRes1 = executeCatalogImport({}, promoDeps);
+    const importRes1 = executeCatalogImport(await createRuntimeImportOptions(promoStateFile), promoDeps);
     assert.ok(importRes1.addedCardsCount >= 4, 'Imports PX25, artwork-less PX26, PX27, and category-sweep PX28 cards');
     assert.ok(
       importRes1.importedCards.some((c) => c.cardNumber === 'PX26-01' && c.setCode === 'PX26'),
@@ -785,7 +801,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     );
 
     // Repeat import is strictly idempotent
-    const importRes2 = executeCatalogImport({}, promoDeps);
+    const importRes2 = executeCatalogImport(await createRuntimeImportOptions(promoStateFile), promoDeps);
     assert.equal(importRes2.addedCardsCount, 0);
 
     // Scanning all remaining pending sets transitions coverageComplete to true when 0 pending/failed
@@ -979,7 +995,7 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     assert.ok(!validation.rejectedCards.some((r) => r.cardNumber === '26RBS01-001'), 'Japanese-name card in 26RBS01 passes validation');
     assert.ok(!validation.rejectedCards.some((r) => r.cardNumber === 'BS73-CP02'), 'Original vs Revival sharing BS73-CP02 passes validation');
 
-    const execRes = executeCatalogImport({}, deps);
+    const execRes = executeCatalogImport(await createRuntimeImportOptions(statePath), deps);
     assert.ok(execRes.importedCards.some((c) => c.cardNumber === 'PX26-06' && c.setCode === 'PX26'));
     assert.ok(execRes.importedCards.some((c) => c.cardNumber === 'BS73-CP02' && c.isRevival === false));
     assert.ok(execRes.importedCards.some((c) => c.cardNumber === '26RBS01-001' && /^[a-zA-Z0-9_-]{1,128}$/.test(c.id)));
@@ -1049,7 +1065,11 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
     assert.equal(missingIdDiag?.recoverable, false);
 
     const reprocessed = await reprocessAndRetryCatalogEntries(
-      { autoImport: true, rehydrateSynthetic: true },
+      {
+        autoImport: true,
+        rehydrateSynthetic: true,
+        ...(await createRuntimeImportOptions(stalePath)),
+      },
       staleDeps
     );
     assert.ok(reprocessed.recoveredToReadyCount >= 1);

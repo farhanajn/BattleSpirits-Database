@@ -32,6 +32,7 @@ import {
   reprocessAndRetryCatalogEntries,
 } from '../server/catalogSyncService.ts';
 import { runCatalogRepairBatch } from '../server/catalogRepairService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import {
   clearCloudQuotaCooldown,
   isFirestorePermissionError,
@@ -508,8 +509,21 @@ describe('Phase 1 Reliability & Security Hardening', () => {
         releaseReprocess = resolve;
       });
       const statePath2 = path.join(tmpDir, 'sync2.json');
+      const bkp2 = await createRuntimeCatalogBackup({
+        stateFilePath: statePath2,
+        initiatedByUid: 'admin-owner-1',
+        saveToDisk: false,
+      });
       const repairFirst = runCatalogRepairBatch(
-        { mode: 'all_incomplete', batchSize: 10 },
+        {
+          mode: 'all_incomplete',
+          batchSize: 10,
+          initiatedByUid: 'admin-owner-1',
+          backupId: bkp2.bundle.backupId,
+          backupSha256: bkp2.bundle.manifest.payloadSha256,
+          requireVerifiedBackup: true,
+          verifiedBackupBundle: bkp2.bundle,
+        },
         {
           publicCardsJsonPath: path.join(tmpDir, 'cards.json'),
           stateFilePath: statePath2,

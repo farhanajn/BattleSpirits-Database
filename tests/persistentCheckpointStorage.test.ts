@@ -27,6 +27,7 @@ import {
   type CatalogDependencies,
   type DiscoveredCardEntry,
 } from '../server/catalogSyncService.ts';
+import { createRuntimeCatalogBackup } from '../server/catalogBackupRollbackService.ts';
 import type { WikiPageBundle } from '../server/wikiService.ts';
 
 function makeCard(overrides: Partial<BattleSpiritsCard> & { id: string; cardNumber: string; name: string }): BattleSpiritsCard {
@@ -198,7 +199,7 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     assert.equal(Object.keys(loadCatalogScanState(stateFilePath).discoveredCards).length, 4);
   });
 
-  it('2 & 7. saves and resumes import cursor across <=250 batches and preserves imported cards across restart without rewriting monolithic state', () => {
+  it('2 & 7. saves and resumes import cursor across <=250 batches and preserves imported cards across restart without rewriting monolithic state', async () => {
     const dir = createTempDir();
     const stateFilePath = path.join(dir, 'catalog-sync-state.json');
     const layout = resolveStorageLayout(stateFilePath);
@@ -251,7 +252,22 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     const deps: CatalogDependencies = { stateFilePath, existingCardsProvider: () => [] };
     compareCatalogWithWiki(deps);
 
-    const batch1 = executeCatalogImport({ batchSize: 2 }, deps);
+    const bkp1 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const batch1 = executeCatalogImport(
+      {
+        batchSize: 2,
+        initiatedByUid: 'admin-1',
+        backupId: bkp1.bundle.backupId,
+        backupSha256: bkp1.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp1.bundle,
+      },
+      deps
+    );
     assert.equal(batch1.addedCardsCount, 2);
     assert.equal(batch1.remainingToImport, 3);
     assert.ok(batch1.nextCursor);
@@ -269,15 +285,44 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     assert.equal(restarted.importProgress?.lastCursor, batch1.nextCursor);
 
     // Resume using saved cursor
+    const bkp2 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
     const batch2 = executeCatalogImport(
-      { batchSize: 2, cursor: restarted.importProgress?.lastCursor },
+      {
+        batchSize: 2,
+        cursor: restarted.importProgress?.lastCursor,
+        initiatedByUid: 'admin-1',
+        backupId: bkp2.bundle.backupId,
+        backupSha256: bkp2.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp2.bundle,
+      },
       deps
     );
     assert.equal(batch2.addedCardsCount, 2);
     assert.equal(batch2.remainingToImport, 1);
     assert.ok(batch2.nextCursor);
 
-    const batch3 = executeCatalogImport({ batchSize: 2, cursor: batch2.nextCursor }, deps);
+    const bkp3 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const batch3 = executeCatalogImport(
+      {
+        batchSize: 2,
+        cursor: batch2.nextCursor,
+        initiatedByUid: 'admin-1',
+        backupId: bkp3.bundle.backupId,
+        backupSha256: bkp3.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp3.bundle,
+      },
+      deps
+    );
     assert.equal(batch3.addedCardsCount, 1);
     assert.equal(batch3.remainingToImport, 0);
     assert.equal(batch3.nextCursor, null);
@@ -289,7 +334,7 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     assert.equal(finalState.importProgress?.inProgress, false);
   });
 
-  it('3. recovers cleanly after a simulated interrupted mid-batch crash without losing committed progress or duplicating records', () => {
+  it('3. recovers cleanly after a simulated interrupted mid-batch crash without losing committed progress or duplicating records', async () => {
     const dir = createTempDir();
     const stateFilePath = path.join(dir, 'catalog-sync-state.json');
     const layout = resolveStorageLayout(stateFilePath);
@@ -312,7 +357,22 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     compareCatalogWithWiki(deps);
 
     // Commit batch 1 cleanly (2 cards)
-    const batch1 = executeCatalogImport({ batchSize: 2 }, deps);
+    const bkp1 = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
+    const batch1 = executeCatalogImport(
+      {
+        batchSize: 2,
+        initiatedByUid: 'admin-1',
+        backupId: bkp1.bundle.backupId,
+        backupSha256: bkp1.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkp1.bundle,
+      },
+      deps
+    );
     assert.equal(batch1.addedCardsCount, 2);
     const committedCursor = batch1.nextCursor;
     assert.ok(committedCursor);
@@ -358,8 +418,21 @@ describe('Persistent, Chunked & Crash-Recoverable Catalog Checkpoint Storage', (
     );
 
     // Resume from restored cursor
+    const bkpResume = await createRuntimeCatalogBackup({
+      stateFilePath,
+      initiatedByUid: 'admin-1',
+      saveToDisk: false,
+    });
     const resumed = executeCatalogImport(
-      { batchSize: 10, cursor: recovered.importProgress?.lastCursor },
+      {
+        batchSize: 10,
+        cursor: recovered.importProgress?.lastCursor,
+        initiatedByUid: 'admin-1',
+        backupId: bkpResume.bundle.backupId,
+        backupSha256: bkpResume.bundle.manifest.payloadSha256,
+        requireVerifiedBackup: true,
+        verifiedBackupBundle: bkpResume.bundle,
+      },
       deps
     );
     assert.equal(resumed.addedCardsCount, 1, 'Only remaining card bs92-004 is imported cleanly');

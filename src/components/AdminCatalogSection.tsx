@@ -50,9 +50,11 @@ import {
   createEmptyAdminCatalogProvenanceState,
   extractVerifiedBackupProvenance,
   getSelectiveRollbackReadinessStatus,
+  resolveBackupProvenanceForBatch,
   retainBatchManifestRecord,
   retainRollbackAuditRecord,
 } from '../utils/catalogBackupProvenance';
+import { sanitizeCatalogDocumentId, sanitizeCatalogSetCodeId } from '../utils/catalogDocumentId';
 import {
   downloadBackupBundleJson,
   loadPersistedCatalogBackupState,
@@ -633,7 +635,18 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     if (!expanded || !isAdminCloud) return;
     let cancelled = false;
     void loadPersistedCatalogBackupState().then(async (snapshot) => {
-      if (cancelled || !snapshot.indexedDbAvailable) return;
+      if (cancelled) return;
+      if (!snapshot.indexedDbAvailable) {
+        const msg =
+          'IndexedDB browser storage is unavailable or blocked — selective rollback and durable backup persistence are disabled until browser storage is restored.';
+        setProvenanceState((prev) => ({
+          ...prev,
+          indexedDbAvailable: false,
+          indexedDbError: msg,
+        }));
+        onNotify?.(`Warning: ${msg}`);
+        return;
+      }
       const verifiedBundles: CatalogBackupBundle[] = [];
       let latestRuntime: VerifiedCatalogBackupProvenance | null = null;
       let latestFirestore: VerifiedCatalogBackupProvenance | null = null;
@@ -683,13 +696,15 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           rollbackAudits,
           batchPersistenceErrors: prev.batchPersistenceErrors || {},
           lastAuditPersistenceError: prev.lastAuditPersistenceError ?? null,
+          indexedDbAvailable: true,
+          indexedDbError: null,
         };
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [expanded, isAdminCloud]);
+  }, [expanded, isAdminCloud, onNotify]);
 
   // Rehydrate Firestore validation records into server state on admin open
   useEffect(() => {
@@ -928,19 +943,34 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   const handleRunRepairBatch = async (mode: RepairModeOption) => {
     setRepairBusy(true);
     try {
+      const runtimeBackup = await createAndPersistRuntimeBackup();
+      if (runtimeBackup.idbPersisted === false) {
+        throw new Error(
+          runtimeBackup.idbPersistError ||
+            'Runtime backup failed IndexedDB persistence; repair stopped to protect rollback safety.'
+        );
+      }
+      const runtimeBackupFields = buildImportBackupProvenanceFields(runtimeBackup);
       const res = await adminFetch('/api/admin/catalog/repair', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode,
           batchSize: 120,
-          updatePublicCardsJson: true,
+          updatePublicCardsJson: false,
           autoImportRecovered: mode === 'reprocess_rejected',
+          ...runtimeBackupFields,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Repair batch failed');
       if (data.repairState) setRepairState(data.repairState);
+      if (data.reprocessResult?.importResult?.batchManifest) {
+        await persistBatchManifestRecord(
+          data.reprocessResult.importResult.batchManifest,
+          'runtime_overlay'
+        );
+      }
       const updatedBatch: BattleSpiritsCard[] = Array.isArray(data.updatedCards)
         ? data.updatedCards
         : [];
@@ -967,9 +997,16 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     if (!isAdminCloud || !currentUser || repairedBatchCards.length === 0) return;
     setRepairBusy(true);
     try {
-      const cloudMsg = await syncAdditionsWithCloud([], repairedBatchCards);
+      const { provenance: ensuredBackup, sessionCache } =
+        await ensureVerifiedFirestoreBackupForScope([], repairedBatchCards);
+      const cloudRes = await syncAdditionsWithCloud([], repairedBatchCards, {
+        sessionCache,
+        firestoreVerifiedBackup: ensuredBackup,
+        expectedBackupScope:
+          ensuredBackup.backupMode === 'targeted' ? ensuredBackup.scope : undefined,
+      });
       setRepairedBatchCards([]);
-      onNotify?.(`Repaired batch synced${cloudMsg}`);
+      onNotify?.(`Repaired batch synced${cloudRes.message}`);
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Failed to sync repaired cards to Cloud');
     } finally {
@@ -1442,8 +1479,104 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     }
   };
 
+  const doesBackupCoverAdditions = (
+    backup: VerifiedCatalogBackupProvenance | null | undefined,
+    setsToCheck: ProductSet[],
+    cardsToCheck: BattleSpiritsCard[]
+  ): boolean => {
+    if (!backup || backup.target !== 'firestore' || backup.idbPersisted === false) {
+      return false;
+    }
+    if (backup.backupMode !== 'targeted') {
+      return Boolean(backup.bundle && backup.bundle.status === 'complete');
+    }
+    if (!backup.scope) return false;
+    const scopedSets = new Set(backup.scope.inspectedSetIds);
+    const scopedCards = new Set(backup.scope.inspectedCardIds);
+    for (const s of setsToCheck) {
+      const safeCode = sanitizeCatalogSetCodeId(String(s.setCode || '').trim(), 'set', 48);
+      if (!scopedSets.has(safeCode)) return false;
+    }
+    for (const c of cardsToCheck) {
+      const rawCardNumber = String(c.cardNumber || '').trim();
+      const rawSetCode = String(c.setCode || 'WIKI').trim();
+      const fallbackSeed = `${rawSetCode || 'card'}-${rawCardNumber || 'unknown'}`;
+      const safeId = sanitizeCatalogDocumentId(
+        String(c.id || '').trim() || fallbackSeed,
+        fallbackSeed,
+        128
+      );
+      if (!scopedCards.has(safeId)) return false;
+    }
+    return true;
+  };
+
+  const ensureVerifiedFirestoreBackupForScope = async (
+    setsToCheck: ProductSet[],
+    cardsToCheck: BattleSpiritsCard[],
+    existingBackup?: VerifiedCatalogBackupProvenance | null,
+    existingSession?: CatalogCloudSyncSessionCache
+  ): Promise<{
+    provenance: VerifiedCatalogBackupProvenance;
+    sessionCache?: CatalogCloudSyncSessionCache;
+  }> => {
+    if (provenanceState.indexedDbAvailable === false) {
+      throw new Error(
+        provenanceState.indexedDbError ||
+          'IndexedDB browser storage is unavailable — cannot verify durable Firestore backup before cloud sync.'
+      );
+    }
+    const candidate = existingBackup ?? provenanceState.firestoreVerifiedBackup;
+    if (candidate && doesBackupCoverAdditions(candidate, setsToCheck, cardsToCheck)) {
+      return {
+        provenance: candidate,
+        sessionCache:
+          existingSession ?? targetedSessionCachesRef.current.get(candidate.backupId),
+      };
+    }
+    if (isCloudWriteCooldownActive()) {
+      throw new Error(
+        'Firestore quota cooldown active — cannot create required targeted pre-sync backup.'
+      );
+    }
+    const targetSetCodes = Array.from(
+      new Set([
+        ...parseTargetedSetCodesInput(targetedSetCodesInput),
+        ...setsToCheck.map((s) => s.setCode),
+        ...cardsToCheck.map((c) => c.setCode),
+      ].filter(Boolean))
+    );
+    const setCodes = Array.from(
+      new Set([
+        ...targetSetCodes,
+        ...setsToCheck.map((s) => s.setCode),
+        ...cardsToCheck.map((c) => c.setCode),
+      ].filter(Boolean))
+    );
+    const cardIds = Array.from(new Set(cardsToCheck.map((c) => c.id).filter(Boolean)));
+    const created = await createAndPersistTargetedFirestoreBackup(
+      cardIds.length > 0 || setCodes.length > 0
+        ? { targetSetCodes, setCodes, cardIds }
+        : undefined
+    );
+    if (created.provenance.idbPersisted === false) {
+      throw new Error(
+        created.provenance.idbPersistError ||
+          'Targeted Firestore backup failed IndexedDB persistence — cloud sync blocked to protect rollback readiness.'
+      );
+    }
+    return { provenance: created.provenance, sessionCache: created.sessionCache };
+  };
+
   const handleExecuteSelectiveFirestoreRollback = async () => {
     if (!isAdminCloud || !currentUser || rollbackBusy) return;
+    if (provenanceState.indexedDbAvailable === false) {
+      onNotify?.(
+        provenanceState.indexedDbError ||
+          'IndexedDB storage is unavailable — selective rollback is blocked.'
+      );
+      return;
+    }
     const targetBatch =
       (selectedRollbackBatchId
         ? provenanceState.firestoreBatchManifests.find((m) => m.batchId === selectedRollbackBatchId)
@@ -1453,13 +1586,22 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       return;
     }
 
-    const activeFirestoreBackup = provenanceState.firestoreVerifiedBackup;
-    const matchingBackup =
-      (activeFirestoreBackup && activeFirestoreBackup.backupId === targetBatch.backupId
-        ? activeFirestoreBackup.bundle
-        : storedBackups.find(
-            (b) => b.source === 'firestore' && b.backupId === targetBatch.backupId
-          )) ?? activeFirestoreBackup?.bundle;
+    const matchedProvenance = resolveBackupProvenanceForBatch(
+      provenanceState,
+      'firestore',
+      targetBatch,
+      storedBackups
+    );
+    if (
+      !matchedProvenance ||
+      matchedProvenance.backupId !== targetBatch.backupId ||
+      matchedProvenance.idbPersisted === false
+    ) {
+      onNotify?.(
+        `Verified backup matching batch ${targetBatch.batchId} (${targetBatch.backupId || 'unknown'}) is not available or failed IndexedDB persistence.`
+      );
+      return;
+    }
 
     setRollbackBusy(true);
     try {
@@ -1473,7 +1615,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         batchManifest: targetBatch,
         requestedCardIds: [...targetBatch.createdCardIds, ...targetBatch.updatedCardIds],
         requestedSetCodes: [...targetBatch.createdSetCodes, ...targetBatch.updatedSetCodes],
-        backup: matchingBackup,
+        backup: matchedProvenance.bundle,
         confirmation: rollbackConfirmPhrase.trim(),
         confirmationBatchId: rollbackConfirmBatchId.trim(),
         onAuditRecord: async (rec) => {
@@ -1487,6 +1629,20 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           }));
         },
       });
+      if (audit.status === 'completed' || audit.status === 'already_rolled_back') {
+        const updatedManifest = {
+          ...targetBatch,
+          status: 'rolled_back' as const,
+          rolledBackAt: audit.timestamp,
+          rollbackId: audit.rollbackId,
+        };
+        const manifestPersisted = await persistBatchManifestRecord(updatedManifest, 'firestore');
+        if (!manifestPersisted) {
+          onNotify?.(
+            `Warning: rollback ${audit.rollbackId} completed in Firestore, but saving rolled_back status for batch ${targetBatch.batchId} to IndexedDB failed.`
+          );
+        }
+      }
       setRollbackConfirmBatchId('');
       setRollbackConfirmPhrase('');
       onNotify?.(
@@ -1519,19 +1675,29 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     if (isCloudWriteCooldownActive()) {
       return { message: ' (saved locally; Cloud sync paused due to Firestore quota cooldown)' };
     }
+    if (provenanceState.indexedDbAvailable === false) {
+      return {
+        message:
+          ' (saved locally; Cloud sync refused because IndexedDB backup storage is unavailable)',
+      };
+    }
     const activeFirestoreBackup =
       syncOptions && 'firestoreVerifiedBackup' in syncOptions
         ? syncOptions.firestoreVerifiedBackup ?? null
         : provenanceState.firestoreVerifiedBackup;
+    if (!activeFirestoreBackup || activeFirestoreBackup.idbPersisted === false) {
+      const msg =
+        activeFirestoreBackup?.idbPersistError ||
+        'Verified pre-sync Firestore backup persisted in IndexedDB is required before Cloud sync.';
+      return { message: ` (saved locally; Cloud sync refused: ${msg})` };
+    }
     const backupFields = buildCloudSyncBackupProvenanceFields(activeFirestoreBackup);
     const expectedBackupScope =
       syncOptions?.expectedBackupScope ??
-      (activeFirestoreBackup?.backupMode === 'targeted' ? activeFirestoreBackup.scope : undefined);
+      (activeFirestoreBackup.backupMode === 'targeted' ? activeFirestoreBackup.scope : undefined);
     const cachedTargetedSession =
       syncOptions?.sessionCache ??
-      (activeFirestoreBackup?.backupId
-        ? targetedSessionCachesRef.current.get(activeFirestoreBackup.backupId)
-        : undefined);
+      targetedSessionCachesRef.current.get(activeFirestoreBackup.backupId);
     try {
       const synced = await publishCatalogAdditionsToFirestore(
         currentUser.uid,
@@ -1541,6 +1707,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           sessionCache: cachedTargetedSession,
           skipExistingOverwrite: syncOptions?.skipExistingOverwrite,
           expectedBackupScope,
+          verifiedBackupBundle: activeFirestoreBackup.bundle,
+          idbPersisted: activeFirestoreBackup.idbPersisted,
+          roundIndex: syncOptions?.roundIndex,
+          previousBatchId: syncOptions?.previousBatchId,
           ...backupFields,
         }
       );
@@ -1611,6 +1781,14 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     batchSize?: number;
     cursor?: string | null;
   }) => {
+    const runtimeBackup = await createAndPersistRuntimeBackup();
+    if (runtimeBackup.idbPersisted === false) {
+      throw new Error(
+        runtimeBackup.idbPersistError ||
+          'Runtime backup failed IndexedDB persistence; reprocess auto-import stopped to protect rollback safety.'
+      );
+    }
+    const runtimeBackupFields = buildImportBackupProvenanceFields(runtimeBackup);
     const res = await adminFetch('/api/admin/catalog/reprocess', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1618,6 +1796,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         autoImport: true,
         rehydrateSynthetic: true,
         ...payload,
+        ...runtimeBackupFields,
       }),
     });
     const data = await res.json();
@@ -1672,7 +1851,18 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     const remainingKeySet = new Set(nextRejected.map((r) => r.discoveryKey));
     setSelectedReviewKeys((prev) => prev.filter((k) => remainingKeySet.has(k)));
 
-    const cloudRes = await syncAdditionsWithCloud(importedSets, importedCards);
+    let cloudRes: { message: string; batchId?: string } = { message: '' };
+    if ((importedSets.length > 0 || importedCards.length > 0) && isAdminCloud && !isCloudWriteCooldownActive()) {
+      const ensured = await ensureVerifiedFirestoreBackupForScope(importedSets, importedCards);
+      cloudRes = await syncAdditionsWithCloud(importedSets, importedCards, {
+        sessionCache: ensured.sessionCache,
+        firestoreVerifiedBackup: ensured.provenance,
+        expectedBackupScope:
+          ensured.provenance.backupMode === 'targeted' ? ensured.provenance.scope : undefined,
+      });
+    } else if (importedSets.length > 0 || importedCards.length > 0) {
+      cloudRes = await syncAdditionsWithCloud(importedSets, importedCards);
+    }
     if (summary) {
       onNotify?.(
         `Reprocessed ${summary.reprocessedCount} entries · Resolved ${summary.resolvedCount} (${summary.importedCount} imported, ${summary.matchedExistingCount} matched existing, ${summary.extractedFromSetPagesCount} sets reconciled, ${summary.nonCardExcludedCount} non-card excluded) · ${summary.stillRecoverableCount} still recoverable${cloudRes.message}`
@@ -1737,17 +1927,36 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     const explicitSetCodes =
       setCodes && setCodes.length > 0 ? setCodes : parseTargetedSetCodesInput(targetedSetCodesInput);
     if (explicitSetCodes.length === 1) setImportingSetCode(explicitSetCodes[0]);
-    const activeFirestoreBackup = provenanceState.firestoreVerifiedBackup;
+    let activeFirestoreBackup = provenanceState.firestoreVerifiedBackup;
+    let activeFirestoreSession = activeFirestoreBackup?.backupId
+      ? targetedSessionCachesRef.current.get(activeFirestoreBackup.backupId)
+      : undefined;
     try {
-      let runtimeBackup = provenanceState.runtimeVerifiedBackup;
-      if (!runtimeBackup) {
-        runtimeBackup = await createAndPersistRuntimeBackup();
-      }
+      const runtimeBackup = await createAndPersistRuntimeBackup();
       if (runtimeBackup.idbPersisted === false) {
         throw new Error(
           runtimeBackup.idbPersistError ||
             'Runtime backup failed IndexedDB persistence; import stopped to protect rollback safety.'
         );
+      }
+      if (
+        isAdminCloud &&
+        !isCloudWriteCooldownActive() &&
+        (!activeFirestoreBackup || activeFirestoreBackup.idbPersisted === false)
+      ) {
+        const ensuredPre = await createAndPersistTargetedFirestoreBackup(
+          explicitSetCodes.length > 0
+            ? { targetSetCodes: explicitSetCodes, setCodes: explicitSetCodes, cardIds: [] }
+            : undefined
+        );
+        if (ensuredPre.provenance.idbPersisted === false) {
+          throw new Error(
+            ensuredPre.provenance.idbPersistError ||
+              'Firestore backup failed IndexedDB persistence; import stopped to protect rollback safety.'
+          );
+        }
+        activeFirestoreBackup = ensuredPre.provenance;
+        activeFirestoreSession = ensuredPre.sessionCache;
       }
       const runtimeBackupFields = buildImportBackupProvenanceFields(runtimeBackup);
       const res = await adminFetch('/api/admin/catalog/import', {
@@ -1785,8 +1994,28 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         });
       }
 
+      if (
+        (importedSets.length > 0 || importedCards.length > 0) &&
+        isAdminCloud &&
+        !isCloudWriteCooldownActive()
+      ) {
+        const ensured = await ensureVerifiedFirestoreBackupForScope(
+          importedSets,
+          importedCards,
+          activeFirestoreBackup,
+          activeFirestoreSession
+        );
+        activeFirestoreBackup = ensured.provenance;
+        activeFirestoreSession = ensured.sessionCache;
+      }
+
       const cloudRes = await syncAdditionsWithCloud(importedSets, importedCards, {
+        sessionCache: activeFirestoreSession,
         firestoreVerifiedBackup: activeFirestoreBackup,
+        expectedBackupScope:
+          activeFirestoreBackup?.backupMode === 'targeted'
+            ? activeFirestoreBackup.scope
+            : undefined,
       });
 
       const remMsg =
@@ -1831,9 +2060,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           );
           break;
         }
-        if (round > 0 || !currentRuntimeBackup) {
-          currentRuntimeBackup = await createAndPersistRuntimeBackup();
-        }
+        currentRuntimeBackup = await createAndPersistRuntimeBackup();
         if (currentRuntimeBackup.idbPersisted === false) {
           throw new Error(
             currentRuntimeBackup.idbPersistError ||
@@ -1871,7 +2098,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           onCatalogImported?.(importedSets, importedCards);
           invalidatePublishedCatalogCache();
 
-          if (round > 0 && currentFirestoreBackup && !isCloudWriteCooldownActive()) {
+          if (isAdminCloud && !isCloudWriteCooldownActive()) {
             const roundTargetSetCodes = Array.from(
               new Set([
                 ...scopedSetCodes,
@@ -1952,11 +2179,6 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   const handleSyncAllImportedToCloud = async () => {
     if (!isAdminCloud || !currentUser) return;
     setCatalogBusy(true);
-    const activeFirestoreBackup = provenanceState.firestoreVerifiedBackup;
-    const backupFields = buildCloudSyncBackupProvenanceFields(activeFirestoreBackup);
-    const sessionCache = activeFirestoreBackup?.backupId
-      ? targetedSessionCachesRef.current.get(activeFirestoreBackup.backupId)
-      : undefined;
     try {
       const res = await fetch('/api/catalog/imported');
       const data = await res.json();
@@ -1967,15 +2189,20 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         onNotify?.('No imported sets or cards yet to sync to Firestore');
         return;
       }
+      const { provenance: verifiedFirestoreBackup, sessionCache } =
+        await ensureVerifiedFirestoreBackupForScope(importedSets, importedCards);
+      const backupFields = buildCloudSyncBackupProvenanceFields(verifiedFirestoreBackup);
       const synced = await publishCatalogAdditionsToFirestore(
         currentUser.uid,
         importedSets,
         importedCards,
         {
           ...backupFields,
+          verifiedBackupBundle: verifiedFirestoreBackup.bundle,
+          idbPersisted: verifiedFirestoreBackup.idbPersisted,
           expectedBackupScope:
-            activeFirestoreBackup?.backupMode === 'targeted'
-              ? activeFirestoreBackup.scope
+            verifiedFirestoreBackup.backupMode === 'targeted'
+              ? verifiedFirestoreBackup.scope
               : undefined,
           sessionCache,
         }
@@ -2491,12 +2718,15 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   '';
                 const runtimeReadiness = getSelectiveRollbackReadinessStatus(
                   provenanceState,
-                  'runtime_overlay'
+                  'runtime_overlay',
+                  undefined,
+                  storedBackups
                 );
                 const cloudReadiness = getSelectiveRollbackReadinessStatus(
                   provenanceState,
                   'firestore',
-                  activeBatchId || undefined
+                  activeBatchId || undefined,
+                  storedBackups
                 );
                 const activeBatch = cloudReadiness.latestManifest;
                 const firestoreBackups = storedBackups.filter((b) => b.source === 'firestore');
@@ -2508,6 +2738,21 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
                 return (
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-3">
+                    {provenanceState.indexedDbAvailable === false && (
+                      <div
+                        role="alert"
+                        className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-950 text-[11px] space-y-0.5"
+                      >
+                        <div className="font-semibold">
+                          IndexedDB Unavailable — Rollback Persistence Disabled
+                        </div>
+                        <div>
+                          {provenanceState.indexedDbError ||
+                            'Browser IndexedDB storage could not be initialized. Download backup JSON files and restore browser storage before executing selective rollbacks.'}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-slate-900">
                         Targeted Backup, IndexedDB Provenance &amp; Selective Rollback
