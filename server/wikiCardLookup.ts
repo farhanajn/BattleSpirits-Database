@@ -102,7 +102,9 @@ function normalizeCardCodeStemForConflict(raw: string): string {
   const withoutSide = withoutParen
     .replace(/[-_]([AB])$/i, '')
     .replace(/^([A-Z0-9]+-[A-Z]*\d+)[AB]$/i, '$1');
-  return withoutSide.replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2');
+  return withoutSide
+    .replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2')
+    .replace(/^([A-Z]+)0+(\d+[A-Z]*)$/i, '$1$2');
 }
 
 export function doesFileCardNumberConflict(
@@ -128,8 +130,13 @@ export function doesFileCardNumberConflict(
     .filter(Boolean);
   if (stems.length === 0) return false;
 
-  // Reject if every embedded card code in the filename points to a different card number
-  if (!stems.some((s) => s === expectedStem)) {
+  const expectedHasDash = expectedStem.includes('-');
+  // Reject if every embedded card code in the filename points to a different card number.
+  // For prefixless campaign/promo numbers (e.g. "CP01"), allow set-prefixed filenames like "BS45-CP01.jpg".
+  const hasMatch = stems.some(
+    (s) => s === expectedStem || (!expectedHasDash && s.endsWith(`-${expectedStem}`))
+  );
+  if (!hasMatch) {
     return true;
   }
 

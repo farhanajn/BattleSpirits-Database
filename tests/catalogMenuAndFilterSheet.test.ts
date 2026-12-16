@@ -262,9 +262,49 @@ test('FilterControls and FilterSheet retain Attribute Color filters, render new 
   assert.equal(html.includes('>5-6<'), false, 'Legacy 5-6 bracket must be removed');
   assert.equal(html.includes('>7+<'), false, 'Legacy 7+ bracket must be removed');
 
-  // Filter category search input & category markers exist
-  assert.ok(html.includes('id="filter-category-search"'));
+  // Filter category search input & category markers exist (mobile sheet uses mobile- prefix to prevent duplicate DOM IDs)
+  assert.ok(html.includes('id="mobile-filter-category-search"'));
   assert.ok(html.includes('data-filter-category="set"'));
   assert.ok(html.includes('data-filter-category="cost"'));
   assert.ok(html.includes('data-filter-category="color"'));
 });
+
+test('Desktop FilterControls and mobile FilterSheet use distinct #filter-set vs #mobile-filter-set IDs and show format-scoped set counts', () => {
+  const sampleSets = PRODUCT_SETS.slice(0, 6).map((s) => ({
+    setCode: s.setCode,
+    name: s.name,
+    category: s.category,
+  }));
+
+  const desktopHtml = renderToStaticMarkup(
+    React.createElement(FilterControls, {
+      filters: INITIAL_FILTER_STATE,
+      availableSets: sampleSets,
+      availableFamilies: ['Terra Dragon'],
+      availableKeywords: ['Awaken'],
+      onChange: () => {},
+      onReset: () => {},
+    })
+  );
+  assert.ok(desktopHtml.includes('id="filter-category-search"'));
+  assert.ok(desktopHtml.includes('id="filter-set"'));
+  assert.equal(desktopHtml.includes('id="mobile-filter-set"'), false);
+  assert.ok(desktopHtml.includes('6 sets'));
+
+  const mobileHtml = renderToStaticMarkup(
+    React.createElement(FilterSheet, {
+      open: true,
+      resultCount: 10,
+      onClose: () => {},
+      filters: INITIAL_FILTER_STATE,
+      availableSets: sampleSets,
+      availableFamilies: ['Terra Dragon'],
+      availableKeywords: ['Awaken'],
+      onChange: () => {},
+      onReset: () => {},
+    })
+  );
+  assert.ok(mobileHtml.includes('id="mobile-filter-set"'));
+  assert.equal(mobileHtml.includes('id="filter-set"'), false);
+});
+

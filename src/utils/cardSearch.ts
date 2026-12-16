@@ -58,6 +58,8 @@ export interface CardSearchIndexEntry {
   cardNumberNorm: string;
   cardNumberCompact: string;
   cardNumberNoDash: string;
+  cardIdNorm: string;
+  cardIdNoDash: string;
   setCodeNorm: string;
   setNameField: NormalizedSearchField;
   metadataField: NormalizedSearchField;
@@ -348,6 +350,8 @@ export function buildCardSearchIndexEntry(
   const cardNumberNorm = normalizeCardNumber(card.cardNumber || '');
   const cardNumberCompact = compactCardNumber(card.cardNumber || '');
   const cardNumberNoDash = cardNumberNorm.replace(/[^A-Z0-9]/g, '');
+  const cardIdNorm = (card.id || '').trim().toUpperCase().replace(/\s+/g, '');
+  const cardIdNoDash = cardIdNorm.replace(/[^A-Z0-9]/g, '');
   const setCodeNorm = normalizeSetIdentifier(card.setCode || '');
 
   const setNameCombined = [
@@ -386,6 +390,8 @@ export function buildCardSearchIndexEntry(
     cardNumberNorm,
     cardNumberCompact,
     cardNumberNoDash,
+    cardIdNorm,
+    cardIdNoDash,
     setCodeNorm,
     setNameField,
     metadataField,
@@ -418,6 +424,7 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
   const cardNumberQueryNoDash = cardNumberQueryNorm.replace(/[^A-Z0-9]/g, '');
   const looksLikeCardNumberQuery =
     /^[A-Z0-9]{1,8}-[A-Z0-9()]+$/i.test(cardNumberQueryNorm) ||
+    (/^[A-Z0-9]{1,8}(?:-[A-Z0-9()]+){2,4}$/i.test(cardNumberQueryNorm) && /\d/.test(cardNumberQueryNorm)) ||
     /^(?:PX|EX|TK|BS|SD|CB|BSC|PB|PC)\d{2,4}[A-Z0-9]*$/i.test(cardNumberQueryNorm);
 
   const parsed: ParsedSearchQuery = {
@@ -656,6 +663,22 @@ export function evaluateCardSearchMatch(
     };
   }
 
+  // Exact card ID match (e.g. "bs45-cp01", "26rbs01-26rbs01-001", "rp26-std-rp26-06")
+  const exactCardIdMatch =
+    Boolean(idx.cardIdNorm) &&
+    (idx.cardIdNorm === pq.cardNumberQueryNorm ||
+      (pq.cardNumberQueryNoDash.length >= 4 &&
+        /\d/.test(pq.cardNumberQueryNoDash) &&
+        idx.cardIdNoDash === pq.cardNumberQueryNoDash));
+
+  if (exactCardIdMatch) {
+    return {
+      matched: true,
+      score: 970_000 + (card.isRevival ? 0 : 100),
+      tier: 'exact_card_number',
+    };
+  }
+
   // 1. Primary card name (Tier 1: Exact, Tier 3: Begins With, Tier 4: Contains)
   const primaryScore = scoreFieldMatch(idx.primaryName, pq, true);
   if (primaryScore > 0) {
@@ -724,14 +747,20 @@ export function evaluateCardSearchMatch(
     return { matched: false, score: 0 };
   }
 
-  // Card number prefix match (e.g., "BS01-00" or "BS45-RV", NEVER zero-stripped compact startsWith
-  // which would turn "BS01-001" -> "BS01-1" and falsely match "BS01-010").
+  // Card number / card ID prefix match (e.g., "BS01-00", "BS45-RV", "bs45-cp", "rp26-std-"),
+  // NEVER zero-stripped compact startsWith which would turn "BS01-001" -> "BS01-1" and falsely match "BS01-010".
   if (pq.looksLikeCardNumberQuery) {
     if (
-      idx.cardNumberNorm &&
-      (idx.cardNumberNorm.startsWith(pq.cardNumberQueryNorm) ||
-        (pq.cardNumberQueryNoDash.length >= 4 &&
-          idx.cardNumberNoDash.startsWith(pq.cardNumberQueryNoDash)))
+      (idx.cardNumberNorm &&
+        (idx.cardNumberNorm.startsWith(pq.cardNumberQueryNorm) ||
+          (pq.cardNumberQueryNoDash.length >= 4 &&
+            idx.cardNumberNoDash.startsWith(pq.cardNumberQueryNoDash)))) ||
+      (idx.cardIdNorm &&
+        pq.cardNumberQueryNorm.length >= 4 &&
+        /\d/.test(pq.cardNumberQueryNorm) &&
+        (idx.cardIdNorm.startsWith(pq.cardNumberQueryNorm) ||
+          (pq.cardNumberQueryNoDash.length >= 5 &&
+            idx.cardIdNoDash.startsWith(pq.cardNumberQueryNoDash))))
     ) {
       return { matched: true, score: 190_000, tier: 'metadata_match' };
     }

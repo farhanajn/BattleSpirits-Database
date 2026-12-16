@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   SlidersHorizontal,
@@ -1830,6 +1830,8 @@ export default function App({
     }
     return decks[0]?.id || 'deck-std-genesis-pulse';
   });
+  const activeDeckIdRef = useRef<string>(activeDeckId);
+  activeDeckIdRef.current = activeDeckId;
 
   // Sync activeTab + filters to URL query string so refreshing stays on the exact view/filters
   useEffect(() => {
@@ -2025,7 +2027,7 @@ export default function App({
 
               if (mergedDecks.length > 0) {
                 setDecks(mergedDecks);
-                if (!mergedDecks.some((d) => d.id === activeDeckId)) {
+                if (!mergedDecks.some((d) => d.id === activeDeckIdRef.current)) {
                   setActiveDeckId(mergedDecks[0].id);
                 }
               }
@@ -2492,29 +2494,33 @@ export default function App({
   const activeDeckTotal = activeDeckSummary.rawTotalCards;
 
   const updateFilters = useCallback(
-    (next: FilterState) => {
-      if (next.format !== filters.format) {
-        let resolvedSetCode = next.setCode;
-        if (resolvedSetCode !== 'All') {
-          const matchedSet =
-            indexedSetDirectory.byCode.get(resolvedSetCode.toUpperCase()) ||
-            indexedSetDirectory.byCode.get(normalizeSetCodeForClient(resolvedSetCode));
-          if (!matchedSet || !matchesFormatFilter(matchedSet.formats, next.format)) {
-            resolvedSetCode = 'All';
+    (nextOrUpdater: FilterState | ((prev: FilterState) => FilterState)) => {
+      setFilters((prev) => {
+        let next =
+          typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+        if (next.format !== prev.format) {
+          let resolvedSetCode = next.setCode;
+          if (resolvedSetCode !== 'All') {
+            const matchedSet =
+              indexedSetDirectory.byCode.get(resolvedSetCode.toUpperCase()) ||
+              indexedSetDirectory.byCode.get(normalizeSetCodeForClient(resolvedSetCode));
+            if (!matchedSet || !matchesFormatFilter(matchedSet.formats, next.format)) {
+              resolvedSetCode = 'All';
+            }
           }
+          next = { ...next, setCode: resolvedSetCode };
         }
-        next = { ...next, setCode: resolvedSetCode };
-      }
-      setFilters(next);
+        return next;
+      });
     },
-    [filters.format, indexedSetDirectory]
+    [indexedSetDirectory]
   );
 
   const handleFormatSwitch = useCallback(
     (format: FormatFilter) => {
-      updateFilters({ ...filters, format });
+      updateFilters((prev) => ({ ...prev, format }));
     },
-    [filters, updateFilters]
+    [updateFilters]
   );
 
   const handleSearchQueryChange = useCallback((nextSearch: string) => {
@@ -2534,6 +2540,19 @@ export default function App({
       };
     });
   }, []);
+
+  const deferredSearch = useDeferredValue(filters.search);
+  const deferredSetQuery = useDeferredValue(filters.setQuery);
+  const isSearchPending =
+    deferredSearch !== filters.search || deferredSetQuery !== filters.setQuery;
+
+  const deferredFilters = useMemo<FilterState>(
+    () =>
+      deferredSearch === filters.search && deferredSetQuery === filters.setQuery
+        ? filters
+        : { ...filters, search: deferredSearch, setQuery: deferredSetQuery },
+    [filters, deferredSearch, deferredSetQuery]
+  );
 
   const releaseRankBySetCode = useMemo(() => {
     const map = new Map<string, number>();
@@ -2565,14 +2584,14 @@ export default function App({
 
   const consolidatedFilterResult = useMemo(
     () =>
-      filterConsolidatedCatalogCards(consolidatedCatalog, filters, {
+      filterConsolidatedCatalogCards(consolidatedCatalog, deferredFilters, {
         knownSetCodes,
         indexedSetDirectory,
         setLookupByCode,
         releaseRankBySetCode,
         preserveRequestedSort: true,
       }),
-    [consolidatedCatalog, filters, knownSetCodes, releaseRankBySetCode, setLookupByCode, indexedSetDirectory]
+    [consolidatedCatalog, deferredFilters, knownSetCodes, releaseRankBySetCode, setLookupByCode, indexedSetDirectory]
   );
 
   const filteredCards = consolidatedFilterResult.cards;
@@ -2644,6 +2663,7 @@ export default function App({
   // Auto-trigger live Wiki fallback search when offline DB finds 0 matches in Search tab
   useEffect(() => {
     if (activeTab !== 'search') return;
+    if (isSearchPending) return;
     if (!effectiveWikiQuery || effectiveWikiQuery.length < 2) {
       setWikiSearchResults([]);
       setWikiSearchError(null);
@@ -2668,6 +2688,7 @@ export default function App({
     };
   }, [
     activeTab,
+    isSearchPending,
     effectiveWikiQuery,
     filters.format,
     filteredCards.length,
@@ -3163,6 +3184,10 @@ export default function App({
       const code = String(err?.code || '');
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         showToast('Google sign-in cancelled');
+      } else if (code === 'auth/unauthorized-domain') {
+        showToast('Google sign-in requires an authorized domain in Firebase Authentication settings');
+      } else if (code === 'auth/popup-blocked') {
+        showToast('Google sign-in popup was blocked by the browser — please allow popups');
       } else {
         showToast('Could not complete Google sign-in — check popup permissions');
       }
@@ -3515,7 +3540,7 @@ export default function App({
                     type="search"
                     value={filters.search}
                     onChange={(e) => handleSearchQueryChange(e.target.value)}
-                    placeholder="Search card name, family, keyword, or English effect..."
+                    placeholder="Search card name, ID (BS01-001), family, keyword, or effect..."
                     className="w-full min-h-[44px] pl-10 pr-9 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
                   />
                   {filters.search && (
@@ -3536,7 +3561,7 @@ export default function App({
                     <input
                       type="text"
                       value={filters.setQuery}
-                      onChange={(e) => setFilters({ ...filters, setQuery: e.target.value })}
+                      onChange={(e) => updateFilters((prev) => ({ ...prev, setQuery: e.target.value }))}
                       placeholder="Set code or name (BS75, 43)..."
                       aria-label="Filter by set code or set name"
                       className="w-full min-h-[44px] pl-9 pr-9 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -3544,7 +3569,7 @@ export default function App({
                     {filters.setQuery && (
                       <button
                         type="button"
-                        onClick={() => setFilters({ ...filters, setQuery: '' })}
+                        onClick={() => updateFilters((prev) => ({ ...prev, setQuery: '' }))}
                         className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                         aria-label="Clear set filter"
                       >
@@ -3573,7 +3598,7 @@ export default function App({
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                 <button
                   type="button"
-                  onClick={() => setFilters({ ...filters, color: 'All' })}
+                  onClick={() => updateFilters((prev) => ({ ...prev, color: 'All' }))}
                   className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                     filters.color === 'All'
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -3585,10 +3610,10 @@ export default function App({
                 <button
                   type="button"
                   onClick={() =>
-                    setFilters({
-                      ...filters,
-                      color: filters.color === 'Multicolor' ? 'All' : 'Multicolor',
-                    })
+                    updateFilters((prev) => ({
+                      ...prev,
+                      color: prev.color === 'Multicolor' ? 'All' : 'Multicolor',
+                    }))
                   }
                   className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     filters.color === 'Multicolor'
@@ -3610,7 +3635,10 @@ export default function App({
                       key={color}
                       type="button"
                       onClick={() =>
-                        setFilters({ ...filters, color: active ? 'All' : color })
+                        updateFilters((prev) => ({
+                          ...prev,
+                          color: prev.color === color ? 'All' : color,
+                        }))
                       }
                       className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                         active
@@ -3664,7 +3692,7 @@ export default function App({
                       )}
                       <button
                         type="button"
-                        onClick={() => setFilters(INITIAL_FILTERS)}
+                        onClick={handleResetFilters}
                         className="min-h-[44px] px-5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
                       >
                         Reset Filters
@@ -3719,24 +3747,26 @@ export default function App({
                   )}
                 </div>
               ) : (
-                <SearchCardGrid
-                  groups={filteredGroups}
-                  prefetchCards={filteredCards}
-                  matchedPrintingByCanonicalId={matchedPrintingByCanonicalId}
-                  matchedSideByCanonicalId={matchedSideByCanonicalId}
-                  activeDeckQtyMap={activeDeckQtyMap}
-                  isActive={activeTab === 'search'}
-                  effectiveWikiQuery={effectiveWikiQuery}
-                  wikiSearchLoading={wikiSearchLoading}
-                  uniqueWikiPreviewGroups={consolidatedWikiPreview.groups}
-                  uniqueWikiPreviewCount={uniqueWikiPreviewCards.length}
-                  isAdmin={isAdmin}
-                  adminLoading={adminLoading}
-                  onSelectCard={setSelectedCard}
-                  onAddToDeck={handleQuickAddToDeck}
-                  onRunWikiSearch={handleRunActiveWikiSearch}
-                  onNotify={showToast}
-                />
+                <div className={isSearchPending ? 'opacity-80 transition-opacity' : 'transition-opacity'}>
+                  <SearchCardGrid
+                    groups={filteredGroups}
+                    prefetchCards={filteredCards}
+                    matchedPrintingByCanonicalId={matchedPrintingByCanonicalId}
+                    matchedSideByCanonicalId={matchedSideByCanonicalId}
+                    activeDeckQtyMap={activeDeckQtyMap}
+                    isActive={activeTab === 'search'}
+                    effectiveWikiQuery={effectiveWikiQuery}
+                    wikiSearchLoading={wikiSearchLoading}
+                    uniqueWikiPreviewGroups={consolidatedWikiPreview.groups}
+                    uniqueWikiPreviewCount={uniqueWikiPreviewCards.length}
+                    isAdmin={isAdmin}
+                    adminLoading={adminLoading}
+                    onSelectCard={setSelectedCard}
+                    onAddToDeck={handleQuickAddToDeck}
+                    onRunWikiSearch={handleRunActiveWikiSearch}
+                    onNotify={showToast}
+                  />
+                </div>
               )}
             </section>
           </div>
@@ -4111,7 +4141,7 @@ export default function App({
             availableFamilies={availableFamilies}
             availableKeywords={availableKeywords}
             onChange={updateFilters}
-            onReset={() => setFilters(INITIAL_FILTERS)}
+            onReset={handleResetFilters}
             onClose={() => setFilterSheetOpen(false)}
           />
         </Suspense>

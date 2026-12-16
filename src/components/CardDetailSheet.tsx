@@ -120,6 +120,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [slideStage, setSlideStage] = useState<'idle' | 'pre-next' | 'pre-prev'>('idle');
+  const bodyScrollRef = React.useRef<HTMLDivElement | null>(null);
   const shareGenSeqRef = React.useRef(0);
   const touchGestureRef = React.useRef<{
     x: number;
@@ -131,6 +132,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
 
   useEffect(() => {
     shareGenSeqRef.current += 1;
+    bodyScrollRef.current?.scrollTo({ top: 0 });
     setSelectedArtIdx(0);
     setOpenRulingIdx(0);
     setRulingsModalOpen(false);
@@ -1666,6 +1668,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
         )}
 
         <div
+          ref={bodyScrollRef}
           className={`overflow-y-auto overflow-x-hidden flex-1 px-4 sm:px-6 py-4 space-y-5 ${
             isDragging || slideStage !== 'idle'
               ? ''

@@ -1194,7 +1194,8 @@ export function filterConsolidatedCatalogCards(
       return (
         (a.isRevival ? 1 : 0) - (b.isRevival ? 1 : 0) ||
         getNativePriority(a) - getNativePriority(b) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
 
@@ -1213,7 +1214,8 @@ export function filterConsolidatedCatalogCards(
       return (
         (RARITY_RANK[b.rarity] || 0) - (RARITY_RANK[a.rarity] || 0) ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'color') {
@@ -1225,14 +1227,16 @@ export function filterConsolidatedCatalogCards(
         ca - cb ||
         colorsA.length - colorsB.length ||
         getComparableCost(a) - getComparableCost(b) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'cost-asc') {
       return (
         getComparableCost(a) - getComparableCost(b) ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'cost-desc') {
@@ -1241,20 +1245,30 @@ export function filterConsolidatedCatalogCards(
       return (
         cb - ca ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'bp-desc') {
       return (
         getMaxBp(b) - getMaxBp(a) ||
         (q.length > 0 ? itemB.score - itemA.score : 0) ||
-        a.cardNumber.localeCompare(b.cardNumber)
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
       );
     }
     if (filters.sortBy === 'name') {
-      return a.name.localeCompare(b.name) || a.cardNumber.localeCompare(b.cardNumber);
+      return (
+        a.name.localeCompare(b.name) ||
+        compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+        (a.id || '').localeCompare(b.id || '')
+      );
     }
-    return getNativePriority(a) - getNativePriority(b) || a.cardNumber.localeCompare(b.cardNumber);
+    return (
+      getNativePriority(a) - getNativePriority(b) ||
+      compareCardNumbersAscending(a.cardNumber, b.cardNumber) ||
+      (a.id || '').localeCompare(b.id || '')
+    );
   });
 
   const matchedPrintingIdByCanonicalId: Record<string, string> = {};

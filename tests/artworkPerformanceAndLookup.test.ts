@@ -1347,3 +1347,73 @@ test('19. Standardized validators introduce zero false positives across public/c
   }
 });
 
+test('20. Prefixless CP01/CP02 filenames, gallery fallback URL extraction, preload failure isolation, and artwork broadcast work reliably', async () => {
+  resetWikiImageClientCachesForTests();
+  const serverLookup = await import('../server/wikiCardLookup.ts');
+  const clientLookup = await import('../src/utils/wikiImageClient.ts');
+
+  // Prefixless CP01/CP02 card numbers must allow matching set-prefixed files on both server and client
+  assert.equal(serverLookup.doesFileCardNumberConflict('Bs45-cp01.jpg', 'CP01'), false);
+  assert.equal(clientLookup.doesFileCardNumberConflict('Bs45-cp01.jpg', 'CP01'), false);
+  assert.equal(serverLookup.doesFileCardNumberConflict('BS45-CP02.jpg', 'CP02'), false);
+  assert.equal(clientLookup.doesFileCardNumberConflict('BS45-CP02.jpg', 'CP02'), false);
+  // Real mismatch must still conflict
+  assert.equal(serverLookup.doesFileCardNumberConflict('Bs45-cp01.jpg', 'CP02'), true);
+  assert.equal(clientLookup.doesFileCardNumberConflict('Bs45-cp01.jpg', 'CP02'), true);
+
+  // Gallery fallback extracts first valid non-icon, non-excluded artwork URL
+  const galleryCard = makeCard({
+    id: 'cp01-gallery',
+    cardNumber: 'CP01',
+    artworkImage: '/api/wiki/image?file=Broken_Art.png&fallback=CP01',
+    galleryImages: [
+      { url: '/api/wiki/image?file=Main1.png', caption: 'Icon' },
+      { url: '/api/wiki/image?file=Bs45-cp01.jpg', caption: 'Campaign Art' },
+    ],
+  });
+  const fallbackGallery = clientLookup.buildGalleryFallbackWikiImageUrl(galleryCard, [
+    '/api/wiki/image?file=Broken_Art.png&fallback=CP01',
+  ]);
+  assert.ok(fallbackGallery);
+  const parsedFallback = new URL(fallbackGallery, 'http://localhost');
+  assert.equal(parsedFallback.pathname, '/api/wiki/image');
+  assert.equal(parsedFallback.searchParams.get('file'), 'Bs45-cp01.jpg');
+  assert.equal(parsedFallback.searchParams.get('fallback'), 'CP01');
+
+  // Artwork resolution subscription delivers URL notifications to matching listeners
+  const events: Array<{ cardId: string; url: string }> = [];
+  const unsub = clientLookup.subscribeCardArtworkResolved((evt) => {
+    events.push({ cardId: evt.cardId, url: evt.url });
+  });
+  clientLookup.notifyCardArtworkResolved(galleryCard, '/api/wiki/image?file=Bs45-cp01.jpg');
+  unsub();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].cardId, 'cp01-gallery');
+  assert.equal(events[0].url, '/api/wiki/image?file=Bs45-cp01.jpg');
+
+  // Speculative preload failure must NOT poison persistent image status cache
+  const origImage = (globalThis as { Image?: unknown }).Image;
+  try {
+    (globalThis as { Image?: unknown }).Image = class MockFailingImage {
+      decoding = '';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    };
+    const testPreloadSrc = '/api/wiki/image?file=Transient_Preload_Miss.png';
+    const loaded = await clientLookup.preloadWikiImage(testPreloadSrc);
+    assert.equal(loaded, false);
+    assert.equal(
+      clientLookup.getCachedWikiImageStatus(testPreloadSrc),
+      null,
+      'Transient preload failure must not mark URL as permanently errored in memoryStatusCache'
+    );
+  } finally {
+    (globalThis as { Image?: unknown }).Image = origImage;
+    resetWikiImageClientCachesForTests();
+  }
+});
+
+

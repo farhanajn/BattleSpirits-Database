@@ -2297,10 +2297,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onUpdateCardQty(card.id, -1)}
-                                      className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
                                       aria-label={`Remove one ${card.name}`}
                                     >
-                                      <Minus className="w-3 h-3" />
+                                      <Minus className="w-3.5 h-3.5" />
                                     </button>
                                     <span className="px-1.5 font-mono text-[11px] font-bold tabular-nums">
                                       {quantity}
@@ -2309,10 +2309,10 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                                       type="button"
                                       onClick={() => onUpdateCardQty(card.id, 1)}
                                       disabled={quantity >= maxCopies}
-                                      className="min-h-[30px] min-w-[30px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
                                       aria-label={`Add one ${card.name}`}
                                     >
-                                      <Plus className="w-3 h-3" />
+                                      <Plus className="w-3.5 h-3.5" />
                                     </button>
                                   </div>
                                 </div>

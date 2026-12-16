@@ -66,6 +66,9 @@ const MAX_PERSISTED_RESOLVED_URLS = 1500;
 const MAX_CLIENT_METADATA_CONCURRENCY = 4;
 
 const memoryStatusCache = new Map<string, PersistedImageEntry>();
+const preloadErrorCooldown = new Map<string, number>();
+const PRELOAD_ERROR_COOLDOWN_MS = 15_000;
+const cardArtworkResolvedListeners = new Set<(payload: { cardId: string; lookupKey: string; url: string }) => void>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
 const sequentialResolutionCache = new Map<string, CachedSequentialEntry>();
 const inflightCardResolutions = new Map<string, Promise<SequentialLookupResult>>();
@@ -278,12 +281,39 @@ export function getCachedResolvedCardUrl(
 
 export function resetWikiImageClientCachesForTests() {
   memoryStatusCache.clear();
+  preloadErrorCooldown.clear();
+  cardArtworkResolvedListeners.clear();
   inflightPreloads.clear();
   sequentialResolutionCache.clear();
   inflightCardResolutions.clear();
   sessionFailedCards.clear();
   storageHydrated = false;
   resolvedStorageHydrated = false;
+}
+
+export function subscribeCardArtworkResolved(
+  listener: (payload: { cardId: string; lookupKey: string; url: string }) => void
+): () => void {
+  cardArtworkResolvedListeners.add(listener);
+  return () => {
+    cardArtworkResolvedListeners.delete(listener);
+  };
+}
+
+export function notifyCardArtworkResolved(
+  card: Pick<BattleSpiritsCard, 'id' | 'cardNumber' | 'name' | 'jpName' | 'isRevival'>,
+  url: string
+): void {
+  if (!url) return;
+  const cardId = (card.id || '').trim().toLowerCase();
+  const lookupKey = getCardLookupKey(card);
+  for (const listener of cardArtworkResolvedListeners) {
+    try {
+      listener({ cardId, lookupKey, url });
+    } catch {
+      // ignore subscriber errors
+    }
+  }
 }
 
 export function getCachedWikiImageStatus(url: string): WikiImageCacheStatus | null {
@@ -498,7 +528,9 @@ function normalizeClientCardCodeStem(raw: string): string {
   const withoutSide = withoutParen
     .replace(/[-_]([AB])$/i, '')
     .replace(/^([A-Z0-9]+-[A-Z]*\d+)[AB]$/i, '$1');
-  return withoutSide.replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2');
+  return withoutSide
+    .replace(/^([A-Z0-9]+-[A-Z]*)0+(\d+[A-Z]*)$/i, '$1$2')
+    .replace(/^([A-Z]+)0+(\d+[A-Z]*)$/i, '$1$2');
 }
 
 export function doesFileCardNumberConflict(
@@ -528,7 +560,11 @@ export function doesFileCardNumberConflict(
   const stems = matches.map((m) => normalizeClientCardCodeStem(m)).filter(Boolean);
   if (stems.length === 0) return false;
 
-  if (!stems.some((s) => s === expectedStem)) {
+  const expectedHasDash = expectedStem.includes('-');
+  const hasMatch = stems.some(
+    (s) => s === expectedStem || (!expectedHasDash && s.endsWith(`-${expectedStem}`))
+  );
+  if (!hasMatch) {
     return true;
   }
 
@@ -799,6 +835,32 @@ export function buildFallbackWikiImageUrl(card: BattleSpiritsCard): string {
     if (manualUrl) return manualUrl;
   }
   return buildWikiEndpointUrl(getCardMetaParams(card));
+}
+
+export function buildGalleryFallbackWikiImageUrl(
+  card: BattleSpiritsCard,
+  excludeUrls: string[] = []
+): string {
+  if (!Array.isArray(card.galleryImages) || card.galleryImages.length === 0) return '';
+  const excluded = new Set(excludeUrls.filter(Boolean));
+  for (const item of card.galleryImages) {
+    const raw = (item?.url || '').trim();
+    if (!raw || isNonCardArtworkUrlOrFile(raw)) continue;
+    if (raw.startsWith('/api/wiki/image') && card.cardNumber) {
+      try {
+        const parsed = new URL(raw, 'http://localhost');
+        const f = parsed.searchParams.get('file');
+        if (f && doesFileCardNumberConflict(f, card.cardNumber)) continue;
+      } catch {
+        // ignore URL parse error
+      }
+    }
+    const normalized = normalizeCandidateSrc(raw, card);
+    if (normalized && !excluded.has(normalized)) {
+      return normalized;
+    }
+  }
+  return '';
 }
 
 function extractFileFromCardArtwork(card: BattleSpiritsCard): string | undefined {
@@ -1427,6 +1489,11 @@ export function preloadWikiImage(src: string): Promise<boolean> {
   if (cached === 'loaded') return Promise.resolve(true);
   if (cached === 'error') return Promise.resolve(false);
 
+  const failedAt = preloadErrorCooldown.get(src);
+  if (failedAt && Date.now() - failedAt < PRELOAD_ERROR_COOLDOWN_MS) {
+    return Promise.resolve(false);
+  }
+
   const existing = inflightPreloads.get(src);
   if (existing) return existing;
 
@@ -1434,13 +1501,12 @@ export function preloadWikiImage(src: string): Promise<boolean> {
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
     img.onload = () => {
+      preloadErrorCooldown.delete(src);
       markWikiImageLoaded(src);
       resolve(true);
     };
     img.onerror = () => {
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        markWikiImageError(src);
-      }
+      preloadErrorCooldown.set(src, Date.now());
       resolve(false);
     };
     img.src = src;

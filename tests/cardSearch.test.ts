@@ -626,3 +626,37 @@ test('Global Search strictly AND-combines with all facet filters and UI exposes 
     'App.tsx must use handleSearchQueryChange so clearing search preserves filters'
   );
 });
+
+test('Search matches exact and hyphenated card.id values across full catalog without false positives', () => {
+  const indexed = synchronizeAndIndexSets([PRODUCT_SETS], REAL_CATALOG_CARDS);
+  const ctx = {
+    knownSetCodes: new Set(['TOKENS', 'REVIVAL', ...indexed.byCode.keys()]),
+    indexedSetDirectory: indexed,
+    setLookupByCode: indexed.byCode,
+    preserveRequestedSort: true,
+  };
+
+  // Standard compound ID e.g. 26rbs01-26rbs01-001 & rp26-std-rp26-06 & bs45-cp01
+  const sampleIds = ['bs45-cp01', '26rbs01-26rbs01-001', 'rp26-std-rp26-06'].filter((id) =>
+    REAL_CATALOG_CARDS.some((c) => c.id.toLowerCase() === id)
+  );
+  assert.ok(sampleIds.length >= 2, 'Expected representative catalog IDs in public/cards.json');
+
+  for (const targetId of sampleIds) {
+    const matches = filterCatalogCards(
+      REAL_CATALOG_CARDS,
+      makeFilters({ search: targetId, sortBy: 'relevance' }),
+      ctx
+    );
+    assert.ok(
+      matches.some((c) => c.id.toLowerCase() === targetId),
+      `Search by card ID "${targetId}" must return the matching card`
+    );
+    assert.equal(
+      matches[0]?.id.toLowerCase(),
+      targetId,
+      `Search by card ID "${targetId}" must rank exact ID match first`
+    );
+  }
+});
+

@@ -69,6 +69,7 @@ interface FilterControlsProps {
   availableKeywords: string[];
   onChange: (next: FilterState) => void;
   onReset: () => void;
+  idPrefix?: string;
 }
 
 const FilterControlsInner: React.FC<FilterControlsProps> = ({
@@ -78,6 +79,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
   availableKeywords,
   onChange,
   onReset,
+  idPrefix = '',
 }) => {
   const [categoryQuery, setCategoryQuery] = React.useState('');
   const [collapsedCategories, setCollapsedCategories] = React.useState<
@@ -96,7 +98,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
     const matched = sortedSets.find(
       (s) => s.setCode === filters.setCode || normalizeSetIdentifier(s.setCode) === targetNorm
     );
-    return matched ? matched.setCode : filters.setCode;
+    return matched ? matched.setCode : 'All';
   }, [filters.setCode, sortedSets]);
 
   const selectedFamilyValue = React.useMemo(() => {
@@ -168,7 +170,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            id="filter-category-search"
+            id={`${idPrefix}filter-category-search`}
             type="search"
             value={categoryQuery}
             onChange={(e) => setCategoryQuery(e.target.value)}
@@ -533,11 +535,16 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
         <div {...getSectionContainerProps('set')}>
-          <label htmlFor="filter-set" className="block text-xs font-semibold text-slate-500 mb-1">
-            Expansion Set
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor={`${idPrefix}filter-set`} className="block text-xs font-semibold text-slate-500">
+              Expansion Set
+            </label>
+            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              {sortedSets.length} sets
+            </span>
+          </div>
           <select
-            id="filter-set"
+            id={`${idPrefix}filter-set`}
             value={selectedSetValue}
             onChange={(e) => onChange({ ...filters, setCode: e.target.value })}
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -557,11 +564,11 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         </div>
 
         <div {...getSectionContainerProps('family')}>
-          <label htmlFor="filter-family" className="block text-xs font-semibold text-slate-500 mb-1">
+          <label htmlFor={`${idPrefix}filter-family`} className="block text-xs font-semibold text-slate-500 mb-1">
             Card Family
           </label>
           <select
-            id="filter-family"
+            id={`${idPrefix}filter-family`}
             value={selectedFamilyValue}
             onChange={(e) => onChange({ ...filters, family: e.target.value })}
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -576,11 +583,11 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         </div>
 
         <div {...getSectionContainerProps('keyword')}>
-          <label htmlFor="filter-keyword" className="block text-xs font-semibold text-slate-500 mb-1">
+          <label htmlFor={`${idPrefix}filter-keyword`} className="block text-xs font-semibold text-slate-500 mb-1">
             Keyword / Mechanic
           </label>
           <select
-            id="filter-keyword"
+            id={`${idPrefix}filter-keyword`}
             value={filters.keyword}
             onChange={(e) => onChange({ ...filters, keyword: e.target.value })}
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
@@ -595,11 +602,11 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         </div>
 
         <div {...getSectionContainerProps('sort')}>
-          <label htmlFor="filter-sort" className="block text-xs font-semibold text-slate-500 mb-1">
+          <label htmlFor={`${idPrefix}filter-sort`} className="block text-xs font-semibold text-slate-500 mb-1">
             Sort By
           </label>
           <select
-            id="filter-sort"
+            id={`${idPrefix}filter-sort`}
             value={filters.sortBy}
             onChange={(e) =>
               onChange({ ...filters, sortBy: e.target.value as FilterState['sortBy'] })
@@ -679,7 +686,7 @@ const FilterSheetInner: React.FC<FilterSheetProps> = ({
         </div>
 
         <div className="overflow-y-auto flex-1 px-4 py-4">
-          <FilterControls {...controlProps} />
+          <FilterControls {...controlProps} idPrefix={controlProps.idPrefix || 'mobile-'} />
         </div>
 
         <div className="px-4 py-3 pb-safe border-t border-slate-200 bg-white shrink-0">
