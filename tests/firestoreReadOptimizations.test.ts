@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import { db, runFirestoreConnectivityDiagnostic } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { clearCloudQuotaCooldown, markCloudQuotaExhausted } from '../src/utils/firestoreQuota.ts';
 import {
@@ -192,6 +193,10 @@ describe('Priority Firestore Read Optimizations Suite', () => {
     return path.join(dir, 'published-catalog-cache.json');
   };
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   beforeEach(() => {
     (globalThis as Record<string, unknown>).localStorage = createMemoryStorage();
     (globalThis as Record<string, unknown>).sessionStorage = createMemoryStorage();
@@ -201,6 +206,7 @@ describe('Priority Firestore Read Optimizations Suite', () => {
   });
 
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     resetPublishedCatalogServerCacheForTests();
     for (const dir of tmpDirs) {

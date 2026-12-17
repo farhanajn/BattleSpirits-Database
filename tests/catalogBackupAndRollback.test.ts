@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard } from '../src/types/card.ts';
 import {
   SELECTIVE_ROLLBACK_CONFIRMATION_PHRASE,
@@ -269,11 +270,16 @@ describe('Catalog Backup & Selective Rollback Safety Suite', () => {
     return path.join(dir, 'catalog-sync-state.json');
   };
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   beforeEach(() => {
     resetCachedStateForTests();
   });
 
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     resetCachedStateForTests();
     for (const dir of tmpRoots) {
       fs.rmSync(dir, { recursive: true, force: true });

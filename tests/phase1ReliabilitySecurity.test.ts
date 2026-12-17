@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import test, { after, beforeEach, describe } from 'node:test';
+import test, { after, before, beforeEach, describe } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import { createServerApp } from '../server.ts';
 import {
   createRequireAdminMiddleware,
@@ -118,7 +119,12 @@ describe('Phase 1 Reliability & Security Hardening', () => {
     clearWikiImageCachesForTests();
   });
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     await terminate(db).catch(() => {});
   });

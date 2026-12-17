@@ -64,6 +64,10 @@ import {
   saveRollbackAuditToStore,
 } from '../utils/catalogBackupStore';
 import { isCloudWriteCooldownActive } from '../utils/cloudSync';
+import {
+  FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+  isFirestoreCatalogSyncFrozen,
+} from '../utils/catalogSyncFreeze';
 
 type AdminSubTab = 'overview' | 'review' | 'validation';
 
@@ -389,6 +393,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   const [subTab, setSubTab] = useState<AdminSubTab>('overview');
   const [expanded, setExpanded] = useState(false);
   const isAdminCloud = Boolean(currentUser && !adminLoading && isAdmin);
+  const cloudSyncFrozen = isFirestoreCatalogSyncFrozen();
 
   // Catalog state
   const [overview, setOverview] = useState<CatalogOverview | null>(null);
@@ -708,7 +713,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   // Rehydrate Firestore validation records into server state on admin open
   useEffect(() => {
-    if (!expanded || !isAdminCloud || rehydratedValidationRef.current) return;
+    if (!expanded || !isAdminCloud || cloudSyncFrozen || rehydratedValidationRef.current) return;
     rehydratedValidationRef.current = true;
     void fetchValidationRecordsFromFirestore().then(async (cloudRecords) => {
       if (!cloudRecords.length) return;
@@ -723,7 +728,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
         // non-fatal
       }
     });
-  }, [expanded, isAdminCloud, adminFetch, loadValidationStatus]);
+  }, [expanded, isAdminCloud, cloudSyncFrozen, adminFetch, loadValidationStatus]);
 
   const filteredSets = useMemo(() => {
     const q = setSearchQuery.trim().toLowerCase();
@@ -995,6 +1000,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleSyncRepairedBatchToCloud = async () => {
     if (!isAdminCloud || !currentUser || repairedBatchCards.length === 0) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     setRepairBusy(true);
     try {
       const { provenance: ensuredBackup, sessionCache } =
@@ -1174,6 +1183,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleCreateFirestoreBackup = async () => {
     if (!isAdminCloud || !currentUser || backupBusy) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     if (isCloudWriteCooldownActive()) {
       onNotify?.('Firestore quota cooldown active — skipped cloud backup read.');
       return;
@@ -1237,6 +1250,9 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   }> => {
     if (!currentUser) {
       throw new Error('Verified administrator authentication required');
+    }
+    if (cloudSyncFrozen) {
+      throw new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
     }
     let targetSetCodes = explicitScope?.targetSetCodes || [];
     let setCodes = explicitScope?.setCodes || [];
@@ -1354,6 +1370,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleCreateTargetedFirestoreBackup = async () => {
     if (!isAdminCloud || !currentUser || backupBusy) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     if (isCloudWriteCooldownActive()) {
       onNotify?.('Firestore quota cooldown active — skipped targeted cloud backup read.');
       return;
@@ -1520,6 +1540,9 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     provenance: VerifiedCatalogBackupProvenance;
     sessionCache?: CatalogCloudSyncSessionCache;
   }> => {
+    if (cloudSyncFrozen) {
+      throw new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+    }
     if (provenanceState.indexedDbAvailable === false) {
       throw new Error(
         provenanceState.indexedDbError ||
@@ -1570,6 +1593,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleExecuteSelectiveFirestoreRollback = async () => {
     if (!isAdminCloud || !currentUser || rollbackBusy) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     if (provenanceState.indexedDbAvailable === false) {
       onNotify?.(
         provenanceState.indexedDbError ||
@@ -1671,6 +1698,9 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
   ): Promise<{ message: string; batchId?: string }> => {
     if (!isAdminCloud || !currentUser || (importedSets.length === 0 && importedCards.length === 0)) {
       return { message: '' };
+    }
+    if (cloudSyncFrozen) {
+      return { message: ` (${FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE})` };
     }
     if (isCloudWriteCooldownActive()) {
       return { message: ' (saved locally; Cloud sync paused due to Firestore quota cooldown)' };
@@ -1852,7 +1882,12 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
     setSelectedReviewKeys((prev) => prev.filter((k) => remainingKeySet.has(k)));
 
     let cloudRes: { message: string; batchId?: string } = { message: '' };
-    if ((importedSets.length > 0 || importedCards.length > 0) && isAdminCloud && !isCloudWriteCooldownActive()) {
+    if (
+      (importedSets.length > 0 || importedCards.length > 0) &&
+      isAdminCloud &&
+      !cloudSyncFrozen &&
+      !isCloudWriteCooldownActive()
+    ) {
       const ensured = await ensureVerifiedFirestoreBackupForScope(importedSets, importedCards);
       cloudRes = await syncAdditionsWithCloud(importedSets, importedCards, {
         sessionCache: ensured.sessionCache,
@@ -1941,6 +1976,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       }
       if (
         isAdminCloud &&
+        !cloudSyncFrozen &&
         !isCloudWriteCooldownActive() &&
         (!activeFirestoreBackup || activeFirestoreBackup.idbPersisted === false)
       ) {
@@ -1997,6 +2033,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       if (
         (importedSets.length > 0 || importedCards.length > 0) &&
         isAdminCloud &&
+        !cloudSyncFrozen &&
         !isCloudWriteCooldownActive()
       ) {
         const ensured = await ensureVerifiedFirestoreBackupForScope(
@@ -2098,7 +2135,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           onCatalogImported?.(importedSets, importedCards);
           invalidatePublishedCatalogCache();
 
-          if (isAdminCloud && !isCloudWriteCooldownActive()) {
+          if (isAdminCloud && !cloudSyncFrozen && !isCloudWriteCooldownActive()) {
             const roundTargetSetCodes = Array.from(
               new Set([
                 ...scopedSetCodes,
@@ -2178,6 +2215,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleSyncAllImportedToCloud = async () => {
     if (!isAdminCloud || !currentUser) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     setCatalogBusy(true);
     try {
       const res = await fetch('/api/catalog/imported');
@@ -2232,6 +2273,17 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleTestFirestoreConnection = async () => {
     if (!isAdminCloud || connCheckBusy) return;
+    if (cloudSyncFrozen) {
+      const pausedResult: FirestoreConnectivityCheckResult = {
+        status: 'paused',
+        latencyMs: 0,
+        checkedAt: new Date().toISOString(),
+        message: FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+      };
+      setConnCheckResult(pausedResult);
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     setConnCheckBusy(true);
     try {
       const result = await runFirestoreConnectivityDiagnostic();
@@ -2258,7 +2310,13 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       onNotify?.(
         `Validation complete: ${data.summary?.healthy ?? 0} healthy, ${data.summary?.broken ?? 0} broken, ${data.summary?.redirected ?? 0} redirected`
       );
-      if (isAdminCloud && !isCloudWriteCooldownActive() && Array.isArray(data.records) && data.records.length > 0) {
+      if (
+        isAdminCloud &&
+        !cloudSyncFrozen &&
+        !isCloudWriteCooldownActive() &&
+        Array.isArray(data.records) &&
+        data.records.length > 0
+      ) {
         void syncValidationRecordsToFirestore(data.records).catch(() => {});
       }
       await loadValidationStatus();
@@ -2279,7 +2337,7 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Single URL check failed');
-      if (isAdminCloud && !isCloudWriteCooldownActive() && data.record) {
+      if (isAdminCloud && !cloudSyncFrozen && !isCloudWriteCooldownActive() && data.record) {
         void syncValidationRecordsToFirestore([data.record]).catch(() => {});
       }
       await loadValidationStatus();
@@ -2292,6 +2350,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
 
   const handleSyncValidationCloud = async () => {
     if (!isAdminCloud || valRecords.length === 0) return;
+    if (cloudSyncFrozen) {
+      onNotify?.(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+      return;
+    }
     setValBusy(true);
     try {
       const res = await syncValidationRecordsToFirestore(valRecords);
@@ -2337,6 +2399,26 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
           {expanded ? 'Hide Admin Tools' : 'Open Admin Tools'}
         </button>
       </div>
+
+      {cloudSyncFrozen && (
+        <div
+          role="status"
+          data-testid="firestore-catalog-sync-paused-banner"
+          className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-bold text-amber-900">
+              {FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE}
+            </div>
+            <p className="text-[11px] text-amber-800">
+              Catalog Firestore reads, cloud sync, cloud backups, and selective Firestore rollbacks
+              are locked to prevent further quota consumption. Static catalog browsing and user
+              account/deck sync remain active.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Prominent Dead-Link Alert in Settings whenever any manual artwork URL is broken */}
       {((valSummary?.broken ?? 0) > 0 || deadLinkRecords.length > 0) && (
@@ -2655,7 +2737,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   <>
                     <button
                       type="button"
-                      disabled={catalogBusy}
+                      disabled={catalogBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleSyncAllImportedToCloud()}
                       className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -2673,7 +2756,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={backupBusy || catalogBusy}
+                      disabled={backupBusy || catalogBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleCreateTargetedFirestoreBackup()}
                       className="min-h-[38px] px-3.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -2686,7 +2770,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={backupBusy || catalogBusy}
+                      disabled={backupBusy || catalogBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleCreateFirestoreBackup()}
                       className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -2695,7 +2780,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={connCheckBusy}
+                      disabled={connCheckBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleTestFirestoreConnection()}
                       className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -2999,7 +3085,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                           />
                           <button
                             type="button"
-                            disabled={!canConfirmRollback || rollbackBusy}
+                            disabled={!canConfirmRollback || rollbackBusy || cloudSyncFrozen}
+                            title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                             onClick={() => void handleExecuteSelectiveFirestoreRollback()}
                             className="min-h-[34px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                           >
@@ -3049,11 +3136,11 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
               {connCheckResult && (
                 <div
                   className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                    connCheckResult.status === 'connected'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                      : connCheckResult.status === 'quota_exceeded'
-                      ? 'bg-amber-50 border-amber-200 text-amber-950'
-                      : 'bg-slate-50 border-slate-200 text-slate-800'
+                      connCheckResult.status === 'connected'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        : connCheckResult.status === 'quota_exceeded' || connCheckResult.status === 'paused'
+                        ? 'bg-amber-50 border-amber-200 text-amber-950'
+                        : 'bg-slate-50 border-slate-200 text-slate-800'
                   }`}
                 >
                   <span>
@@ -3256,7 +3343,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   {isAdminCloud && repairedBatchCards.length > 0 && (
                     <button
                       type="button"
-                      disabled={repairBusy || catalogBusy}
+                      disabled={repairBusy || catalogBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleSyncRepairedBatchToCloud()}
                       className="min-h-[36px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -3363,9 +3451,10 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                       </span>
                       <button
                         type="button"
-                        disabled={catalogBusy}
+                        disabled={catalogBusy || cloudSyncFrozen}
+                        title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                         onClick={() => void handleSyncAllImportedToCloud()}
-                        className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-semibold cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Retry Failed Cloud Sync
                       </button>
@@ -4164,7 +4253,8 @@ export const AdminCatalogSection: React.FC<AdminCatalogSectionProps> = ({
                   {isAdminCloud && valRecords.length > 0 && (
                     <button
                       type="button"
-                      disabled={valBusy}
+                      disabled={valBusy || cloudSyncFrozen}
+                      title={cloudSyncFrozen ? FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE : undefined}
                       onClick={() => void handleSyncValidationCloud()}
                       className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >

@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { clearCloudQuotaCooldown } from '../src/utils/firestoreQuota.ts';
 import { AdminCatalogSection } from '../src/components/AdminCatalogSection.tsx';
@@ -272,7 +273,12 @@ describe('Pre-Deployment Targeted Safety Fixes Suite', () => {
     resetPublishedCatalogServerCacheForTests();
   });
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     resetPublishedCatalogServerCacheForTests();
     for (const dir of tmpDirs) {

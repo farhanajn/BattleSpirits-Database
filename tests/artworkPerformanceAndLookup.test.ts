@@ -1416,4 +1416,37 @@ test('20. Prefixless CP01/CP02 filenames, gallery fallback URL extraction, prelo
   }
 });
 
+test('21. Simultaneously mounted CardArtwork instances produce unique, safe radialGradient IDs and matching url(#...) refs', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { CardArtwork } = await import('../src/components/CardArtwork.tsx');
+
+  const cardA = makeCard({ id: 'bs77-bs77-001', cardNumber: 'BS77-001', name: 'Gyaivern' });
+  const cardB = makeCard({ id: 'bs77-bs77-028', cardNumber: 'BS77-028', name: 'Vishnaga-Jyotisha' });
+
+  const markup = renderToStaticMarkup(
+    React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(CardArtwork, { card: cardA }),
+      React.createElement(CardArtwork, { card: cardA }),
+      React.createElement(CardArtwork, { card: cardB }),
+      React.createElement(CardArtwork, { card: cardB })
+    )
+  );
+
+  const definedIds = [...markup.matchAll(/<radialGradient[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
+  const referencedIds = [...markup.matchAll(/fill="url\(#([^"]+)\)"/g)].map((m) => m[1]);
+
+  assert.equal(definedIds.length, 4, 'Expected 4 radialGradient definitions for 4 mounted CardArtwork instances');
+  assert.equal(referencedIds.length, 4, 'Expected 4 url(#...) fill references');
+  assert.equal(new Set(definedIds).size, 4, `Duplicate SVG gradient IDs found: ${definedIds.join(', ')}`);
+
+  for (const id of definedIds) {
+    assert.match(id, /^glow-[a-zA-Z0-9_-]+$/, `SVG gradient ID "${id}" must be URL/CSS-safe`);
+  }
+  assert.deepEqual(referencedIds, definedIds, 'Each rect fill="url(#...)" must reference its own mounted gradient ID');
+});
+
+
 

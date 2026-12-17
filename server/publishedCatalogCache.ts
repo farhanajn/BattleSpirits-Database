@@ -20,6 +20,10 @@ import {
   computeMsUntilNextPacificMidnight,
   isFirestoreQuotaError,
 } from '../src/utils/firestoreQuota.ts';
+import {
+  FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+  isFirestoreCatalogSyncFrozen,
+} from '../src/utils/catalogSyncFreeze.ts';
 import { resolveCatalogRuntimeDir, writeJsonAtomic } from './catalogStorage.ts';
 
 const VALID_COLORS: CardColor[] = ['Red', 'Purple', 'White', 'Yellow', 'Green', 'Blue'];
@@ -117,6 +121,7 @@ export interface PublishedCatalogCacheOptions {
   staleTtlMs?: number;
   nowMs?: () => number;
   forceRefresh?: boolean;
+  freezeOverride?: boolean;
   fetchFullFn?: (params: {
     projectId: string;
     databaseId: string;
@@ -682,6 +687,25 @@ export async function getPublishedCatalogFeed(
 
   const hydrated = loadOrHydrateSnapshot(cacheFilePath, projectId, databaseId);
   const existing = hydrated?.snapshot ?? null;
+
+  if (isFirestoreCatalogSyncFrozen({ freezeOverride: options?.freezeOverride })) {
+    const emptyRevision = EMPTY_PUBLISHED_CATALOG_REVISION;
+    return {
+      sets: existing?.sets ?? [],
+      cards: existing?.cards ?? [],
+      revision: existing?.revision ?? emptyRevision,
+      etag: existing?.etag ?? formatStrongEtag(emptyRevision),
+      cachedAtIso: existing?.cachedAtIso ?? new Date(now).toISOString(),
+      expiresAtMs: now + DEFAULT_QUOTA_ERROR_BACKOFF_MS,
+      cacheStatus: 'COOLDOWN',
+      stale: true,
+      quotaCooldownActive: true,
+      source: 'fallback',
+      firestoreReadOperations: 0,
+      lastError: FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+    };
+  }
+
   const quotaCooldownActive = Boolean(existing && existing.quotaCooldownUntilMs > now);
   const hasSnapshotError = Boolean(existing?.lastError);
 

@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import test, { after, beforeEach, describe } from 'node:test';
+import test, { after, before, beforeEach, describe } from 'node:test';
 import type { IdTokenResult, User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
 import express from 'express';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, Deck, DeckFolder, ProductSet } from '../src/types/card.ts';
 import {
   clearCloudQuotaCooldown,
@@ -182,6 +183,10 @@ function makeMockUser(overrides: {
 describe('Phase B.7 — Static-First Firestore Read Reduction', () => {
   const tempDirs: string[] = [];
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   beforeEach(() => {
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
@@ -203,6 +208,7 @@ describe('Phase B.7 — Static-First Firestore Read Reduction', () => {
   });
 
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     clearPublishedCatalogCooldown();
     clearUserCloudCaches();

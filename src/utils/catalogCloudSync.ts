@@ -61,6 +61,10 @@ import {
   markPublishedCatalogCooldown,
   TRANSIENT_PUBLISHED_CATALOG_BACKOFF_MS,
 } from './firestoreQuota';
+import {
+  FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+  isFirestoreCatalogSyncFrozen,
+} from './catalogSyncFreeze';
 
 export interface ClientArtworkValidationRecord {
   mappingKey: string;
@@ -386,7 +390,12 @@ export function markCloudCatalogAdditionsKnown(known: boolean): void {
 export function isCloudCatalogAutoSyncEnabled(options?: {
   envFlag?: unknown;
   search?: string;
+  freezeOverride?: boolean;
 }): boolean {
+  if (isFirestoreCatalogSyncFrozen({ freezeOverride: options?.freezeOverride })) {
+    return false;
+  }
+
   const envVal =
     options?.envFlag !== undefined
       ? options.envFlag
@@ -441,6 +450,7 @@ async function notifyServerPublishedCatalogInvalidation(params?: {
   deleteSetCodes?: string[];
   deleteCardIds?: string[];
 }): Promise<void> {
+  if (isFirestoreCatalogSyncFrozen()) return;
   try {
     if (typeof fetch !== 'function' || typeof window === 'undefined') return;
     const currentUser = auth?.currentUser;
@@ -479,11 +489,17 @@ export async function syncPublishedCatalogAdditionsOnStartup(options?: {
   endpoint?: string;
   httpFetch?: typeof fetch;
   forceRefresh?: boolean;
+  freezeOverride?: boolean;
 }): Promise<{
   sets: ProductSet[];
   cards: BattleSpiritsCard[];
 }> {
   const cached = readPublishedCatalogCache();
+  if (isFirestoreCatalogSyncFrozen({ freezeOverride: options?.freezeOverride })) {
+    return hasValidCachedPublishedAdditions(cached)
+      ? { sets: cached!.sets, cards: cached!.cards }
+      : { sets: [], cards: [] };
+  }
   if (!options?.forceRefresh && !isCloudCatalogAutoSyncEnabled(options)) {
     return hasValidCachedPublishedAdditions(cached)
       ? { sets: cached!.sets, cards: cached!.cards }
@@ -493,6 +509,7 @@ export async function syncPublishedCatalogAdditionsOnStartup(options?: {
     forceRefresh: options?.forceRefresh,
     endpoint: options?.endpoint,
     httpFetch: options?.httpFetch,
+    freezeOverride: options?.freezeOverride,
   });
 }
 
@@ -500,6 +517,7 @@ export async function fetchPublishedCatalogAdditions(options?: {
   forceRefresh?: boolean;
   endpoint?: string;
   httpFetch?: typeof fetch;
+  freezeOverride?: boolean;
   fetchImpl?: () => Promise<{
     sets: ProductSet[];
     cards: BattleSpiritsCard[];
@@ -511,6 +529,11 @@ export async function fetchPublishedCatalogAdditions(options?: {
   cards: BattleSpiritsCard[];
 }> {
   const cached = readPublishedCatalogCache();
+  if (isFirestoreCatalogSyncFrozen({ freezeOverride: options?.freezeOverride })) {
+    return hasValidCachedPublishedAdditions(cached)
+      ? { sets: cached!.sets, cards: cached!.cards }
+      : { sets: [], cards: [] };
+  }
   if (isCloudQuotaCooldownActive() || isPublishedCatalogCooldownActive()) {
     return cached ? { sets: cached.sets, cards: cached.cards } : { sets: [], cards: [] };
   }
@@ -974,6 +997,9 @@ export async function publishCatalogAdditionsToFirestore(
   cards: BattleSpiritsCard[],
   options?: PublishCatalogOptions
 ): Promise<PublishCatalogResult> {
+  if (isFirestoreCatalogSyncFrozen()) {
+    throw new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+  }
   const rawAdminUid = String(adminUid || '').trim();
   if (!rawAdminUid || rawAdminUid === 'system' || !isValidCatalogDocId(rawAdminUid)) {
     throw new Error(
@@ -1858,6 +1884,16 @@ export async function syncValidationRecordsToFirestore(
   let syncedCount = 0;
   const failedKeys: Array<{ mappingKey: string; error: string }> = [];
 
+  if (isFirestoreCatalogSyncFrozen()) {
+    return {
+      syncedCount,
+      failedKeys: records.slice(0, 1).map((r) => ({
+        mappingKey: sanitizeFirestoreId(r.mappingKey, 'val'),
+        error: FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+      })),
+    };
+  }
+
   if (isCloudWriteCooldownActive()) {
     return {
       syncedCount,
@@ -1975,6 +2011,7 @@ export async function syncValidationRecordsToFirestore(
 }
 
 export async function fetchValidationRecordsFromFirestore(): Promise<ClientArtworkValidationRecord[]> {
+  if (isFirestoreCatalogSyncFrozen()) return [];
   if (isCloudQuotaCooldownActive()) return [];
   try {
     const snap = await getDocs(collection(db, 'artworkValidations'));
@@ -2607,6 +2644,9 @@ export async function exportCatalogBackupFromFirestore(
   if (!isAuthorizedAdminCaller(adminUser)) {
     throw new Error('Unauthorized: verified Admin privileges are required to export catalog backups.');
   }
+  if (isFirestoreCatalogSyncFrozen()) {
+    throw new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+  }
   const projectId = options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s';
   const databaseId =
     options?.databaseId ||
@@ -2771,6 +2811,9 @@ export async function exportTargetedCatalogBackupFromFirestore(
 }> {
   if (!isAuthorizedAdminCaller(adminUser)) {
     throw new Error('Unauthorized: verified Admin privileges are required to export targeted backups.');
+  }
+  if (isFirestoreCatalogSyncFrozen()) {
+    throw new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
   }
   const projectId = options?.projectId || firebaseConfig.projectId || 'totemic-day-3xq1s';
   const databaseId =
@@ -3022,6 +3065,15 @@ export async function rollbackCatalogBatchInFirestore(params: {
     throw Object.assign(new Error(rec.reason || 'Unauthorized'), {
       auditRecord: rec,
       code: 'permission-denied',
+    });
+  }
+
+  if (isFirestoreCatalogSyncFrozen()) {
+    const rec = buildRejected(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE);
+    await emitAudit(rec);
+    throw Object.assign(new Error(FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE), {
+      auditRecord: rec,
+      code: 'failed-precondition',
     });
   }
 

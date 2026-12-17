@@ -23,6 +23,10 @@ import {
   onCloudQuotaCleared,
   onCloudQuotaExhausted,
 } from './utils/firestoreQuota';
+import {
+  FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+  isFirestoreCatalogSyncFrozen,
+} from './utils/catalogSyncFreeze';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -83,7 +87,7 @@ export function handleFirestoreError(
 }
 
 export interface FirestoreConnectivityCheckResult {
-  status: 'connected' | 'offline' | 'quota_exceeded' | 'error';
+  status: 'connected' | 'offline' | 'quota_exceeded' | 'paused' | 'error';
   latencyMs: number;
   checkedAt: string;
   message: string;
@@ -98,6 +102,14 @@ export async function runFirestoreConnectivityDiagnostic(
 ): Promise<FirestoreConnectivityCheckResult> {
   const startedAt = Date.now();
   const checkedAt = new Date(startedAt).toISOString();
+  if (isFirestoreCatalogSyncFrozen()) {
+    return {
+      status: 'paused',
+      latencyMs: 0,
+      checkedAt,
+      message: FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+    };
+  }
   if (isCloudQuotaCooldownActive()) {
     return {
       status: 'quota_exceeded',

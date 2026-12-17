@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { User } from 'firebase/auth';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { AdminCatalogSection } from '../src/components/AdminCatalogSection.tsx';
 import { resolveAdminStatusFromUser } from '../src/hooks/useAdmin.ts';
@@ -422,6 +423,10 @@ async function withTestServer(
 }
 
 describe('Phase A.4 — Final Import Authorization, Rollback Hardening, and Catalog Protection', () => {
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   beforeEach(() => {
     resetCachedStateForTests();
     resetPublishedCatalogServerCacheForTests();
@@ -430,6 +435,7 @@ describe('Phase A.4 — Final Import Authorization, Rollback Hardening, and Cata
   });
 
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     await terminate(db).catch(() => {});
   });
 

@@ -75,6 +75,10 @@ import {
   invalidatePublishedCatalogServerCache,
   type PublishedCatalogCacheOptions,
 } from './server/publishedCatalogCache.ts';
+import {
+  FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+  isFirestoreCatalogSyncFrozen,
+} from './src/utils/catalogSyncFreeze.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1641,6 +1645,14 @@ export async function createServerApp(
   // Invalidates the handling Cloud Run instance's published catalog cache (strictly per-instance).
   app.post('/api/admin/catalog/published-cache/invalidate', async (req, res) => {
     try {
+      if (isFirestoreCatalogSyncFrozen({ freezeOverride: options?.publishedCatalogOptions?.freezeOverride })) {
+        res.status(503).json({
+          ok: false,
+          paused: true,
+          error: FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
+        });
+        return;
+      }
       if (req.body !== undefined && !isPlainObject(req.body)) {
         res.status(400).json({ ok: false, error: 'Invalid request body' });
         return;

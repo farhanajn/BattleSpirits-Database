@@ -3,12 +3,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { AdminCatalogSection } from '../src/components/AdminCatalogSection.tsx';
 import {
@@ -226,11 +227,16 @@ function createInMemoryIndexedDB(): IDBFactory {
 }
 
 describe('Phase A — Targeted Firestore Backup, Durable Store & Selective Rollback', () => {
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   beforeEach(() => {
     clearCloudQuotaCooldown();
   });
 
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     await terminate(db);
   });

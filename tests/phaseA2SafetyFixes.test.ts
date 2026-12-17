@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { User } from 'firebase/auth';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { AdminCatalogSection } from '../src/components/AdminCatalogSection.tsx';
 import {
@@ -466,7 +467,12 @@ describe('Phase A.2 Critical Backup, Provenance, Authorization & Rollback Safety
     resetCachedStateForTests();
   });
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     clearCloudQuotaCooldown();
     resetPublishedCatalogServerCacheForTests();
     resetCachedStateForTests();

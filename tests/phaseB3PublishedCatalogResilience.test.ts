@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { terminate } from 'firebase/firestore';
 import { db } from '../src/firebase.ts';
+import { setFirestoreCatalogSyncFrozenForTests } from '../src/utils/catalogSyncFreeze.ts';
 import type { BattleSpiritsCard, ProductSet } from '../src/types/card.ts';
 import { fetchPublishedCatalogAdditions, invalidatePublishedCatalogCache } from '../src/utils/catalogCloudSync.ts';
 import { clearCloudQuotaCooldown } from '../src/utils/firestoreQuota.ts';
@@ -113,7 +114,12 @@ describe('Phase B.3 — Production Firestore Catalog Resilience Fixes', () => {
     resetPublishedCatalogServerCacheForTests();
   });
 
+  before(() => {
+    setFirestoreCatalogSyncFrozenForTests(false);
+  });
+
   after(async () => {
+    setFirestoreCatalogSyncFrozenForTests(null);
     resetPublishedCatalogServerCacheForTests();
     for (const dir of tempDirs) {
       fs.rmSync(dir, { recursive: true, force: true });

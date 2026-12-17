@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BattleSpiritsCard } from '../types/card';
 import { COLOR_META } from '../data/theme';
@@ -35,6 +35,10 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   fit = 'cover',
   eager = false,
 }) => {
+  const rawInstanceId = useId();
+  const safeInstanceId = rawInstanceId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'inst';
+  const safeCardId = (card.id || 'card').replace(/[^a-zA-Z0-9_-]/g, '_') || 'card';
+  const glowGradientId = `glow-${safeCardId}-${safeInstanceId}`;
   const cardIdLower = (card.id || '').trim().toLowerCase();
   const lookupKey = useMemo(() => getCardLookupKey(card), [card]);
   const primaryGalleryUrl = card.galleryImages?.[0]?.url || '';
@@ -463,13 +467,13 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={`glow-${card.id}`} cx="50%" cy="45%" r="55%">
+          <radialGradient id={glowGradientId} cx="50%" cy="45%" r="55%">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.32" />
             <stop offset="60%" stopColor={meta.hex} stopOpacity="0.18" />
             <stop offset="100%" stopColor="#090D16" stopOpacity="0.7" />
           </radialGradient>
         </defs>
-        <rect width="320" height="240" fill={`url(#glow-${card.id})`} />
+        <rect width="320" height="240" fill={`url(#${glowGradientId})`} />
         <g opacity="0.22" stroke="#FFFFFF" strokeWidth="1" fill="none">
           <circle cx="160" cy="112" r="78" />
           <circle cx="160" cy="112" r="54" strokeDasharray="6 5" />
