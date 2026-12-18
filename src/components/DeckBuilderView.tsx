@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Minus,
@@ -39,17 +39,10 @@ import { DeckCompositionChart } from './DeckCompositionChart';
 import { DeckCostChart } from './DeckCostChart';
 import { DeckStatsPanel } from './DeckStatsPanel';
 import { DeckD3Charts } from './DeckD3Charts';
-import { DeckQuickAddPanel } from './DeckQuickAddPanel';
 import { TestHandPanel } from './TestHandPanel';
 import { useWikiImagePrefetch } from '../hooks/useWikiImagePrefetch';
 import { buildShareDeckUrl } from '../utils/deckShare';
 import { getMaxCardCopies, isRevivalCard, isTokenCard } from '../utils/cardRules';
-import {
-  extractDeckColorsFromEntries,
-  loadDeckBuilderPreferences,
-  saveDeckBuilderPreferences,
-} from '../utils/deckQuickAdd';
-import type { ConsolidatedCatalogResult } from '../utils/reprintConsolidation';
 import {
   buildDeckTextString,
   buildLocalRecoveredDeckEntries,
@@ -228,7 +221,6 @@ interface DeckBuilderViewProps {
   activeDeckId: string;
   cardsById: Record<string, BattleSpiritsCard>;
   allCards?: BattleSpiritsCard[];
-  consolidatedCatalog?: ConsolidatedCatalogResult;
   resolutionCatalog?: DeckCardResolutionCatalog;
   isActive?: boolean;
   onSelectDeck: (deckId: string) => void;
@@ -276,7 +268,6 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   activeDeckId,
   cardsById,
   allCards,
-  consolidatedCatalog,
   resolutionCatalog,
   isActive = true,
   onSelectDeck,
@@ -336,31 +327,8 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
   const [testingHand, setTestingHand] = useState(false);
 
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
-  const [initialUiPrefs] = useState(() => loadDeckBuilderPreferences());
-  const [rosterViewMode, setRosterViewMode] = useState<'list' | 'images'>(
-    initialUiPrefs.rosterViewMode
-  );
-  const [quickAddOnlyLegal, setQuickAddOnlyLegal] = useState<boolean>(
-    initialUiPrefs.onlyDeckLegal
-  );
-  const [quickAddHideTokens, setQuickAddHideTokens] = useState<boolean>(
-    initialUiPrefs.hideTokens
-  );
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [mobileWorkspaceTab, setMobileWorkspaceTab] = useState<'roster' | 'stats' | 'all'>('roster');
+  const [rosterViewMode, setRosterViewMode] = useState<'list' | 'images'>('list');
   const [fullDeckGalleryOpen, setFullDeckGalleryOpen] = useState(false);
-
-  useEffect(() => {
-    saveDeckBuilderPreferences({
-      rosterViewMode,
-      onlyDeckLegal: quickAddOnlyLegal,
-      hideTokens: quickAddHideTokens,
-    });
-  }, [rosterViewMode, quickAddOnlyLegal, quickAddHideTokens]);
-
-  const handleCloseQuickAdd = useCallback(() => {
-    setQuickAddOpen(false);
-  }, []);
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) || decks[0];
   const activeFormat: GameFormat = activeDeck?.format || 'Eternal';
@@ -469,17 +437,6 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
         card: row.card,
       })),
     [activeDeckSummary]
-  );
-  const activeDeckQtyMap = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const entry of resolvedEntries) {
-      map[entry.cardId] = (map[entry.cardId] || 0) + entry.quantity;
-    }
-    return map;
-  }, [resolvedEntries]);
-  const deckColors = useMemo(
-    () => extractDeckColorsFromEntries(resolvedEntries),
-    [resolvedEntries]
   );
   const unresolvedEntries = activeDeckSummary.unresolvedEntries;
   const ambiguousEntries = activeDeckSummary.ambiguousEntries;
@@ -895,13 +852,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
           </p>
         </div>
 
-        <div
-          className={
-            activeDeck
-              ? 'grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 shrink-0'
-              : 'flex flex-wrap items-center gap-2 shrink-0'
-          }
-        >
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {activeDeck && (
             <button
               type="button"
@@ -911,13 +862,13 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 setCreating(false);
               }}
               aria-pressed={testingHand}
-              className={`min-h-[44px] px-2.5 sm:px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer border whitespace-nowrap ${
+              className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer border whitespace-nowrap ${
                 testingHand
                   ? 'bg-red-600 text-white border-red-600 hover:bg-red-700'
                   : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <Shuffle className="w-4 h-4 shrink-0" />
+              <Shuffle className="w-4 h-4" />
               <span>Test Hand</span>
             </button>
           )}
@@ -929,13 +880,13 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               setTestingHand(false);
               if (!activeDeck) setImportMode('new');
             }}
-            className={`min-h-[44px] px-2.5 sm:px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer border whitespace-nowrap ${
+            className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer border whitespace-nowrap ${
               importing
                 ? 'bg-red-50 text-red-700 border-red-200'
                 : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            <ClipboardPaste className="w-4 h-4 shrink-0" />
+            <ClipboardPaste className="w-4 h-4" />
             <span>Import List</span>
           </button>
           <button
@@ -945,9 +896,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               setImporting(false);
               setTestingHand(false);
             }}
-            className="min-h-[44px] px-2.5 sm:px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-slate-800 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-slate-800 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4 shrink-0" />
+            <Plus className="w-4 h-4" />
             <span>New Deck</span>
           </button>
         </div>
@@ -1711,104 +1662,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
       )}
 
       {activeDeck && (
-        <div className="space-y-4">
-          {/* Mobile Compact Deck Bar & Workspace Switcher */}
-          <div className="lg:hidden bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-base font-bold text-slate-900 truncate">
-                    {activeDeck.name}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeDeckFormat(
-                        activeDeck.id,
-                        activeFormat === 'Standard' ? 'Eternal' : 'Standard'
-                      )
-                    }
-                    aria-label={`Switch format from ${activeFormat}`}
-                    className={`min-h-[28px] px-2 rounded-lg text-[10px] font-mono font-bold text-white shrink-0 cursor-pointer ${
-                      activeFormat === 'Standard' ? 'bg-sky-700' : 'bg-amber-700'
-                    }`}
-                  >
-                    {activeFormat === 'Standard' ? 'STD' : 'ETN'}
-                  </button>
-                </div>
-                <div className="flex items-center gap-2 text-[11px] mt-0.5">
-                  <span className="font-mono font-bold tabular-nums text-slate-900">
-                    {totalCards}/40+
-                  </span>
-                  <span aria-hidden="true" className="text-slate-300">·</span>
-                  <span
-                    className={`font-semibold truncate ${
-                      deckLegalityStatus.tone === 'legal'
-                        ? 'text-emerald-700'
-                        : deckLegalityStatus.tone === 'unverified'
-                        ? 'text-slate-600'
-                        : 'text-amber-700'
-                    }`}
-                  >
-                    {deckStatusLabel}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setQuickAddOpen((v) => !v);
-                  if (mobileWorkspaceTab === 'stats') {
-                    setMobileWorkspaceTab('roster');
-                  }
-                }}
-                aria-expanded={quickAddOpen}
-                className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-                  quickAddOpen
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-red-600 text-white hover:bg-red-700'
-                }`}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{quickAddOpen ? 'Hide Add' : 'Quick Add'}</span>
-              </button>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Mobile deck workspace view"
-              className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl"
-            >
-              {[
-                { id: 'roster' as const, label: `Roster (${totalCards})` },
-                { id: 'stats' as const, label: 'Stats & Export' },
-                { id: 'all' as const, label: 'Show All' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setMobileWorkspaceTab(tab.id)}
-                  aria-pressed={mobileWorkspaceTab === tab.id}
-                  className={`min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
-                    mobileWorkspaceTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div
-              className={`lg:col-span-5 space-y-4 order-2 lg:order-1 ${
-                mobileWorkspaceTab === 'roster' ? 'hidden lg:block' : ''
-              }`}
-            >
-              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="font-display text-lg font-bold text-slate-900 truncate">
@@ -1958,7 +1814,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
               <DeckCompositionChart typeCounts={typeCounts} totalCards={resolvedTotalCards} />
 
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleDownloadImage}
@@ -1968,14 +1824,14 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                         ? 'Visual PNG requires resolved cards — use Export Deck (JSON/CSV), Share, or Text Format to preserve unresolved entries'
                         : undefined
                     }
-                    className="sm:flex-1 sm:min-w-[140px] min-h-[44px] px-3 sm:px-4 rounded-xl bg-red-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-red-700 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-red-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-red-700 disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     {downloading ? (
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : downloaded ? (
-                      <Check className="w-4 h-4 shrink-0" />
+                      <Check className="w-4 h-4" />
                     ) : (
-                      <Download className="w-4 h-4 shrink-0" />
+                      <Download className="w-4 h-4" />
                     )}
                     <span>
                       {downloading
@@ -1989,9 +1845,9 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     type="button"
                     onClick={handleCopyList}
                     disabled={totalCards === 0}
-                    className="sm:flex-1 sm:min-w-[140px] min-h-[44px] px-3 sm:px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
-                    {copied ? <Check className="w-4 h-4 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+                    {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                     <span>{copied ? 'Copied Deck List' : 'Copy Deck List'}</span>
                   </button>
                   <button
@@ -2295,11 +2151,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
             </div>
           </div>
 
-          <div
-            className={`lg:col-span-7 order-1 lg:order-2 ${
-              mobileWorkspaceTab === 'stats' ? 'hidden lg:block' : ''
-            }`}
-          >
+          <div className="lg:col-span-7">
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
@@ -2352,61 +2204,26 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setQuickAddOpen((v) => !v)}
-                    aria-expanded={quickAddOpen}
-                    className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                      quickAddOpen
-                        ? 'bg-slate-900 text-white'
-                        : 'text-red-700 bg-red-50 hover:bg-red-100'
-                    }`}
+                    onClick={onBrowseCatalog}
+                    className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer whitespace-nowrap"
                   >
-                    {quickAddOpen ? (
-                      <>
-                        <X className="w-3.5 h-3.5" />
-                        <span>Close Quick Add</span>
-                      </>
-                    ) : (
-                      <span>+ Add Cards</span>
-                    )}
+                    + Add Cards
                   </button>
                 </div>
               </div>
 
-              {quickAddOpen && (
-                <div className="p-3 sm:p-4 border-b border-slate-100 bg-slate-50/40">
-                  <DeckQuickAddPanel
-                    deckName={activeDeck.name}
-                    deckFormat={activeFormat}
-                    totalDeckCards={totalCards}
-                    deckColors={deckColors}
-                    allCards={allCardsList}
-                    consolidatedCatalog={consolidatedCatalog}
-                    activeDeckQtyMap={activeDeckQtyMap}
-                    onlyDeckLegal={quickAddOnlyLegal}
-                    hideTokens={quickAddHideTokens}
-                    onChangeOnlyDeckLegal={setQuickAddOnlyLegal}
-                    onChangeHideTokens={setQuickAddHideTokens}
-                    onUpdateCardQty={onUpdateCardQty}
-                    onInspectCard={onInspectCard}
-                    onOpenFullSearch={onBrowseCatalog}
-                    onClose={handleCloseQuickAdd}
-                  />
-                </div>
-              )}
-
               {totalCards === 0 ? (
                 <div className="p-8 text-center space-y-3">
                   <p className="text-sm text-slate-500">
-                    This deck is currently empty. Add cards inline with Quick Add, open full search, or import a text deck list.
+                    This deck is currently empty. Add cards from the search view or import a text deck list.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setQuickAddOpen(true)}
-                      className="min-h-[44px] px-5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={onBrowseCatalog}
+                      className="min-h-[44px] px-5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" />
-                      <span>Quick Add Cards</span>
+                      Search Card Database
                     </button>
                     <button
                       type="button"
@@ -2419,14 +2236,6 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                     >
                       <ClipboardPaste className="w-4 h-4" />
                       <span>Import Deck List</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onBrowseCatalog}
-                      className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <Search className="w-4 h-4" />
-                      <span>Search Card Database</span>
                     </button>
                   </div>
                 </div>
@@ -2488,7 +2297,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onUpdateCardQty(card.id, -1)}
-                                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
                                       aria-label={`Remove one ${card.name}`}
                                     >
                                       <Minus className="w-3.5 h-3.5" />
@@ -2500,7 +2309,7 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                                       type="button"
                                       onClick={() => onUpdateCardQty(card.id, 1)}
                                       disabled={quantity >= maxCopies}
-                                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
                                       aria-label={`Add one ${card.name}`}
                                     >
                                       <Plus className="w-3.5 h-3.5" />
@@ -2870,7 +2679,6 @@ const DeckBuilderViewInner: React.FC<DeckBuilderViewProps> = ({
                 </>
               )}
             </div>
-          </div>
           </div>
         </div>
       )}

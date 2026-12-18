@@ -3469,7 +3469,7 @@ export default function App({
               onClick={() => navigateToTab('settings')}
               aria-current={activeTab === 'settings' ? 'page' : undefined}
               aria-label="Settings, Profile, Account and Official Rules"
-              className={`min-h-[40px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[36px] lg:min-h-[40px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-slate-900 border-slate-900 text-white'
                   : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -4012,7 +4012,6 @@ export default function App({
                   activeDeckId={activeDeck?.id || ''}
                   cardsById={cardsMap}
                   allCards={allCardsList}
-                  consolidatedCatalog={consolidatedCatalog}
                   resolutionCatalog={resolutionCatalog}
                   isActive={activeTab === 'decks'}
                   onSelectDeck={setActiveDeckId}
