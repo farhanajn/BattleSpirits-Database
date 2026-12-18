@@ -10,7 +10,13 @@ import {
 } from './manualCardMappings.ts';
 import { fetchWikiJson, WIKI_BASE } from './wikiService.ts';
 import { resolveCatalogRuntimeDir } from './catalogStorage.ts';
-import { validateSafeExternalHttpUrl } from './urlSafety.ts';
+import {
+  type DnsLookupFn,
+  safeExternalFetchWithRedirects,
+  SsrfBlockedError,
+  validateSafeExternalHttpUrl,
+  validateSafeExternalHttpUrlAsync,
+} from './urlSafety.ts';
 
 const VALID_VALIDATION_STATUSES = new Set<ArtworkValidationStatus>([
   'healthy',
@@ -93,6 +99,7 @@ export interface ManualValidationSummary {
 
 export interface ManualValidationDependencies {
   fetchFn?: typeof fetch;
+  dnsLookupFn?: DnsLookupFn;
   fetchWikiJsonFn?: (params: Record<string, string>) => Promise<Record<string, unknown>>;
   mappingsProvider?: () => ManualCardMapping[];
   stateFilePath?: string;
@@ -682,12 +689,20 @@ async function probeHttpUrlWithRedirects(
   targetUrl: string,
   deps?: ManualValidationDependencies
 ): Promise<HttpCheckOutcome> {
-  const fetchFn = deps?.fetchFn || fetch;
+  const customFetchFn = deps?.fetchFn;
+  const dnsLookupFn = deps?.dnsLookupFn;
   const timeoutMs = deps?.timeoutMs ?? 8000;
   const maxRetries = deps?.maxRetries ?? 2;
   const sleepFn = deps?.sleepFn || defaultSleep;
 
-  const initialCheck = validateSafeExternalHttpUrl(targetUrl);
+  const validateHopUrl = async (raw: string) => {
+    if (!customFetchFn || dnsLookupFn) {
+      return validateSafeExternalHttpUrlAsync(raw, { dnsLookupFn });
+    }
+    return validateSafeExternalHttpUrl(raw);
+  };
+
+  const initialCheck = await validateHopUrl(targetUrl);
   if (!initialCheck.ok) {
     return {
       status: 'broken',
@@ -702,6 +717,135 @@ async function probeHttpUrlWithRedirects(
   const maxHops = 5;
   let attempt = 0;
 
+  if (!customFetchFn) {
+    while (true) {
+      try {
+        let safeRes = await safeExternalFetchWithRedirects(currentUrl, {
+          method: 'HEAD',
+          headers: { 'User-Agent': 'BSDatabaseLinkValidator/1.0' },
+          timeoutMs,
+          maxRedirects: maxHops,
+          maxResponseBytes: 0,
+          dnsLookupFn,
+        });
+
+        // Fallback to lightweight ranged GET if server rejects HEAD
+        if (
+          safeRes.status === 405 ||
+          safeRes.status === 501 ||
+          safeRes.status === 403 ||
+          safeRes.status === 400
+        ) {
+          safeRes = await safeExternalFetchWithRedirects(currentUrl, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'BSDatabaseLinkValidator/1.0',
+              Range: 'bytes=0-0',
+            },
+            timeoutMs,
+            maxRedirects: maxHops,
+            maxResponseBytes: 64 * 1024,
+            dnsLookupFn,
+          });
+        }
+
+        const resolvedUrl = safeRes.finalUrl || currentUrl;
+        const hops = safeRes.redirectCount;
+        if (safeRes.status >= 300 && safeRes.status < 400) {
+          return {
+            status: 'broken',
+            httpStatus: safeRes.status,
+            finalUrl: resolvedUrl,
+            redirectedFrom: hops > 0 ? targetUrl : undefined,
+            failureReason: `HTTP ${safeRes.status} redirect missing Location header`,
+          };
+        }
+
+        const contentType = (safeRes.headers.get('content-type') || '').toLowerCase();
+        if (safeRes.status >= 200 && safeRes.status < 300) {
+          if (contentType.includes('text/html')) {
+            return {
+              status: 'broken',
+              httpStatus: safeRes.status,
+              finalUrl: resolvedUrl,
+              redirectedFrom: hops > 0 ? targetUrl : undefined,
+              failureReason: `Expected image resource but received ${contentType}`,
+            };
+          }
+          return {
+            status: hops > 0 ? 'redirected' : 'healthy',
+            httpStatus: safeRes.status,
+            finalUrl: resolvedUrl,
+            redirectedFrom: hops > 0 ? targetUrl : undefined,
+            failureReason:
+              hops > 0 ? `Redirected (${hops} hop${hops > 1 ? 's' : ''}) to ${resolvedUrl}` : '',
+          };
+        }
+
+        if (isPermanentBrokenHttpStatus(safeRes.status)) {
+          return {
+            status: 'broken',
+            httpStatus: safeRes.status,
+            finalUrl: resolvedUrl,
+            redirectedFrom: hops > 0 ? targetUrl : undefined,
+            failureReason: `HTTP ${safeRes.status} resource not found`,
+          };
+        }
+
+        if (isTransientHttpStatus(safeRes.status)) {
+          if (attempt < maxRetries) {
+            attempt++;
+            const waitMs = parseRetryAfterMs(safeRes.headers.get('retry-after')) || 150 * attempt;
+            await sleepFn(waitMs);
+            continue;
+          }
+          return {
+            status: 'temporarily_unavailable',
+            httpStatus: safeRes.status,
+            finalUrl: resolvedUrl,
+            redirectedFrom: hops > 0 ? targetUrl : undefined,
+            failureReason:
+              safeRes.status === 429
+                ? 'HTTP 429 rate limited after bounded retries'
+                : `HTTP ${safeRes.status} temporary upstream error`,
+          };
+        }
+
+        return {
+          status: 'broken',
+          httpStatus: safeRes.status,
+          finalUrl: resolvedUrl,
+          redirectedFrom: hops > 0 ? targetUrl : undefined,
+          failureReason: `Unexpected HTTP ${safeRes.status}`,
+        };
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          return {
+            status: 'broken',
+            httpStatus: err.statusCode,
+            finalUrl: currentUrl,
+            redirectedFrom: currentUrl !== targetUrl ? targetUrl : undefined,
+            failureReason: err.message,
+          };
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTimeout = /timeout|abort/i.test(msg);
+        if (attempt < maxRetries) {
+          attempt++;
+          await sleepFn(120 * attempt);
+          continue;
+        }
+        return {
+          status: 'temporarily_unavailable',
+          httpStatus: 0,
+          finalUrl: currentUrl,
+          redirectedFrom: currentUrl !== targetUrl ? targetUrl : undefined,
+          failureReason: isTimeout ? `Timeout checking URL: ${msg}` : `Network error: ${msg}`,
+        };
+      }
+    }
+  }
+
   while (true) {
     try {
       let method: 'HEAD' | 'GET' = 'HEAD';
@@ -713,7 +857,7 @@ async function probeHttpUrlWithRedirects(
           headers: { 'User-Agent': 'BSDatabaseLinkValidator/1.0' },
         },
         timeoutMs,
-        fetchFn
+        customFetchFn
       );
 
       // Fallback to lightweight ranged GET if server rejects HEAD
@@ -735,7 +879,7 @@ async function probeHttpUrlWithRedirects(
             },
           },
           timeoutMs,
-          fetchFn
+          customFetchFn
         );
       }
 
@@ -775,7 +919,7 @@ async function probeHttpUrlWithRedirects(
             failureReason: 'Redirect contained malformed Location URL',
           };
         }
-        const redirectCheck = validateSafeExternalHttpUrl(nextUrl);
+        const redirectCheck = await validateHopUrl(nextUrl);
         if (!redirectCheck.ok) {
           return {
             status: 'broken',

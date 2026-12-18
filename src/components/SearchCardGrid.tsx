@@ -131,12 +131,28 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
   const remainingCount = Math.max(0, groups.length - visibleGroups.length);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SearchPrefetchMonitor
         cards={prefetchCards}
         enabled={isActive}
         subscribeAnchor={subscribeAnchor}
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <p aria-live="polite" className="font-mono tabular-nums">
+          Showing {visibleGroups.length} of {groups.length} matching{' '}
+          {groups.length === 1 ? 'card' : 'cards'}
+        </p>
+        {remainingCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setVisibleCount(groups.length)}
+            className="text-xs font-semibold text-red-700 hover:underline cursor-pointer whitespace-nowrap"
+          >
+            Show all {groups.length}
+          </button>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
         {visibleGroups.map((group, idx) => (

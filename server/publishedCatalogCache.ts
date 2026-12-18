@@ -348,14 +348,22 @@ class PublishedCatalogQuotaError extends Error {
   }
 }
 
-async function runPaginatedPublishedRestQuery(params: {
+export async function runPaginatedPublishedRestQuery(params: {
   projectId: string;
   databaseId: string;
   collectionId: 'catalogSets' | 'catalogCards';
   pageSize?: number;
   timeoutMs?: number;
+  fetchFn?: typeof fetch;
 }): Promise<{ docs: FirestoreRestRawDoc[]; readOperations: number }> {
-  const { projectId, databaseId, collectionId, pageSize = 500, timeoutMs = 10_000 } = params;
+  const {
+    projectId,
+    databaseId,
+    collectionId,
+    pageSize = 500,
+    timeoutMs = 10_000,
+    fetchFn = fetch,
+  } = params;
   const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId
   )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
@@ -392,15 +400,19 @@ async function runPaginatedPublishedRestQuery(params: {
         timeoutMs
       );
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetchFn(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
           body: JSON.stringify({ structuredQuery }),
+          redirect: 'error',
           signal: controller.signal,
         });
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+          throw new Error(`Unexpected redirect blocked on Firestore REST query (${collectionId})`);
+        }
         const rawText = await res.text();
         let jsonBody: unknown = null;
         try {

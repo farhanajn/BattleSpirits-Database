@@ -82,6 +82,8 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
   idPrefix = '',
 }) => {
   const [categoryQuery, setCategoryQuery] = React.useState('');
+  const [setOptionQuery, setSetOptionQuery] = React.useState('');
+  const [familyOptionQuery, setFamilyOptionQuery] = React.useState('');
   const [collapsedCategories, setCollapsedCategories] = React.useState<
     Partial<Record<FilterCategoryKey, boolean>>
   >({});
@@ -101,12 +103,31 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
     return matched ? matched.setCode : 'All';
   }, [filters.setCode, sortedSets]);
 
+  const filteredSetOptions = React.useMemo(() => {
+    const q = setOptionQuery.trim().toLowerCase();
+    if (!q) return sortedSets;
+    return sortedSets.filter(
+      (s) =>
+        s.setCode === selectedSetValue ||
+        s.setCode.toLowerCase().includes(q) ||
+        (s.name || '').toLowerCase().includes(q)
+    );
+  }, [sortedSets, setOptionQuery, selectedSetValue]);
+
   const selectedFamilyValue = React.useMemo(() => {
     if (!filters.family || filters.family === 'All') return 'All';
     const targetCanonical = canonicalizeFamilyLabel(filters.family).toLowerCase();
     const matched = availableFamilies.find((f) => f.toLowerCase() === targetCanonical);
     return matched || filters.family;
   }, [filters.family, availableFamilies]);
+
+  const filteredFamilyOptions = React.useMemo(() => {
+    const q = familyOptionQuery.trim().toLowerCase();
+    if (!q) return availableFamilies;
+    return availableFamilies.filter(
+      (fam) => fam === selectedFamilyValue || fam.toLowerCase().includes(q)
+    );
+  }, [availableFamilies, familyOptionQuery, selectedFamilyValue]);
 
   const matchingCategories = React.useMemo(() => {
     const q = categoryQuery.trim().toLowerCase();
@@ -210,19 +231,33 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
       </div>
 
       <div {...getSectionContainerProps('format')}>
-        <button
-          type="button"
-          onClick={() => toggleCategoryCollapse('format')}
-          aria-expanded={!collapsedCategories.format}
-          className="w-full flex items-center justify-between text-xs font-semibold text-slate-500 mb-1.5 cursor-pointer hover:text-slate-800"
-        >
-          <span>Game Format</span>
-          {collapsedCategories.format ? (
-            <ChevronRight className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
+        <div className="flex items-center justify-between mb-1.5">
+          <button
+            type="button"
+            onClick={() => toggleCategoryCollapse('format')}
+            aria-expanded={!collapsedCategories.format}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 cursor-pointer hover:text-slate-800"
+          >
+            <span>Game Format</span>
+            {filters.format !== 'All' && (
+              <span className="font-mono text-[11px] text-sky-700">· {filters.format}</span>
+            )}
+            {collapsedCategories.format ? (
+              <ChevronRight className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+          {filters.format !== 'All' && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...filters, format: 'All' })}
+              className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+            >
+              Clear
+            </button>
           )}
-        </button>
+        </div>
         {!collapsedCategories.format && (
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
             {(['All', 'Standard', 'Eternal'] as FormatFilter[]).map((fmt) => {
@@ -232,6 +267,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
                   key={fmt}
                   type="button"
                   onClick={() => onChange({ ...filters, format: fmt })}
+                  aria-pressed={active}
                   className={`min-h-[44px] lg:min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? fmt === 'Standard'
@@ -251,19 +287,35 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
       </div>
 
       <div {...getSectionContainerProps('version')}>
-        <button
-          type="button"
-          onClick={() => toggleCategoryCollapse('version')}
-          aria-expanded={!collapsedCategories.version}
-          className="w-full flex items-center justify-between text-xs font-semibold text-slate-500 mb-1.5 cursor-pointer hover:text-slate-800"
-        >
-          <span>Card Version</span>
-          {collapsedCategories.version ? (
-            <ChevronRight className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
+        <div className="flex items-center justify-between mb-1.5">
+          <button
+            type="button"
+            onClick={() => toggleCategoryCollapse('version')}
+            aria-expanded={!collapsedCategories.version}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 cursor-pointer hover:text-slate-800"
+          >
+            <span>Card Version</span>
+            {filters.version !== 'All' && (
+              <span className="font-mono text-[11px] text-emerald-700">
+                · {filters.version === 'Original' ? 'Non-Revival' : 'Revival'}
+              </span>
+            )}
+            {collapsedCategories.version ? (
+              <ChevronRight className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+          {filters.version !== 'All' && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...filters, version: 'All' })}
+              className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+            >
+              Clear
+            </button>
           )}
-        </button>
+        </div>
         {!collapsedCategories.version && (
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
             {(
@@ -279,6 +331,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
                   key={ver.id}
                   type="button"
                   onClick={() => onChange({ ...filters, version: ver.id })}
+                  aria-pressed={active}
                   className={`min-h-[44px] lg:min-h-[36px] px-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? ver.id === 'Revival'
@@ -296,24 +349,39 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
       </div>
 
       <div {...getSectionContainerProps('color')}>
-        <button
-          type="button"
-          onClick={() => toggleCategoryCollapse('color')}
-          aria-expanded={!collapsedCategories.color}
-          className="w-full flex items-center justify-between text-xs font-semibold text-slate-500 mb-1.5 cursor-pointer hover:text-slate-800"
-        >
-          <span>Attribute Color</span>
-          {collapsedCategories.color ? (
-            <ChevronRight className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
+        <div className="flex items-center justify-between mb-1.5">
+          <button
+            type="button"
+            onClick={() => toggleCategoryCollapse('color')}
+            aria-expanded={!collapsedCategories.color}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 cursor-pointer hover:text-slate-800"
+          >
+            <span>Attribute Color</span>
+            {filters.color !== 'All' && (
+              <span className="font-mono text-[11px] text-slate-700">· {filters.color}</span>
+            )}
+            {collapsedCategories.color ? (
+              <ChevronRight className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+          {filters.color !== 'All' && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...filters, color: 'All' })}
+              className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+            >
+              Clear ({filters.color})
+            </button>
           )}
-        </button>
+        </div>
         {!collapsedCategories.color && (
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => onChange({ ...filters, color: 'All' })}
+              aria-pressed={filters.color === 'All'}
               className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                 filters.color === 'All'
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -330,6 +398,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
                   color: filters.color === 'Multicolor' ? 'All' : 'Multicolor',
                 })
               }
+              aria-pressed={filters.color === 'Multicolor'}
               className={`min-h-[44px] lg:min-h-[36px] px-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 filters.color === 'Multicolor'
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -350,6 +419,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
                   key={color}
                   type="button"
                   onClick={() => onChange({ ...filters, color: active ? 'All' : color })}
+                  aria-pressed={active}
                   className={`min-h-[44px] lg:min-h-[36px] px-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     active
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -539,10 +609,47 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
             <label htmlFor={`${idPrefix}filter-set`} className="block text-xs font-semibold text-slate-500">
               Expansion Set
             </label>
-            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-              {sortedSets.length} sets
-            </span>
+            <div className="flex items-center gap-2">
+              {selectedSetValue !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...filters, setCode: 'All' })}
+                  className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                {setOptionQuery.trim()
+                  ? `${filteredSetOptions.length} / ${sortedSets.length} sets`
+                  : `${sortedSets.length} sets`}
+              </span>
+            </div>
           </div>
+          {sortedSets.length > 12 && (
+            <div className="relative mb-1.5">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id={`${idPrefix}filter-set-search`}
+                type="search"
+                value={setOptionQuery}
+                onChange={(e) => setSetOptionQuery(e.target.value)}
+                placeholder="Quick-filter sets (e.g. BS75, SD01, Collab)..."
+                aria-label="Quick-filter expansion sets"
+                className="w-full min-h-[34px] lg:min-h-[30px] pl-7 pr-7 rounded-lg border border-slate-200 bg-slate-50 text-[11px] text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
+              {setOptionQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSetOptionQuery('')}
+                  aria-label="Clear quick set list filter"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
           <select
             id={`${idPrefix}filter-set`}
             value={selectedSetValue}
@@ -550,7 +657,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
           >
             <option value="All">All Sets</option>
-            {sortedSets.map((s) => {
+            {filteredSetOptions.map((s) => {
               const cleanName = (s.name || '').trim();
               const hasDistinctName =
                 Boolean(cleanName) && cleanName.toUpperCase() !== s.setCode.trim().toUpperCase();
@@ -564,9 +671,51 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         </div>
 
         <div {...getSectionContainerProps('family')}>
-          <label htmlFor={`${idPrefix}filter-family`} className="block text-xs font-semibold text-slate-500 mb-1">
-            Card Family
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor={`${idPrefix}filter-family`} className="block text-xs font-semibold text-slate-500">
+              Card Family
+            </label>
+            <div className="flex items-center gap-2">
+              {selectedFamilyValue !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...filters, family: 'All' })}
+                  className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                {familyOptionQuery.trim()
+                  ? `${filteredFamilyOptions.length} / ${availableFamilies.length}`
+                  : availableFamilies.length}
+              </span>
+            </div>
+          </div>
+          {availableFamilies.length > 15 && (
+            <div className="relative mb-1.5">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id={`${idPrefix}filter-family-search`}
+                type="search"
+                value={familyOptionQuery}
+                onChange={(e) => setFamilyOptionQuery(e.target.value)}
+                placeholder="Quick-filter families (e.g. Astral, Vassal)..."
+                aria-label="Quick-filter card families"
+                className="w-full min-h-[34px] lg:min-h-[30px] pl-7 pr-7 rounded-lg border border-slate-200 bg-slate-50 text-[11px] text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
+              {familyOptionQuery && (
+                <button
+                  type="button"
+                  onClick={() => setFamilyOptionQuery('')}
+                  aria-label="Clear quick family list filter"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
           <select
             id={`${idPrefix}filter-family`}
             value={selectedFamilyValue}
@@ -574,7 +723,7 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
             className="w-full min-h-[44px] lg:min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm lg:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600"
           >
             <option value="All">All Families</option>
-            {availableFamilies.map((fam) => (
+            {filteredFamilyOptions.map((fam) => (
               <option key={fam} value={fam}>
                 {fam}
               </option>
@@ -583,9 +732,20 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
         </div>
 
         <div {...getSectionContainerProps('keyword')}>
-          <label htmlFor={`${idPrefix}filter-keyword`} className="block text-xs font-semibold text-slate-500 mb-1">
-            Keyword / Mechanic
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor={`${idPrefix}filter-keyword`} className="block text-xs font-semibold text-slate-500">
+              Keyword / Mechanic
+            </label>
+            {filters.keyword !== 'All' && (
+              <button
+                type="button"
+                onClick={() => onChange({ ...filters, keyword: 'All' })}
+                className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
           <select
             id={`${idPrefix}filter-keyword`}
             value={filters.keyword}
@@ -628,7 +788,12 @@ const FilterControlsInner: React.FC<FilterControlsProps> = ({
 
       <button
         type="button"
-        onClick={onReset}
+        onClick={() => {
+          setCategoryQuery('');
+          setSetOptionQuery('');
+          setFamilyOptionQuery('');
+          onReset();
+        }}
         className="w-full min-h-[44px] lg:min-h-[38px] px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
       >
         <RotateCcw className="w-3.5 h-3.5" />
@@ -653,6 +818,33 @@ const FilterSheetInner: React.FC<FilterSheetProps> = ({
   onClose,
   ...controlProps
 }) => {
+  const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  const titleId = `${controlProps.idPrefix || 'mobile-'}filter-sheet-title`;
+
+  React.useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    if (closeButtonRef.current && typeof closeButtonRef.current.focus === 'function') {
+      closeButtonRef.current.focus();
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const prev = previousFocusRef.current;
+      if (prev && typeof prev.focus === 'function') {
+        prev.focus();
+      }
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -660,7 +852,7 @@ const FilterSheetInner: React.FC<FilterSheetProps> = ({
       className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/50 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Filter cards"
+      aria-labelledby={titleId}
       onClick={onClose}
     >
       <div
@@ -672,10 +864,11 @@ const FilterSheetInner: React.FC<FilterSheetProps> = ({
         </div>
 
         <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-          <h2 className="font-display text-base font-bold text-slate-900">
+          <h2 id={titleId} className="font-display text-base font-bold text-slate-900">
             Filter Catalog
           </h2>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"

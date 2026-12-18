@@ -218,7 +218,21 @@ function extractColorsFromToken(raw: unknown, out: CardColor[]): void {
   }
 }
 
-export function normalizeCardColors(card: Partial<BattleSpiritsCard>): CardColor[] {
+const cardColorsCache = new WeakMap<
+  object,
+  { sig: string; colors: CardColor[] }
+>();
+
+function getNormalizedCardColorsCached(card: Partial<BattleSpiritsCard>): readonly CardColor[] {
+  const colorsField = (card as { colors?: unknown }).colors;
+  const sig = `${String(card.color || '')}|${String(card.secondaryColor || '')}|${
+    Array.isArray(colorsField) ? colorsField.join('\u0001') : String(colorsField || '')
+  }`;
+  const cached = cardColorsCache.get(card);
+  if (cached && cached.sig === sig) {
+    return cached.colors;
+  }
+
   const result: CardColor[] = [];
 
   if (Array.isArray(card.colors)) {
@@ -237,7 +251,12 @@ export function normalizeCardColors(card: Partial<BattleSpiritsCard>): CardColor
     extractColorsFromToken(card.secondaryColor, result);
   }
 
+  cardColorsCache.set(card, { sig, colors: result });
   return result;
+}
+
+export function normalizeCardColors(card: Partial<BattleSpiritsCard>): CardColor[] {
+  return getNormalizedCardColorsCached(card).slice();
 }
 
 export function matchesColorFilter(
@@ -245,7 +264,7 @@ export function matchesColorFilter(
   colorFilter: ColorFilter | ColorFilter[]
 ): boolean {
   if (!colorFilter) return true;
-  const cardColors = normalizeCardColors(card);
+  const cardColors = getNormalizedCardColorsCached(card);
 
   if (Array.isArray(colorFilter)) {
     if (colorFilter.length === 0) return true;
@@ -340,13 +359,31 @@ function collectStructuredTypesFromField(rawField: unknown, out: CardType[]): vo
   }
 }
 
-export function normalizeCardTypes(card: Partial<BattleSpiritsCard>): CardType[] {
-  const result: CardType[] = [];
+const cardTypesCache = new WeakMap<object, { sig: string; types: CardType[] }>();
+
+function getNormalizedCardTypesCached(card: Partial<BattleSpiritsCard>): readonly CardType[] {
   const cardWithExtra = card as Partial<BattleSpiritsCard> & { types?: unknown };
+  const sig = `${
+    Array.isArray(cardWithExtra.types)
+      ? cardWithExtra.types.join('\u0001')
+      : String(cardWithExtra.types || '')
+  }|${String(card.type || '')}|${String(card.subtypeLabel || '')}`;
+  const cached = cardTypesCache.get(card);
+  if (cached && cached.sig === sig) {
+    return cached.types;
+  }
+
+  const result: CardType[] = [];
   collectStructuredTypesFromField(cardWithExtra.types, result);
   collectStructuredTypesFromField(card.type, result);
   collectStructuredTypesFromField(card.subtypeLabel, result);
+
+  cardTypesCache.set(card, { sig, types: result });
   return result;
+}
+
+export function normalizeCardTypes(card: Partial<BattleSpiritsCard>): CardType[] {
+  return getNormalizedCardTypesCached(card).slice();
 }
 
 export function matchesTypeFilter(
@@ -367,7 +404,7 @@ export function matchesTypeFilter(
   collectStructuredTypesFromField(rawList, normalizedRequested);
   if (normalizedRequested.length === 0) return false;
 
-  const cardTypes = normalizeCardTypes(card);
+  const cardTypes = getNormalizedCardTypesCached(card);
   if (cardTypes.length === 0) return false;
   return normalizedRequested.some((reqType) => cardTypes.includes(reqType));
 }
@@ -409,10 +446,31 @@ export function normalizeCardFamilies(rawFamilies: unknown): string[] {
   return result;
 }
 
+const cardFamiliesCache = new WeakMap<
+  object,
+  { sig: string; families: string[] }
+>();
+
+function getNormalizedCardFamiliesCached(
+  card: Partial<BattleSpiritsCard>
+): readonly string[] {
+  const rawFamilies = card.families;
+  const sig = Array.isArray(rawFamilies)
+    ? rawFamilies.join('\u0001')
+    : String(rawFamilies || '');
+  const cached = cardFamiliesCache.get(card);
+  if (cached && cached.sig === sig) {
+    return cached.families;
+  }
+  const normalized = normalizeCardFamilies(rawFamilies);
+  cardFamiliesCache.set(card, { sig, families: normalized });
+  return normalized;
+}
+
 export function extractAvailableFamilies(cards: Partial<BattleSpiritsCard>[]): string[] {
   const byKey = new Map<string, string>();
   for (const card of cards) {
-    for (const family of normalizeCardFamilies(card.families)) {
+    for (const family of getNormalizedCardFamiliesCached(card)) {
       const key = family.toLowerCase();
       if (!byKey.has(key)) {
         byKey.set(key, family);
@@ -429,7 +487,7 @@ export function matchesFamilyFilter(
   selectedFamily: string | string[] | 'All'
 ): boolean {
   if (!selectedFamily) return true;
-  const cardFamilies = normalizeCardFamilies(card.families);
+  const cardFamilies = getNormalizedCardFamiliesCached(card);
 
   if (Array.isArray(selectedFamily)) {
     if (selectedFamily.length === 0) return true;
@@ -621,6 +679,13 @@ export interface CatalogFilterContext {
   preserveRequestedSort?: boolean;
   precomputedSearchSetIntent?: SearchSetIntent | null;
   precomputedSetQIntent?: SearchSetIntent | null;
+  precomputedTargetSetNorm?: string;
+  precomputedSetQuery?: string;
+  precomputedSetQueryCompact?: string;
+  precomputedRaritiesSet?: Set<string> | null;
+  precomputedKeywordLower?: string;
+  precomputedSearchTrimmed?: string;
+  precomputedSearchSetPrefixed?: boolean;
 }
 
 function matchesSetIntent(card: BattleSpiritsCard, intent: SearchSetIntent): boolean {
@@ -648,6 +713,52 @@ function matchesSetIntent(card: BattleSpiritsCard, intent: SearchSetIntent): boo
   return false;
 }
 
+function prepareFilterEvaluationContext(
+  filters: FilterState,
+  baseContext: CatalogFilterContext,
+  knownSetCodes: Set<string>
+): CatalogFilterContext {
+  const numericSetCodes = baseContext.indexedSetDirectory?.numericSetCodes;
+  const rawSearch = (filters.search || '').trim();
+  const q = rawSearch.toLowerCase();
+  const setQ = (filters.setQuery || '').trim().toLowerCase();
+  const searchSetIntent =
+    baseContext.precomputedSearchSetIntent !== undefined
+      ? baseContext.precomputedSearchSetIntent
+      : q
+      ? resolveSearchSetIntent(q, knownSetCodes, numericSetCodes)
+      : null;
+  const setQIntent =
+    baseContext.precomputedSetQIntent !== undefined
+      ? baseContext.precomputedSetQIntent
+      : setQ
+      ? resolveSearchSetIntent(setQ, knownSetCodes, numericSetCodes)
+      : null;
+
+  const normalizedRarities = (filters.rarity || [])
+    .map((r) => String(r || '').trim().toUpperCase())
+    .filter(Boolean);
+
+  return {
+    ...baseContext,
+    knownSetCodes,
+    precomputedSearchSetIntent: searchSetIntent,
+    precomputedSetQIntent: setQIntent,
+    precomputedTargetSetNorm:
+      filters.setCode !== 'All' ? normalizeSetIdentifier(filters.setCode) : '',
+    precomputedSetQuery: setQ,
+    precomputedSetQueryCompact: setQ ? setQ.replace(/[\s-]+/g, '') : '',
+    precomputedRaritiesSet:
+      normalizedRarities.length > 0 ? new Set(normalizedRarities) : null,
+    precomputedKeywordLower:
+      filters.keyword && filters.keyword !== 'All'
+        ? filters.keyword.trim().toLowerCase()
+        : '',
+    precomputedSearchTrimmed: rawSearch,
+    precomputedSearchSetPrefixed: rawSearch ? /^set\s+/i.test(rawSearch) : false,
+  };
+}
+
 function evaluateCardFiltersAndSearch(
   card: BattleSpiritsCard,
   filters: FilterState,
@@ -672,7 +783,8 @@ function evaluateCardFiltersAndSearch(
   }
 
   if (filters.setCode !== 'All') {
-    const targetSetNorm = normalizeSetIdentifier(filters.setCode);
+    const targetSetNorm =
+      context.precomputedTargetSetNorm ?? normalizeSetIdentifier(filters.setCode);
     if (targetSetNorm === 'TOKENS') {
       if (!card.isToken) return { matched: false, searchEval: emptyEval };
     } else if (targetSetNorm === 'REVIVAL') {
@@ -682,14 +794,57 @@ function evaluateCardFiltersAndSearch(
     }
   }
 
+  const raritiesSet = context.precomputedRaritiesSet;
+  if (raritiesSet !== undefined) {
+    if (
+      raritiesSet !== null &&
+      !raritiesSet.has((card.rarity || '').trim().toUpperCase())
+    ) {
+      return { matched: false, searchEval: emptyEval };
+    }
+  } else if (filters.rarity && filters.rarity.length > 0) {
+    const cardRarity = (card.rarity || '').trim().toUpperCase();
+    if (!filters.rarity.some((r) => String(r || '').trim().toUpperCase() === cardRarity)) {
+      return { matched: false, searchEval: emptyEval };
+    }
+  }
+
+  if (
+    !matchesCostBracket(card, filters.costBracket) ||
+    !matchesTypeFilter(card, filters.type) ||
+    !matchesColorFilter(card, filters.color) ||
+    !matchesFamilyFilter(card, filters.family)
+  ) {
+    return { matched: false, searchEval: emptyEval };
+  }
+
+  const keywordLower =
+    context.precomputedKeywordLower !== undefined
+      ? context.precomputedKeywordLower
+      : filters.keyword && filters.keyword !== 'All'
+      ? filters.keyword.trim().toLowerCase()
+      : '';
+  if (
+    keywordLower &&
+    !(card.keywords || []).some((k) => k.trim().toLowerCase() === keywordLower)
+  ) {
+    return { matched: false, searchEval: emptyEval };
+  }
+
   const knownSetCodes = context.knownSetCodes || new Set<string>(['TOKENS', 'REVIVAL']);
   const numericSetCodes = context.indexedSetDirectory?.numericSetCodes;
   const setLookup = context.setLookupByCode || context.indexedSetDirectory?.byCode;
   const matchedSet = setLookup?.get((card.setCode || '').toUpperCase());
 
-  const setQ = (filters.setQuery || '').trim().toLowerCase();
+  const setQ =
+    context.precomputedSetQuery !== undefined
+      ? context.precomputedSetQuery
+      : (filters.setQuery || '').trim().toLowerCase();
   if (setQ) {
-    const setQCompact = setQ.replace(/[\s-]+/g, '');
+    const setQCompact =
+      context.precomputedSetQueryCompact !== undefined
+        ? context.precomputedSetQueryCompact
+        : setQ.replace(/[\s-]+/g, '');
     const setQIntent =
       context.precomputedSetQIntent !== undefined
         ? context.precomputedSetQIntent
@@ -715,34 +870,10 @@ function evaluateCardFiltersAndSearch(
     }
   }
 
-  const normalizedRarities = (filters.rarity || [])
-    .map((r) => String(r || '').trim().toUpperCase())
-    .filter(Boolean);
-  const rarityMatches =
-    normalizedRarities.length === 0 ||
-    normalizedRarities.includes((card.rarity || '').trim().toUpperCase());
-
-  const keywordMatches =
-    !filters.keyword ||
-    filters.keyword === 'All' ||
-    (card.keywords || []).some(
-      (k) => k.trim().toLowerCase() === filters.keyword.trim().toLowerCase()
-    );
-
-  // Strict AND combination across all active facet filters before/alongside text search
-  const facetsMatch =
-    matchesColorFilter(card, filters.color) &&
-    matchesTypeFilter(card, filters.type) &&
-    matchesFamilyFilter(card, filters.family) &&
-    matchesCostBracket(card, filters.costBracket) &&
-    rarityMatches &&
-    keywordMatches;
-
-  if (!facetsMatch) {
-    return { matched: false, searchEval: emptyEval };
-  }
-
-  const rawSearch = (filters.search || '').trim();
+  const rawSearch =
+    context.precomputedSearchTrimmed !== undefined
+      ? context.precomputedSearchTrimmed
+      : (filters.search || '').trim();
   if (!rawSearch) {
     return { matched: true, searchEval: { matched: true, score: 0 } };
   }
@@ -756,7 +887,11 @@ function evaluateCardFiltersAndSearch(
   if (searchSetIntent) {
     if (!matchedSetIntent) {
       // Allow literal card-name matches when query wasn't prefixed with "set "
-      if (/^set\s+/i.test(rawSearch)) {
+      const isSetPrefixed =
+        context.precomputedSearchSetPrefixed !== undefined
+          ? context.precomputedSearchSetPrefixed
+          : /^set\s+/i.test(rawSearch);
+      if (isSetPrefixed) {
         return { matched: false, searchEval: emptyEval };
       }
     } else {
@@ -798,18 +933,14 @@ export function filterCatalogCards(
     return derived;
   })();
 
-  const numericSetCodes = context.indexedSetDirectory?.numericSetCodes;
+  const effectiveContext = prepareFilterEvaluationContext(
+    filters,
+    context,
+    knownSetCodes
+  );
   const q = (filters.search || '').trim().toLowerCase();
-  const setQ = (filters.setQuery || '').trim().toLowerCase();
-  const searchSetIntent = q ? resolveSearchSetIntent(q, knownSetCodes, numericSetCodes) : null;
-  const setQIntent = setQ ? resolveSearchSetIntent(setQ, knownSetCodes, numericSetCodes) : null;
-
-  const effectiveContext: CatalogFilterContext = {
-    ...context,
-    knownSetCodes,
-    precomputedSearchSetIntent: searchSetIntent,
-    precomputedSetQIntent: setQIntent,
-  };
+  const searchSetIntent = effectiveContext.precomputedSearchSetIntent ?? null;
+  const setQIntent = effectiveContext.precomputedSetQIntent ?? null;
 
   const scoredItems: { card: BattleSpiritsCard; score: number }[] = [];
   const seenKeys = new Set<string>();
@@ -856,17 +987,25 @@ export function filterCatalogCards(
   };
 
   const releaseRankBySetCode = effectiveContext.releaseRankBySetCode;
+  const localReleaseRankCache = new Map<string, number>();
   const getEffectiveSetReleaseRank = (setCodeRaw: string): number => {
     const rawUpper = (setCodeRaw || '').trim().toUpperCase();
+    const cached = localReleaseRankCache.get(rawUpper);
+    if (cached !== undefined) return cached;
     const normCode = normalizeSetIdentifier(setCodeRaw) || rawUpper;
     if (releaseRankBySetCode) {
       const fromMap = releaseRankBySetCode.get(normCode) ?? releaseRankBySetCode.get(rawUpper);
-      if (fromMap !== undefined) return fromMap;
+      if (fromMap !== undefined) {
+        localReleaseRankCache.set(rawUpper, fromMap);
+        return fromMap;
+      }
     }
     const ps =
       effectiveContext.setLookupByCode?.get(normCode) ??
       effectiveContext.setLookupByCode?.get(rawUpper);
-    return computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+    const rank = computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+    localReleaseRankCache.set(rawUpper, rank);
+    return rank;
   };
 
   const useRelevanceRanking =
@@ -907,8 +1046,8 @@ export function filterCatalogCards(
       );
     }
     if (filters.sortBy === 'color') {
-      const colorsA = normalizeCardColors(a);
-      const colorsB = normalizeCardColors(b);
+      const colorsA = getNormalizedCardColorsCached(a);
+      const colorsB = getNormalizedCardColorsCached(b);
       const ca = colorsA[0] ? COLOR_SORT_ORDER[colorsA[0]] || 99 : 99;
       const cb = colorsB[0] ? COLOR_SORT_ORDER[colorsB[0]] || 99 : 99;
       return (
@@ -991,18 +1130,14 @@ export function filterConsolidatedCatalogCards(
     return derived;
   })();
 
-  const numericSetCodes = context.indexedSetDirectory?.numericSetCodes;
+  const effectiveContext = prepareFilterEvaluationContext(
+    filters,
+    context,
+    knownSetCodes
+  );
   const q = (filters.search || '').trim().toLowerCase();
-  const setQ = (filters.setQuery || '').trim().toLowerCase();
-  const searchSetIntent = q ? resolveSearchSetIntent(q, knownSetCodes, numericSetCodes) : null;
-  const setQIntent = setQ ? resolveSearchSetIntent(setQ, knownSetCodes, numericSetCodes) : null;
-
-  const effectiveContext: CatalogFilterContext = {
-    ...context,
-    knownSetCodes,
-    precomputedSearchSetIntent: searchSetIntent,
-    precomputedSetQIntent: setQIntent,
-  };
+  const searchSetIntent = effectiveContext.precomputedSearchSetIntent ?? null;
+  const setQIntent = effectiveContext.precomputedSetQIntent ?? null;
 
   interface BestPrintingMatch {
     printing: CardPrintingOption;
@@ -1166,17 +1301,25 @@ export function filterConsolidatedCatalogCards(
   };
 
   const releaseRankBySetCode = effectiveContext.releaseRankBySetCode;
+  const localReleaseRankCache = new Map<string, number>();
   const getEffectiveSetReleaseRank = (setCodeRaw: string): number => {
     const rawUpper = (setCodeRaw || '').trim().toUpperCase();
+    const cached = localReleaseRankCache.get(rawUpper);
+    if (cached !== undefined) return cached;
     const normCode = normalizeSetIdentifier(setCodeRaw) || rawUpper;
     if (releaseRankBySetCode) {
       const fromMap = releaseRankBySetCode.get(normCode) ?? releaseRankBySetCode.get(rawUpper);
-      if (fromMap !== undefined) return fromMap;
+      if (fromMap !== undefined) {
+        localReleaseRankCache.set(rawUpper, fromMap);
+        return fromMap;
+      }
     }
     const ps =
       effectiveContext.setLookupByCode?.get(normCode) ??
       effectiveContext.setLookupByCode?.get(rawUpper);
-    return computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+    const rank = computeCanonicalSetReleaseRank(normCode || rawUpper, ps);
+    localReleaseRankCache.set(rawUpper, rank);
+    return rank;
   };
 
   const useRelevanceRanking =
@@ -1219,8 +1362,8 @@ export function filterConsolidatedCatalogCards(
       );
     }
     if (filters.sortBy === 'color') {
-      const colorsA = normalizeCardColors(a);
-      const colorsB = normalizeCardColors(b);
+      const colorsA = getNormalizedCardColorsCached(a);
+      const colorsB = getNormalizedCardColorsCached(b);
       const ca = colorsA[0] ? COLOR_SORT_ORDER[colorsA[0]] || 99 : 99;
       const cb = colorsB[0] ? COLOR_SORT_ORDER[colorsB[0]] || 99 : 99;
       return (

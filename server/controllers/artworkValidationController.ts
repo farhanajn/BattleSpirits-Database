@@ -5,6 +5,7 @@ import {
   verifyScheduledValidationAuth,
   type ManualValidationDependencies,
 } from '../manualUrlValidator.ts';
+import { sanitizePublicErrorMessage } from '../requestValidation.ts';
 
 export interface ScheduledValidationControllerOptions {
   expectedSecret?: string;
@@ -72,10 +73,10 @@ export function createScheduledValidationHandler(
         scheduler: snapshot.scheduler,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Scheduled validation failed';
+      console.error('[admin-api] POST /api/admin/validation/scheduled failed:', err);
       res.status(500).json({
         ok: false,
-        error: message,
+        error: sanitizePublicErrorMessage(err, 'Scheduled validation failed'),
       });
     }
   };

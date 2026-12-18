@@ -432,6 +432,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 key={fmt}
                 type="button"
                 onClick={() => onChangeFormat(fmt)}
+                aria-pressed={active}
                 className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? fmt === 'Standard'
@@ -735,6 +736,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                   setSetCategory(tab.id);
                   setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
                 }}
+                aria-pressed={active}
                 className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   active
                     ? 'bg-slate-900 text-white border-slate-900'

@@ -79,6 +79,11 @@ import {
   FIRESTORE_CATALOG_SYNC_PAUSED_MESSAGE,
   isFirestoreCatalogSyncFrozen,
 } from './src/utils/catalogSyncFreeze.ts';
+import {
+  createSecurityHeadersMiddleware,
+  createWikiRateLimiter,
+  type WikiRateLimitOptions,
+} from './server/securityMiddleware.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,6 +95,7 @@ export interface CreateServerAppOptions {
   adminMiddleware?: express.RequestHandler;
   catalogStateFilePath?: string;
   publishedCatalogOptions?: PublishedCatalogCacheOptions;
+  wikiRateLimit?: WikiRateLimitOptions;
 }
 
 export async function createServerApp(
@@ -97,13 +103,26 @@ export async function createServerApp(
 ): Promise<express.Express> {
   const app = express();
   app.disable('x-powered-by');
+  app.use(createSecurityHeadersMiddleware());
   app.use(express.json({ limit: '2mb' }));
 
   const adminGuard = options?.adminMiddleware ?? requireAdminMiddleware;
 
+  const wikiRateLimiter = createWikiRateLimiter({
+    ...options?.wikiRateLimit,
+    skip: (req) => {
+      if (req.path === '/artwork-diagnostics') return true;
+      return options?.wikiRateLimit?.skip ? options.wikiRateLimit.skip(req) : false;
+    },
+  });
+
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ ok: true, service: 'bsdatabase', timestamp: new Date().toISOString() });
   });
+
+  // Rate-limit all public /api/wiki/* endpoints per client IP (per Cloud Run instance;
+  // local static catalog browsing /, /cards.json, /api/health, and /api/catalog/* remain exempt).
+  app.use('/api/wiki', wikiRateLimiter.middleware);
 
   app.get('/api/wiki/directory', (_req, res) => {
     const { sets, syncedAt } = getSyncedWikiDirectory();
@@ -295,8 +314,10 @@ export async function createServerApp(
       });
       res.json(report);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Artwork diagnostic failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] GET /api/wiki/artwork-diagnostics failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Artwork diagnostic failed'),
+      });
     }
   });
 
@@ -623,8 +644,10 @@ export async function createServerApp(
       });
       res.json(snapshot);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load catalog status';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] GET /api/admin/catalog/status failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to load catalog status'),
+      });
     }
   });
 
@@ -633,9 +656,12 @@ export async function createServerApp(
       const result = await discoverAllWikiSets();
       res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Set discovery failed';
-      const status = /already running/i.test(message) ? 409 : 500;
-      res.status(status).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/discover-sets failed:', err);
+      const rawMessage = err instanceof Error ? err.message : '';
+      const status = /already running/i.test(rawMessage) ? 409 : 500;
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Set discovery failed'),
+      });
     }
   });
 
@@ -664,9 +690,12 @@ export async function createServerApp(
       });
       res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Global card discovery failed';
-      const status = /already running/i.test(message) ? 409 : 500;
-      res.status(status).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/discover-cards failed:', err);
+      const rawMessage = err instanceof Error ? err.message : '';
+      const status = /already running/i.test(rawMessage) ? 409 : 500;
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Global card discovery failed'),
+      });
     }
   });
 
@@ -728,9 +757,12 @@ export async function createServerApp(
       });
       res.json({ mode, scope, ...result });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Catalog scan failed';
-      const status = /already running/i.test(message) ? 409 : 500;
-      res.status(status).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/scan failed:', err);
+      const rawMessage = err instanceof Error ? err.message : '';
+      const status = /already running/i.test(rawMessage) ? 409 : 500;
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog scan failed'),
+      });
     }
   });
 
@@ -739,8 +771,10 @@ export async function createServerApp(
       const result = compareCatalogWithWiki();
       res.json({ overview: result.overview, totalCompared: result.entries.length });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Catalog comparison failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/compare failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog comparison failed'),
+      });
     }
   });
 
@@ -770,8 +804,10 @@ export async function createServerApp(
       }
       res.json({ entry: updated, overview: getCatalogDashboardSnapshot().overview });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update review approval';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/review failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to update review approval'),
+      });
     }
   });
 
@@ -807,8 +843,10 @@ export async function createServerApp(
       });
       res.json(report);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Import validation failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/validate-import failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Import validation failed'),
+      });
     }
   });
 
@@ -935,19 +973,24 @@ export async function createServerApp(
         overview: getCatalogDashboardSnapshot(undefined, deps).overview,
       });
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/import failed:', err);
       if (err instanceof RuntimeBackupProvenanceError) {
-        res.status(err.statusCode).json({ error: err.message });
+        res.status(err.statusCode).json({
+          error: sanitizePublicErrorMessage(err, 'Backup provenance validation failed'),
+        });
         return;
       }
-      const message = err instanceof Error ? err.message : 'Catalog import failed';
+      const rawMessage = err instanceof Error ? err.message : '';
       const status =
-        /already running/i.test(message) ||
-        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+        /already running/i.test(rawMessage) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(rawMessage)
           ? 409
-          : /Import refused:/i.test(message)
+          : /Import refused:/i.test(rawMessage)
           ? 400
           : 500;
-      res.status(status).json({ error: message });
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog import failed'),
+      });
     }
   });
 
@@ -976,6 +1019,7 @@ export async function createServerApp(
         backup: bundle,
       });
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/backup failed:', err);
       res.status(500).json({
         ok: false,
         error: sanitizePublicErrorMessage(err, 'Failed to create catalog backup'),
@@ -1089,6 +1133,7 @@ export async function createServerApp(
 
       res.json({ ok: true, audit });
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/rollback failed:', err);
       if (err instanceof SelectiveRollbackError) {
         res.status(err.statusCode).json({
           ok: false,
@@ -1123,8 +1168,10 @@ export async function createServerApp(
       const overview = recordCloudSyncFailureStats(failedWritesParsed.value ?? 0);
       res.json({ overview });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update cloud sync report';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/catalog/cloud-sync-report failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to update cloud sync report'),
+      });
     }
   });
 
@@ -1298,19 +1345,24 @@ export async function createServerApp(
       );
       res.json(result);
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/reprocess failed:', err);
       if (err instanceof RuntimeBackupProvenanceError) {
-        res.status(err.statusCode).json({ error: err.message });
+        res.status(err.statusCode).json({
+          error: sanitizePublicErrorMessage(err, 'Backup provenance validation failed'),
+        });
         return;
       }
-      const message = err instanceof Error ? err.message : 'Catalog reprocessing failed';
+      const rawMessage = err instanceof Error ? err.message : '';
       const status =
-        /already running/i.test(message) ||
-        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+        /already running/i.test(rawMessage) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(rawMessage)
           ? 409
-          : /Import refused:/i.test(message)
+          : /Import refused:/i.test(rawMessage)
           ? 400
           : 500;
-      res.status(status).json({ error: message });
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog reprocessing failed'),
+      });
     }
   });
 
@@ -1356,8 +1408,10 @@ export async function createServerApp(
       );
       res.json(report);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Catalog audit failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] GET /api/admin/catalog/audit failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog audit failed'),
+      });
     }
   });
 
@@ -1369,8 +1423,10 @@ export async function createServerApp(
       const status = getCatalogRepairStatus(deps);
       res.json(status);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load repair status';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] GET /api/admin/catalog/repair/status failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to load repair status'),
+      });
     }
   });
 
@@ -1507,19 +1563,24 @@ export async function createServerApp(
       );
       res.json(result);
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/repair failed:', err);
       if (err instanceof RuntimeBackupProvenanceError) {
-        res.status(err.statusCode).json({ error: err.message });
+        res.status(err.statusCode).json({
+          error: sanitizePublicErrorMessage(err, 'Backup provenance validation failed'),
+        });
         return;
       }
-      const message = err instanceof Error ? err.message : 'Catalog repair failed';
+      const rawMessage = err instanceof Error ? err.message : '';
       const status =
-        /already running/i.test(message) ||
-        /stale|outside signed targeted backup scope|does not match verified backup/i.test(message)
+        /already running/i.test(rawMessage) ||
+        /stale|outside signed targeted backup scope|does not match verified backup/i.test(rawMessage)
           ? 409
-          : /Static catalog repair refused:|Import refused:|Invalid /i.test(message)
+          : /Static catalog repair refused:|Import refused:|Invalid /i.test(rawMessage)
           ? 400
           : 500;
-      res.status(status).json({ error: message });
+      res.status(status).json({
+        error: sanitizePublicErrorMessage(err, 'Catalog repair failed'),
+      });
     }
   });
 
@@ -1548,8 +1609,10 @@ export async function createServerApp(
       });
       res.json(snapshot);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load validation status';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] GET /api/admin/validation/status failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Failed to load validation status'),
+      });
     }
   });
 
@@ -1581,8 +1644,10 @@ export async function createServerApp(
         scheduler: getValidationDashboardSnapshot().scheduler,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Manual URL validation failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/validation/run failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Manual URL validation failed'),
+      });
     }
   });
 
@@ -1612,8 +1677,10 @@ export async function createServerApp(
       const snapshot = getValidationDashboardSnapshot();
       res.json({ record, summary: snapshot.summary });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Single URL check failed';
-      res.status(500).json({ error: message });
+      console.error('[admin-api] POST /api/admin/validation/check-one failed:', err);
+      res.status(500).json({
+        error: sanitizePublicErrorMessage(err, 'Single URL check failed'),
+      });
     }
   });
 
@@ -1637,8 +1704,11 @@ export async function createServerApp(
       const result = mergeFirestoreValidationRecords(records);
       res.json({ ok: true, ...result });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to rehydrate validation state';
-      res.status(500).json({ ok: false, error: message });
+      console.error('[admin-api] POST /api/admin/validation/rehydrate failed:', err);
+      res.status(500).json({
+        ok: false,
+        error: sanitizePublicErrorMessage(err, 'Failed to rehydrate validation state'),
+      });
     }
   });
 
@@ -1773,6 +1843,7 @@ export async function createServerApp(
 
       res.json({ ok: true, ...inv, refreshed: false });
     } catch (err) {
+      console.error('[admin-api] POST /api/admin/catalog/published-cache/invalidate failed:', err);
       res.status(500).json({
         ok: false,
         error: sanitizePublicErrorMessage(err, 'Failed to invalidate published catalog cache'),
@@ -1804,6 +1875,7 @@ export async function createServerApp(
       return;
     }
     if (req.path.startsWith('/api')) {
+      console.error('[api] Unhandled server error:', err);
       res.status(500).json({ ok: false, error: 'Internal server error' });
       return;
     }

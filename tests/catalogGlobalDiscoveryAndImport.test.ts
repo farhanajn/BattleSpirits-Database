@@ -77,147 +77,150 @@ function makeBaseCard(overrides: Partial<BattleSpiritsCard> = {}): BattleSpirits
 
 describe('Complete Wiki Catalog Global Discovery, Reconciliation & Batched Import', () => {
   it('completes MediaWiki continue pagination in batchFetchWikiPages (rvcontinue + imcontinue) and tracks HTTP 429/5xx retries & failures', async () => {
-    const origFetch = globalThis.fetch;
     resetWikiRequestStats();
     let batchRound = 0;
     let retryTestAttempts = 0;
 
-    try {
-      globalThis.fetch = (async (input: string | URL | Request) => {
-        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-        const parsed = new URL(urlStr);
-        const titles = parsed.searchParams.get('titles') || '';
+    const uniqueA = `Paginated Card A ${Date.now()}`;
+    const uniqueB = `Paginated Card B ${Date.now()}`;
 
-        if (titles.includes('Retry_429_Page')) {
-          retryTestAttempts++;
-          if (retryTestAttempts <= 2) {
-            return new Response('Too Many Requests', {
-              status: 429,
-              headers: { 'retry-after': '0' },
-            });
-          }
-          return new Response(
-            JSON.stringify({
-              query: {
-                pages: {
-                  '555': {
-                    title: 'Retry_429_Page',
-                    revisions: [{ slots: { main: { '*': '{{CardTable3|name=Retry Phoenix|cardnum=BS79-001|set1=BS79|color=Red}}' } } }],
-                    images: [{ title: 'File:BS79-001.png' }],
-                  },
-                },
-              },
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } }
-          );
+    const mockWikiFetch = async (input: string | URL | Request): Promise<Response> => {
+      const urlStr =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(urlStr);
+      const titles = parsed.searchParams.get('titles') || '';
+
+      if (titles.includes('Retry_429_Page')) {
+        retryTestAttempts++;
+        if (retryTestAttempts <= 2) {
+          return new Response('Too Many Requests', {
+            status: 429,
+            headers: { 'retry-after': '0' },
+          });
         }
-
-        if (titles.includes('Always_Fail_503')) {
-          return new Response('Service Unavailable', { status: 503 });
-        }
-
-        // Paginated batchFetchWikiPages simulation across 3 rounds
-        batchRound++;
-        const rvCont = parsed.searchParams.get('rvcontinue');
-        const imCont = parsed.searchParams.get('imcontinue');
-
-        if (!rvCont && !imCont) {
-          return new Response(
-            JSON.stringify({
-              continue: { imcontinue: 'img-page-2', continue: 'rv|images||' },
-              query: {
-                pages: {
-                  '10': {
-                    title: 'Paginated Card A',
-                    revisions: [{ slots: { main: { '*': '{{CardTable3|name=Paginated Card A|cardnum=BS70-010}}' } } }],
-                    images: [{ title: 'File:BS70-010_part1.png' }],
-                  },
-                  '11': {
-                    title: 'Paginated Card B',
-                  },
-                },
-              },
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } }
-          );
-        }
-
-        if (imCont === 'img-page-2') {
-          return new Response(
-            JSON.stringify({
-              continue: { rvcontinue: 'rev-page-3', continue: 'rv|images||' },
-              query: {
-                pages: {
-                  '10': {
-                    title: 'Paginated Card A',
-                    images: [{ title: 'File:BS70-010_part1.png' }, { title: 'File:BS70-010_part2.png' }],
-                  },
-                },
-              },
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } }
-          );
-        }
-
         return new Response(
           JSON.stringify({
-            batchcomplete: '',
             query: {
               pages: {
-                '11': {
-                  title: 'Paginated Card B',
-                  revisions: [{ slots: { main: { '*': '{{CardTable3|name=Paginated Card B|cardnum=BS70-011}}' } } }],
-                  images: [{ title: 'File:BS70-011.png' }],
+                '555': {
+                  title: 'Retry_429_Page',
+                  revisions: [
+                    {
+                      slots: {
+                        main: { '*': '{{CardTable3|name=Retry Phoenix|cardnum=BS79-001|set1=BS79|color=Red}}' },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:BS79-001.png' }],
                 },
               },
             },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
-      }) as typeof fetch;
+      }
 
-      const uniqueA = `Paginated Card A ${Date.now()}`;
-      const uniqueB = `Paginated Card B ${Date.now()}`;
+      if (titles.includes('Always_Fail_503')) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
 
-      // Override titles dynamically in response so normMap/direct matching works cleanly
-      const origInnerFetch = globalThis.fetch;
-      globalThis.fetch = (async (input: string | URL | Request) => {
-        const res = await origInnerFetch(input);
-        const text = await res.text();
-        const rewritten = text
-          .replace(/"Paginated Card A"/g, JSON.stringify(uniqueA))
-          .replace(/"Paginated Card B"/g, JSON.stringify(uniqueB));
-        return new Response(rewritten, { status: res.status, headers: res.headers });
-      }) as typeof fetch;
+      // Paginated batchFetchWikiPages simulation across 3 rounds
+      batchRound++;
+      const rvCont = parsed.searchParams.get('rvcontinue');
+      const imCont = parsed.searchParams.get('imcontinue');
 
-      const bundles = await batchFetchWikiPages([uniqueA, uniqueB]);
-      assert.equal(batchRound, 3, 'Follows all MediaWiki imcontinue and rvcontinue pages until batchcomplete');
+      if (!rvCont && !imCont) {
+        return new Response(
+          JSON.stringify({
+            continue: { imcontinue: 'img-page-2', continue: 'rv|images||' },
+            query: {
+              pages: {
+                '10': {
+                  title: uniqueA,
+                  revisions: [
+                    { slots: { main: { '*': '{{CardTable3|name=Paginated Card A|cardnum=BS70-010}}' } } },
+                  ],
+                  images: [{ title: 'File:BS70-010_part1.png' }],
+                },
+                '11': {
+                  title: uniqueB,
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
 
-      const bundleA = bundles.get(uniqueA);
-      const bundleB = bundles.get(uniqueB);
-      assert.ok(bundleA?.wikitext.includes('BS70-010'));
-      assert.deepEqual(
-        bundleA?.pageImages,
-        ['File:BS70-010_part1.png', 'File:BS70-010_part2.png'],
-        'Merges and deduplicates images across continuation rounds'
+      if (imCont === 'img-page-2') {
+        return new Response(
+          JSON.stringify({
+            continue: { rvcontinue: 'rev-page-3', continue: 'rv|images||' },
+            query: {
+              pages: {
+                '10': {
+                  title: uniqueA,
+                  images: [
+                    { title: 'File:BS70-010_part1.png' },
+                    { title: 'File:BS70-010_part2.png' },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          batchcomplete: '',
+          query: {
+            pages: {
+              '11': {
+                title: uniqueB,
+                revisions: [
+                  { slots: { main: { '*': '{{CardTable3|name=Paginated Card B|cardnum=BS70-011}}' } } },
+                ],
+                images: [{ title: 'File:BS70-011.png' }],
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
       );
-      assert.ok(bundleB?.wikitext.includes('BS70-011'), 'Captures Card B revision loaded only in round 3');
+    };
 
-      // Test HTTP 429 retry recovery
-      const retryBundles = await batchFetchWikiPages(['Retry_429_Page']);
-      assert.equal(retryTestAttempts, 3);
-      assert.ok(retryBundles.get('Retry_429_Page')?.wikitext.includes('BS79-001'));
-      assert.ok(getWikiRequestStats().retriedRequests >= 2);
+    const transportOpts = {
+      customFetchFn: mockWikiFetch,
+      dnsLookupFn: async () => [{ address: '151.101.1.194', family: 4 as const }],
+    };
 
-      // Test persistent 503 failure increments failedRequests stats
-      const beforeFailures = getWikiRequestStats().failedRequests;
-      await batchFetchWikiPages(['Always_Fail_503']);
-      const statsAfter = getWikiRequestStats();
-      assert.ok(statsAfter.failedRequests > beforeFailures);
-      assert.ok(statsAfter.lastError?.includes('503'));
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+    const bundles = await batchFetchWikiPages([uniqueA, uniqueB], transportOpts);
+    assert.equal(batchRound, 3, 'Follows all MediaWiki imcontinue and rvcontinue pages until batchcomplete');
+
+    const bundleA = bundles.get(uniqueA);
+    const bundleB = bundles.get(uniqueB);
+    assert.ok(bundleA?.wikitext.includes('BS70-010'));
+    assert.deepEqual(
+      bundleA?.pageImages,
+      ['File:BS70-010_part1.png', 'File:BS70-010_part2.png'],
+      'Merges and deduplicates images across continuation rounds'
+    );
+    assert.ok(bundleB?.wikitext.includes('BS70-011'), 'Captures Card B revision loaded only in round 3');
+
+    // Test HTTP 429 retry recovery
+    const retryBundles = await batchFetchWikiPages(['Retry_429_Page'], transportOpts);
+    assert.equal(retryTestAttempts, 3);
+    assert.ok(retryBundles.get('Retry_429_Page')?.wikitext.includes('BS79-001'));
+    assert.ok(getWikiRequestStats().retriedRequests >= 2);
+
+    // Test persistent 503 failure increments failedRequests stats
+    const beforeFailures = getWikiRequestStats().failedRequests;
+    await batchFetchWikiPages(['Always_Fail_503'], transportOpts);
+    const statsAfter = getWikiRequestStats();
+    assert.ok(statsAfter.failedRequests > beforeFailures);
+    assert.ok(statsAfter.lastError?.includes('503'));
   });
 
   it('discovers sets across Category:Cards by set subcategories and runs global CardTable discovery with continue checkpoints & resume', async () => {

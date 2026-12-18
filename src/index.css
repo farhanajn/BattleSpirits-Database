@@ -15,6 +15,16 @@
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #dc2626;
+    outline-offset: 2px;
+  }
 }
 
 .pb-safe {

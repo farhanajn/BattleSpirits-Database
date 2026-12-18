@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type http from 'node:http';
 import path from 'node:path';
 import type {
   BattleSpiritsCard,
@@ -26,7 +27,16 @@ import {
   listManualCardMappings,
   type ManualCardMapping,
 } from './manualCardMappings.ts';
-import { validateSafeExternalHttpUrl } from './urlSafety.ts';
+import {
+  DEFAULT_MAX_REDIRECT_HOPS,
+  type DnsLookupFn,
+  fetchWithSafeRedirectsUsingCustomFetch,
+  PayloadTooLargeError,
+  RequestTimeoutError,
+  safeExternalFetchWithRedirects,
+  SsrfBlockedError,
+  validateSafeExternalHttpUrl,
+} from './urlSafety.ts';
 import {
   type ArtworkDiagnosticRecord,
   buildAlternateTitleCandidates,
@@ -62,6 +72,7 @@ const CACHE_TTL_MS = 1000 * 60 * 60; // 1 hour
 const BANLIST_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
 const MAX_SET_CACHE_ENTRIES = 300;
 const MAX_TEXT_BUNDLE_CACHE_ENTRIES = 4000;
+const MAX_WIKI_JSON_BYTES = 10 * 1024 * 1024;
 const MAX_PROXY_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function setBoundedCacheEntry<T>(
@@ -1861,18 +1872,101 @@ async function withCdnImageSemaphore<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+export interface WikiSafeTransportOptions {
+  dnsLookupFn?: DnsLookupFn;
+  requestTransportFn?: typeof http.request;
+  customFetchFn?: (url: string, init: RequestInit) => Promise<Response>;
+  maxResponseBytes?: number;
+  wallClockTimeoutMs?: number;
+}
+
+function normalizeInitHeadersToRecord(headersInit?: HeadersInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!headersInit) return out;
+  new Headers(headersInit).forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
+}
+
+function toFetchResponseFromSafeExternal(safeRes: {
+  status: number;
+  headers: Headers;
+  bodyBuffer: Buffer;
+}): Response {
+  const status = safeRes.status;
+  if (status < 200 || status > 599) {
+    throw new Error(`Invalid upstream HTTP status (${status})`);
+  }
+  const body =
+    status === 204 || status === 205 || status === 304
+      ? null
+      : new Uint8Array(safeRes.bodyBuffer);
+  return new Response(body, {
+    status,
+    headers: safeRes.headers,
+  });
+}
+
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
   maxAttempts = 4,
-  timeoutMs = 12000
+  timeoutMs = 12000,
+  transportOpts?: WikiSafeTransportOptions
 ): Promise<Response> {
   let lastError: unknown;
+  const maxResponseBytes = transportOpts?.maxResponseBytes ?? MAX_WIKI_JSON_BYTES;
+  const wallClockTimeoutMs = transportOpts?.wallClockTimeoutMs ?? timeoutMs;
+  const method: 'GET' | 'HEAD' =
+    String(init.method || 'GET').toUpperCase() === 'HEAD' ? 'HEAD' : 'GET';
+  const normalizedHeaders = normalizeInitHeadersToRecord(init.headers);
+
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(
+      () => controller.abort(new RequestTimeoutError('wall_clock', wallClockTimeoutMs)),
+      wallClockTimeoutMs + 50
+    );
     try {
-      const res = await fetch(url, { ...init, signal: controller.signal });
+      let res: Response;
+      if (transportOpts?.customFetchFn) {
+        const outcome = await fetchWithSafeRedirectsUsingCustomFetch(
+          url,
+          { ...init, method, headers: normalizedHeaders, signal: controller.signal },
+          transportOpts.customFetchFn,
+          {
+            maxRedirects: DEFAULT_MAX_REDIRECT_HOPS,
+            maxResponseBytes,
+            timeoutMs,
+            wallClockTimeoutMs,
+            dnsLookupFn: transportOpts.dnsLookupFn,
+          }
+        );
+        if (outcome.bodyBuffer) {
+          res = toFetchResponseFromSafeExternal({
+            status: outcome.response.status,
+            headers: outcome.response.headers,
+            bodyBuffer: outcome.bodyBuffer,
+          });
+        } else {
+          res = outcome.response;
+        }
+      } else {
+        const safeRes = await safeExternalFetchWithRedirects(url, {
+          method,
+          headers: normalizedHeaders,
+          timeoutMs,
+          wallClockTimeoutMs,
+          maxRedirects: DEFAULT_MAX_REDIRECT_HOPS,
+          maxResponseBytes,
+          dnsLookupFn: transportOpts?.dnsLookupFn,
+          requestTransportFn: transportOpts?.requestTransportFn,
+          signal: controller.signal,
+        });
+        res = toFetchResponseFromSafeExternal(safeRes);
+      }
+
       clearTimeout(timer);
       if (res.status === 429 || (res.status >= 500 && res.status < 600)) {
         const retryAfterRaw = res.headers.get('retry-after');
@@ -1889,6 +1983,13 @@ async function fetchWithRetry(
       return res;
     } catch (err) {
       clearTimeout(timer);
+      if (err instanceof SsrfBlockedError || err instanceof PayloadTooLargeError) {
+        const msg = err.message;
+        wikiRequestStats.failedRequests++;
+        wikiRequestStats.lastError = msg;
+        wikiRequestStats.lastFailedAt = new Date().toISOString();
+        throw err;
+      }
       lastError = err;
       if (attempt < maxAttempts - 1) {
         wikiRequestStats.retriedRequests++;
@@ -1905,13 +2006,20 @@ async function fetchWithRetry(
   throw lastError instanceof Error ? lastError : new Error(msg);
 }
 
-export async function fetchWikiJson(params: Record<string, string>): Promise<Record<string, unknown>> {
+export async function fetchWikiJson(
+  params: Record<string, string>,
+  transportOpts?: WikiSafeTransportOptions
+): Promise<Record<string, unknown>> {
   const search = new URLSearchParams({ ...params, format: 'json' });
   return withWikiSemaphore(async () => {
     wikiRequestStats.totalRequests++;
-    const res = await fetchWithRetry(`${WIKI_API}?${search.toString()}`, {
-      headers: { 'User-Agent': USER_AGENT },
-    });
+    const res = await fetchWithRetry(
+      `${WIKI_API}?${search.toString()}`,
+      { headers: { 'User-Agent': USER_AGENT } },
+      4,
+      12000,
+      transportOpts
+    );
     if (!res.ok) {
       const errMsg = `Wiki API HTTP ${res.status}`;
       wikiRequestStats.failedRequests++;
@@ -1919,13 +2027,20 @@ export async function fetchWikiJson(params: Record<string, string>): Promise<Rec
       wikiRequestStats.lastFailedAt = new Date().toISOString();
       throw new Error(errMsg);
     }
-    const jsonPromise = res.json() as Promise<Record<string, unknown>>;
-    return await Promise.race([
-      jsonPromise,
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Wiki JSON body timeout')), 12000)
-      ),
-    ]);
+    let bodyTimer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const jsonPromise = res.json() as Promise<Record<string, unknown>>;
+      return await Promise.race([
+        jsonPromise,
+        new Promise<never>((_, reject) => {
+          bodyTimer = setTimeout(() => reject(new Error('Wiki JSON body timeout')), 12000);
+        }),
+      ]);
+    } finally {
+      if (bodyTimer !== null) {
+        clearTimeout(bodyTimer);
+      }
+    }
   });
 }
 
@@ -1936,7 +2051,10 @@ export interface WikiPageBundle {
 
 const pageBundleCache = new Map<string, CacheEntry<WikiPageBundle>>();
 
-export async function batchFetchWikiPages(titles: string[]): Promise<Map<string, WikiPageBundle>> {
+export async function batchFetchWikiPages(
+  titles: string[],
+  transportOpts?: WikiSafeTransportOptions
+): Promise<Map<string, WikiPageBundle>> {
   const result = new Map<string, WikiPageBundle>();
   const toFetch: string[] = [];
   const now = Date.now();
@@ -1993,7 +2111,7 @@ export async function batchFetchWikiPages(titles: string[]): Promise<Map<string,
             redirects: '1',
             ...continueParams,
           };
-          const json = (await fetchWikiJson(params)) as BatchQueryResponse;
+          const json = (await fetchWikiJson(params, transportOpts)) as BatchQueryResponse;
 
           for (const r of json.query?.redirects || []) {
             if (r.from && r.to) redirectMap.set(r.from, r.to);
@@ -4885,9 +5003,10 @@ async function searchWikiPageTitles(
   }
 }
 
-async function opensearchWikiTitles(
+export async function opensearchWikiTitles(
   query: string,
-  limit = 10
+  limit = 10,
+  transportOpts?: WikiSafeTransportOptions
 ): Promise<string[]> {
   const clean = query.trim();
   if (!clean) return [];
@@ -4904,7 +5023,8 @@ async function opensearchWikiTitles(
         `${WIKI_API}?${search.toString()}`,
         { headers: { 'User-Agent': USER_AGENT } },
         2,
-        8000
+        8000,
+        transportOpts
       )
     );
     if (!res.ok) return [];
@@ -5859,8 +5979,15 @@ function invalidateBrokenResolvedUrl(reqKey: string, trace: LookupResolutionTrac
   }
 }
 
-const DEFAULT_FETCH_BINARY = (url: string, init: RequestInit): Promise<Response> =>
-  fetchWithRetry(url, init, 2, 12000);
+export const DEFAULT_FETCH_BINARY = (
+  url: string,
+  init: RequestInit,
+  transportOpts?: WikiSafeTransportOptions
+): Promise<Response> =>
+  fetchWithRetry(url, init, 2, 12000, {
+    maxResponseBytes: MAX_PROXY_IMAGE_BYTES,
+    ...transportOpts,
+  });
 
 export function clearWikiImageCachesForTests() {
   imageUrlCache.clear();
@@ -5874,7 +6001,8 @@ export async function fetchWikiImageBytes(
   wikiTitle?: string,
   extra?: Partial<CardLookupCriteria>,
   fetchBinaryFn: (url: string, init: RequestInit) => Promise<Response> = DEFAULT_FETCH_BINARY,
-  resolveTraceFn: (c: CardLookupCriteria) => Promise<LookupResolutionTrace> = resolveCardArtworkWithTrace
+  resolveTraceFn: (c: CardLookupCriteria) => Promise<LookupResolutionTrace> = resolveCardArtworkWithTrace,
+  dnsLookupFn?: DnsLookupFn
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
   const criteria = normalizeLookupCriteria(
     fileNameOrCriteria,
@@ -5885,7 +6013,9 @@ export async function fetchWikiImageBytes(
   const reqKey = buildLookupCacheKey(criteria);
   const now = Date.now();
   const isDefaultDeps =
-    fetchBinaryFn === DEFAULT_FETCH_BINARY && resolveTraceFn === resolveCardArtworkWithTrace;
+    fetchBinaryFn === DEFAULT_FETCH_BINARY &&
+    resolveTraceFn === resolveCardArtworkWithTrace &&
+    !dnsLookupFn;
 
   if (isDefaultDeps) {
     const cachedBytes = imageBytesCache.get(reqKey);
@@ -5900,49 +6030,95 @@ export async function fetchWikiImageBytes(
     const urlCheck = validateSafeExternalHttpUrl(targetUrl);
     if (!urlCheck.ok || !urlCheck.url) return null;
 
-    const res = await withCdnImageSemaphore(() =>
-      fetchBinaryFn(urlCheck.url!.toString(), {
-        headers: {
-          'User-Agent': USER_AGENT,
-          Referer: 'https://battle-spirits.fandom.com/',
-        },
-      })
-    );
-    if (res.url && !validateSafeExternalHttpUrl(res.url).ok) {
-      try {
-        await res.body?.cancel();
-      } catch {
-        // ignore
-      }
-      return null;
-    }
-    if (!res.ok) return null;
-    const rawContentType = (res.headers.get('content-type') || '').trim();
-    const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'image/jpeg';
-    if (rawContentType && !contentType.startsWith('image/')) {
-      return null;
-    }
-    const contentLengthHeader = res.headers.get('content-length');
-    if (contentLengthHeader) {
-      const declaredBytes = Number(contentLengthHeader);
-      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_PROXY_IMAGE_BYTES) {
-        try {
-          await res.body?.cancel();
-        } catch {
-          // ignore
+    const imageHeaders = {
+      'User-Agent': USER_AGENT,
+      Referer: 'https://battle-spirits.fandom.com/',
+    };
+
+    if (fetchBinaryFn === DEFAULT_FETCH_BINARY) {
+      return withCdnImageSemaphore(async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const safeRes = await safeExternalFetchWithRedirects(urlCheck.url!.toString(), {
+              method: 'GET',
+              headers: imageHeaders,
+              timeoutMs: 12000,
+              wallClockTimeoutMs: 12000,
+              maxRedirects: 5,
+              maxResponseBytes: MAX_PROXY_IMAGE_BYTES,
+              dnsLookupFn,
+            });
+            if (safeRes.status === 429 || (safeRes.status >= 500 && safeRes.status < 600)) {
+              if (attempt === 0) {
+                const retryAfterRaw = safeRes.headers.get('retry-after');
+                const retryMs = retryAfterRaw
+                  ? Math.min(8000, Math.max(400, Number(retryAfterRaw) * 1000 || 600))
+                  : 450;
+                await new Promise((r) => setTimeout(r, retryMs));
+                continue;
+              }
+              return null;
+            }
+            if (!safeRes.ok) return null;
+
+            const rawContentType = (safeRes.headers.get('content-type') || '').trim();
+            const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'image/jpeg';
+            if (rawContentType && !contentType.startsWith('image/')) {
+              return null;
+            }
+            if (
+              !safeRes.bodyBuffer ||
+              safeRes.bodyBuffer.byteLength === 0 ||
+              safeRes.bodyBuffer.byteLength > MAX_PROXY_IMAGE_BYTES
+            ) {
+              return null;
+            }
+            return { buffer: safeRes.bodyBuffer, contentType };
+          } catch (err) {
+            if (err instanceof SsrfBlockedError || err instanceof PayloadTooLargeError) {
+              return null;
+            }
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 350));
+              continue;
+            }
+            return null;
+          }
         }
         return null;
-      }
+      });
     }
-    const arrayBuf = await res.arrayBuffer();
-    if (
-      !arrayBuf ||
-      arrayBuf.byteLength === 0 ||
-      arrayBuf.byteLength > MAX_PROXY_IMAGE_BYTES
-    ) {
+
+    try {
+      const outcome = await withCdnImageSemaphore(() =>
+        fetchWithSafeRedirectsUsingCustomFetch(
+          urlCheck.url!.toString(),
+          { headers: imageHeaders },
+          fetchBinaryFn,
+          {
+            maxRedirects: 5,
+            maxResponseBytes: MAX_PROXY_IMAGE_BYTES,
+            dnsLookupFn,
+          }
+        )
+      );
+      const res = outcome.response;
+      if (!res.ok) return null;
+      const rawContentType = (res.headers.get('content-type') || '').trim();
+      const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'image/jpeg';
+      if (rawContentType && !contentType.startsWith('image/')) {
+        return null;
+      }
+      const buffer = outcome.bodyBuffer
+        ? outcome.bodyBuffer
+        : Buffer.from(await res.arrayBuffer());
+      if (!buffer || buffer.byteLength === 0 || buffer.byteLength > MAX_PROXY_IMAGE_BYTES) {
+        return null;
+      }
+      return { buffer, contentType };
+    } catch {
       return null;
     }
-    return { buffer: Buffer.from(arrayBuf), contentType };
   };
 
   const task = (async () => {

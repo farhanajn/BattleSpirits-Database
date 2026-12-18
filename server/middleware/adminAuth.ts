@@ -58,12 +58,20 @@ function decodeBase64UrlBuffer(segment: string): Buffer {
   return Buffer.from(padded, 'base64');
 }
 
-async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
+export function clearAdminAuthCertCacheForTests(): void {
+  certCache = null;
+  inflightCertFetch = null;
+}
+
+export async function fetchGooglePublicCerts(
+  forceRefresh = false,
+  fetchFn: typeof fetch = fetch
+): Promise<Record<string, string>> {
   const now = Date.now();
   if (!forceRefresh && certCache && now < certCache.expiresAtMs) {
     return certCache.certs;
   }
-  if (!forceRefresh && inflightCertFetch) {
+  if (!forceRefresh && inflightCertFetch && fetchFn === fetch) {
     return inflightCertFetch;
   }
 
@@ -75,10 +83,14 @@ async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<stri
       CERT_FETCH_TIMEOUT_MS
     );
     try {
-      const res = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
+      const res = await fetchFn(GOOGLE_SECURETOKEN_CERTS_URL, {
         headers: { Accept: 'application/json' },
+        redirect: 'error',
         signal: controller.signal,
       });
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        throw new Error('Unexpected redirect blocked when fetching Firebase public certificates');
+      }
       if (!res.ok) {
         throw new Error(`Failed to fetch Firebase public certificates (HTTP ${res.status})`);
       }
@@ -100,7 +112,9 @@ async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<stri
     }
   })();
 
-  inflightCertFetch = task;
+  if (fetchFn === fetch) {
+    inflightCertFetch = task;
+  }
   return task;
 }
 
@@ -210,11 +224,12 @@ export async function verifyFirebaseIdToken(
   };
 }
 
-async function defaultCheckFirestoreAdminRecord(
+export async function defaultCheckFirestoreAdminRecord(
   uid: string,
   rawIdToken: string,
   projectId: string,
-  databaseId: string
+  databaseId: string,
+  fetchFn: typeof fetch = fetch
 ): Promise<boolean> {
   if (!uid || !rawIdToken) return false;
   const controller = new AbortController();
@@ -226,13 +241,17 @@ async function defaultCheckFirestoreAdminRecord(
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
     )}/databases/${encodeURIComponent(databaseId)}/documents/admins/${encodeURIComponent(uid)}`;
-    const res = await fetch(url, {
+    const res = await fetchFn(url, {
       headers: {
         Authorization: `Bearer ${rawIdToken}`,
         Accept: 'application/json',
       },
+      redirect: 'error',
       signal: controller.signal,
     });
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+      return false;
+    }
     if (!res.ok) return false;
     const data = (await res.json()) as {
       fields?: { role?: { stringValue?: string } };

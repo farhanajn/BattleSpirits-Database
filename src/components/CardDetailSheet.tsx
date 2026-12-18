@@ -121,6 +121,9 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [slideStage, setSlideStage] = useState<'idle' | 'pre-next' | 'pre-prev'>('idle');
   const bodyScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const openerFocusRef = React.useRef<HTMLElement | null>(null);
+  const wasDialogOpenRef = React.useRef(false);
   const shareGenSeqRef = React.useRef(0);
   const touchGestureRef = React.useRef<{
     x: number;
@@ -129,6 +132,38 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
     axis: 'none' | 'horizontal' | 'vertical';
     blocked: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isOpen = Boolean(card);
+    if (isOpen && !wasDialogOpenRef.current) {
+      openerFocusRef.current = document.activeElement as HTMLElement | null;
+      wasDialogOpenRef.current = true;
+      if (closeButtonRef.current && typeof closeButtonRef.current.focus === 'function') {
+        closeButtonRef.current.focus();
+      }
+    } else if (!isOpen && wasDialogOpenRef.current) {
+      wasDialogOpenRef.current = false;
+      const opener = openerFocusRef.current;
+      openerFocusRef.current = null;
+      if (opener && typeof opener.focus === 'function') {
+        opener.focus();
+      }
+    }
+  }, [card]);
+
+  useEffect(() => {
+    return () => {
+      if (wasDialogOpenRef.current) {
+        const opener = openerFocusRef.current;
+        openerFocusRef.current = null;
+        wasDialogOpenRef.current = false;
+        if (opener && typeof opener.focus === 'function') {
+          opener.focus();
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     shareGenSeqRef.current += 1;
@@ -1434,6 +1469,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-0.5 flex items-center justify-center rounded-xl text-slate-600 bg-slate-100/80 sm:bg-transparent hover:bg-slate-100 hover:text-slate-950 transition-colors shrink-0 cursor-pointer"
@@ -2492,6 +2528,9 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
       {fullImageOpen && (
         <div
           className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${card.name} full artwork preview`}
           onClick={(e) => {
             e.stopPropagation();
             setFullImageOpen(false);

@@ -1833,15 +1833,58 @@ export default function App({
   const activeDeckIdRef = useRef<string>(activeDeckId);
   activeDeckIdRef.current = activeDeckId;
 
-  // Sync activeTab + filters to URL query string so refreshing stays on the exact view/filters
+  // Sync activeTab + filters to URL query string (debounced to avoid blocking typing on slow devices)
   useEffect(() => {
     if (pendingSharedDeck) return;
-    const nextSearch = buildUrlSearch(activeTab, filters);
-    if (window.location.search !== nextSearch) {
-      const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
-      window.history.replaceState(null, '', nextUrl);
-    }
+    const timer = window.setTimeout(() => {
+      const nextSearch = buildUrlSearch(activeTab, filters);
+      if (window.location.search !== nextSearch) {
+        const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
   }, [activeTab, filters, pendingSharedDeck]);
+
+  // Global keyboard shortcuts: '/' focuses card search, 'Escape' closes shared-deck prompt
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && pendingSharedDeck) {
+        e.preventDefault();
+        setPendingSharedDeck(null);
+        return;
+      }
+      if (
+        e.key === '/' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !selectedCard &&
+        !filterSheetOpen &&
+        !pendingSharedDeck
+      ) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        navigateToTab('search');
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select?.();
+        }, 20);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [pendingSharedDeck, selectedCard, filterSheetOpen, navigateToTab]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -2758,6 +2801,98 @@ export default function App({
     return count;
   }, [filters]);
 
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = [];
+    const trimmedSearch = filters.search.trim();
+    if (trimmedSearch) {
+      chips.push({
+        key: 'search',
+        label: `Search: "${trimmedSearch}"`,
+        onRemove: () => handleSearchQueryChange(''),
+      });
+    }
+    const trimmedSetQ = filters.setQuery.trim();
+    if (trimmedSetQ) {
+      chips.push({
+        key: 'setQuery',
+        label: `Set Query: "${trimmedSetQ}"`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, setQuery: '' })),
+      });
+    }
+    if (filters.format !== 'All') {
+      chips.push({
+        key: 'format',
+        label: `Format: ${filters.format}`,
+        onRemove: () => handleFormatSwitch('All'),
+      });
+    }
+    if (filters.version !== 'All') {
+      chips.push({
+        key: 'version',
+        label: `Version: ${filters.version === 'Original' ? 'Non-Revival' : 'Revival'}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, version: 'All' })),
+      });
+    }
+    if (filters.color !== 'All') {
+      chips.push({
+        key: 'color',
+        label: `Color: ${filters.color === 'Multicolor' ? 'Multi-Color' : filters.color}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, color: 'All' })),
+      });
+    }
+    for (const cardType of filters.type) {
+      chips.push({
+        key: `type-${cardType}`,
+        label: `Type: ${cardType}`,
+        onRemove: () =>
+          updateFilters((prev) => ({
+            ...prev,
+            type: prev.type.filter((item) => item !== cardType),
+          })),
+      });
+    }
+    if (filters.costBracket !== 'All') {
+      chips.push({
+        key: 'costBracket',
+        label: `Cost: ${filters.costBracket}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, costBracket: 'All' })),
+      });
+    }
+    for (const rarity of filters.rarity) {
+      chips.push({
+        key: `rarity-${rarity}`,
+        label: `Rarity: ${rarity}`,
+        onRemove: () =>
+          updateFilters((prev) => ({
+            ...prev,
+            rarity: prev.rarity.filter((item) => item !== rarity),
+          })),
+      });
+    }
+    if (filters.setCode !== 'All') {
+      chips.push({
+        key: 'setCode',
+        label: `Set: ${filters.setCode}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, setCode: 'All' })),
+      });
+    }
+    if (filters.family !== 'All') {
+      chips.push({
+        key: 'family',
+        label: `Family: ${filters.family}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, family: 'All' })),
+      });
+    }
+    if (filters.keyword !== 'All') {
+      chips.push({
+        key: 'keyword',
+        label: `Mechanic: ${filters.keyword}`,
+        onRemove: () => updateFilters((prev) => ({ ...prev, keyword: 'All' })),
+      });
+    }
+    return chips;
+  }, [filters, handleFormatSwitch, handleSearchQueryChange, updateFilters]);
+
   const getMaxCopies = (card?: BattleSpiritsCard) => getMaxCardCopies(card);
 
   const handleUpdateDeckQty = useCallback(
@@ -3281,6 +3416,13 @@ export default function App({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#111318]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
       {/* Compact Sticky Top Bar: 48px on mobile, 64px on desktop */}
       <header className="sticky top-0 z-30 h-12 lg:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-6">
@@ -3301,6 +3443,7 @@ export default function App({
                   key={item.id}
                   type="button"
                   onClick={() => (item.id === 'search' ? openSearchTab() : navigateToTab(item.id))}
+                  aria-current={active ? 'page' : undefined}
                   className={`py-2 text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                     active
                       ? 'text-slate-900 border-red-600'
@@ -3326,7 +3469,7 @@ export default function App({
               onClick={() => navigateToTab('settings')}
               aria-current={activeTab === 'settings' ? 'page' : undefined}
               aria-label="Settings, Profile, Account and Official Rules"
-              className={`min-h-[36px] lg:min-h-[40px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-slate-900 border-slate-900 text-white'
                   : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -3350,7 +3493,11 @@ export default function App({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-24 lg:py-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-24 lg:py-8 focus:outline-none"
+      >
         {visitedTabs.catalog && (
           <div
             hidden={activeTab !== 'catalog'}
@@ -3461,6 +3608,7 @@ export default function App({
                         key={ver.id}
                         type="button"
                         onClick={() => updateFilters({ ...filters, version: ver.id })}
+                        aria-pressed={filters.version === ver.id}
                         className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           filters.version === ver.id
                             ? ver.id === 'Revival'
@@ -3484,6 +3632,7 @@ export default function App({
                         key={fmt}
                         type="button"
                         onClick={() => handleFormatSwitch(fmt)}
+                        aria-pressed={filters.format === fmt}
                         className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           filters.format === fmt
                             ? fmt === 'Standard'
@@ -3541,9 +3690,10 @@ export default function App({
                     value={filters.search}
                     onChange={(e) => handleSearchQueryChange(e.target.value)}
                     placeholder="Search card name, ID (BS01-001), family, keyword, or effect..."
-                    className="w-full min-h-[44px] pl-10 pr-9 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
+                    aria-label="Search Battle Spirits cards"
+                    className="w-full min-h-[44px] pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
                   />
-                  {filters.search && (
+                  {filters.search ? (
                     <button
                       type="button"
                       onClick={() => handleSearchQueryChange('')}
@@ -3552,6 +3702,13 @@ export default function App({
                     >
                       <X className="w-4 h-4" />
                     </button>
+                  ) : (
+                    <kbd
+                      aria-hidden="true"
+                      className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    >
+                      /
+                    </kbd>
                   )}
                 </div>
 
@@ -3595,10 +3752,15 @@ export default function App({
               </div>
 
               {/* Thumb-Friendly Horizontal Attribute Bar */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              <div
+                role="group"
+                aria-label="Filter by attribute color"
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+              >
                 <button
                   type="button"
                   onClick={() => updateFilters((prev) => ({ ...prev, color: 'All' }))}
+                  aria-pressed={filters.color === 'All'}
                   className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                     filters.color === 'All'
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -3615,6 +3777,7 @@ export default function App({
                       color: prev.color === 'Multicolor' ? 'All' : 'Multicolor',
                     }))
                   }
+                  aria-pressed={filters.color === 'Multicolor'}
                   className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     filters.color === 'Multicolor'
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -3640,6 +3803,7 @@ export default function App({
                           color: prev.color === color ? 'All' : color,
                         }))
                       }
+                      aria-pressed={active}
                       className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                         active
                           ? 'bg-slate-900 text-white border-slate-900'
@@ -3652,6 +3816,39 @@ export default function App({
                   );
                 })}
               </div>
+
+              {/* Active Filters Summary Bar */}
+              {activeFilterChips.length > 0 && (
+                <div
+                  aria-label="Active filters"
+                  className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                >
+                  <span className="text-[11px] font-semibold text-slate-500 mr-1">
+                    Active:
+                  </span>
+                  {activeFilterChips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={chip.onRemove}
+                      aria-label={`Remove ${chip.label} filter`}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-red-300 hover:bg-red-50/60 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{chip.label}</span>
+                      <X className="w-3 h-3 text-slate-400" />
+                    </button>
+                  ))}
+                  {activeFilterChips.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="min-h-[32px] px-2 py-1 text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Local Database Loading / Responsive Card Grid */}
               {loadingCardsJson && allCardsList.length <= BATTLE_SPIRITS_CARDS.length ? (
@@ -3671,6 +3868,22 @@ export default function App({
                         : 'No Battle Spirits cards match your current filters.'}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      {(filters.search.trim() || filters.setQuery.trim()) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateFilters((prev) => ({
+                              ...prev,
+                              search: '',
+                              setQuery: '',
+                              sortBy: prev.sortBy === 'relevance' ? 'newest' : prev.sortBy,
+                            }))
+                          }
+                          className="min-h-[44px] px-5 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Clear Search Query
+                        </button>
+                      )}
                       {effectiveWikiQuery.length >= 2 && (
                         <button
                           type="button"
@@ -3799,6 +4012,7 @@ export default function App({
                   activeDeckId={activeDeck?.id || ''}
                   cardsById={cardsMap}
                   allCards={allCardsList}
+                  consolidatedCatalog={consolidatedCatalog}
                   resolutionCatalog={resolutionCatalog}
                   isActive={activeTab === 'decks'}
                   onSelectDeck={setActiveDeckId}
@@ -3894,6 +4108,7 @@ export default function App({
                 key={item.id}
                 type="button"
                 onClick={() => (item.id === 'search' ? openSearchTab() : navigateToTab(item.id))}
+                aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                   active ? 'text-red-600' : 'text-slate-500 hover:text-slate-900'
                 }`}

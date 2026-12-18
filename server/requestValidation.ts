@@ -100,16 +100,26 @@ export function isValidSetCodeParam(setCode: string): boolean {
 }
 
 export function sanitizePublicErrorMessage(err: unknown, fallbackMessage: string): string {
-  const raw = err instanceof Error ? err.message : '';
+  const raw = err instanceof Error ? err.message.trim() : '';
   if (!raw) return fallbackMessage;
+  if (/[\r\n]/.test(raw)) {
+    return fallbackMessage;
+  }
   if (
-    /(?:\/[a-zA-Z0-9_.-]+){2,}|[A-Za-z]:\\|ENOENT|EACCES|EPERM|EISDIR|syntaxerror|typeerror|referenceerror|at\s+\S+\s+\(/i.test(
+    /(?:\/[a-zA-Z0-9_.-]+){2,}|[A-Za-z]:\\|\b(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|EEXIST|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_[A-Z0-9_]+|SyntaxError|TypeError|ReferenceError|RangeError)\b|at\s+\S+\s+\(/i.test(
       raw
     )
   ) {
     return fallbackMessage;
   }
-  return raw.length <= 160 ? raw : fallbackMessage;
+  if (
+    /\b(?:bearer\s+[a-z0-9._-]+|aiza[0-9a-z_-]{10,}|-----begin\s+(?:rsa\s+)?private\s+key-----|(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization)\s*[:=]|sqlite|postgres|pglite|grpc|127\.0\.0\.1|localhost:\d+)\b/i.test(
+      raw
+    )
+  ) {
+    return fallbackMessage;
+  }
+  return raw.length <= 240 ? raw : fallbackMessage;
 }
 
 export interface ServerStartupDiagnostics {
