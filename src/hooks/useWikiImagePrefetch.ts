@@ -8,7 +8,19 @@ import {
   isCardSessionLookupFailed,
   preloadWikiImage,
 } from '../utils/wikiImageClient';
-import { getManualWikiMapping } from '../utils/ManualWikiMapping';
+
+/**
+ * Determines whether a card is eligible for automatic background artwork prefetching.
+ * - Always skips cards in active session failure cooldown (including ManualWikiMapping).
+ * - Always skips cards marked `unavailable` or `broken`.
+ * - Defers `missing` cards until actually brought into view, unless a resolved URL is already cached.
+ */
+export function shouldPrefetchCardArtwork(card: BattleSpiritsCard): boolean {
+  if (isCardSessionLookupFailed(card)) return false;
+  if (card.artworkStatus === 'unavailable' || card.artworkStatus === 'broken') return false;
+  if (card.artworkStatus === 'missing' && !getCachedResolvedCardUrl(card)) return false;
+  return true;
+}
 
 export interface UseWikiImagePrefetchOptions {
   /** Ordered list of cards in the active gallery, grid, or deck view */
@@ -87,7 +99,7 @@ export function useWikiImagePrefetch({
     };
 
     const enqueueCard = (card: BattleSpiritsCard) => {
-      if (!getManualWikiMapping(card) && isCardSessionLookupFailed(card)) return;
+      if (!shouldPrefetchCardArtwork(card)) return;
       const cachedUrl = getCachedResolvedCardUrl(card);
       const builtPrimary = buildWikiImageUrl(card);
       const builtFallback = buildFallbackWikiImageUrl(card);

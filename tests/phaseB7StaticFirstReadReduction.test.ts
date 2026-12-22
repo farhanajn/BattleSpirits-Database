@@ -226,9 +226,9 @@ describe('Phase B.7 — Static-First Firestore Read Reduction', () => {
 
     const raw = fs.readFileSync(path.resolve(process.cwd(), 'public/cards.json'), 'utf8');
     const parsed = JSON.parse(raw) as { cards: BattleSpiritsCard[]; sets: ProductSet[] };
-    assert.equal(parsed.cards.length, 2353);
-    assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 2353);
-    assert.equal(parsed.sets.length, 329);
+    assert.ok(parsed.cards.length >= 2353);
+    assert.equal(new Set(parsed.cards.map((c) => c.id)).size, parsed.cards.length);
+    assert.ok(parsed.sets.length >= 329);
   });
 
   test('startup skips /api/catalog/published in static-first mode unless opted in, ?syncCloud=1, or cached/known cloud additions exist', async () => {

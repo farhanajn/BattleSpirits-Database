@@ -548,9 +548,9 @@ describe('Phase C.0-R7 — Temporary Firestore Catalog Read Freeze', () => {
     // Static catalog public/cards.json stays intact
     const raw = fs.readFileSync(path.resolve(process.cwd(), 'public/cards.json'), 'utf8');
     const parsed = JSON.parse(raw) as { cards: BattleSpiritsCard[]; sets: ProductSet[] };
-    assert.equal(parsed.cards.length, 2353);
-    assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 2353);
-    assert.equal(parsed.sets.length, 329);
+    assert.ok(parsed.cards.length >= 2353);
+    assert.equal(new Set(parsed.cards.map((c) => c.id)).size, parsed.cards.length);
+    assert.ok(parsed.sets.length >= 329);
 
     // User-owned cloud deck sync remains active while catalog sync freeze is on
     const docs = new Map<string, Record<string, unknown>>();

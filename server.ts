@@ -84,6 +84,10 @@ import {
   createWikiRateLimiter,
   type WikiRateLimitOptions,
 } from './server/securityMiddleware.ts';
+import {
+  registerCompressedCatalogRoute,
+  type CompressedCatalogRouteOptions,
+} from './server/catalogDelivery.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -96,6 +100,7 @@ export interface CreateServerAppOptions {
   catalogStateFilePath?: string;
   publishedCatalogOptions?: PublishedCatalogCacheOptions;
   wikiRateLimit?: WikiRateLimitOptions;
+  compressedCatalogOptions?: CompressedCatalogRouteOptions;
 }
 
 export async function createServerApp(
@@ -104,6 +109,7 @@ export async function createServerApp(
   const app = express();
   app.disable('x-powered-by');
   app.use(createSecurityHeadersMiddleware());
+  registerCompressedCatalogRoute(app, options?.compressedCatalogOptions);
   app.use(express.json({ limit: '2mb' }));
 
   const adminGuard = options?.adminMiddleware ?? requireAdminMiddleware;

@@ -77,7 +77,7 @@ function makeCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
     keywords: [],
     flavorText: '',
     illustrator: '',
-    artworkImage: '',
+    artworkImage: '/api/wiki/image?file=BS01-001.png',
     artVariant: 'dragon',
     wikiUrl: '',
     rulings: [],
@@ -156,9 +156,60 @@ describe('Featured Cards Daily Local Rotation & Zero-Firestore Read/Listener Arc
       'Advancing to the next local calendar day must rotate to a new deterministic selection'
     );
 
-    // Unavailable/broken artwork and Wiki UI icons must never be selected; empty catalog degrades cleanly
+    // Missing, empty, unavailable, broken, unverified, and placeholder/icon artwork must never be selected; empty catalog degrades cleanly
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'ok-verified', artworkStatus: 'verified', artworkVerified: true })),
+      true
+    );
+    assert.equal(
+      isEligibleFeaturedCard(
+        makeCard({
+          id: 'ok-verified-other-incomplete',
+          artworkStatus: 'verified',
+          artworkVerified: true,
+          completionStatus: 'partial',
+          effectStatus: 'missing',
+          metadataStatus: 'incomplete',
+          flavorText: '',
+          illustrator: '',
+        })
+      ),
+      true
+    );
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-missing', artworkStatus: 'missing' })),
+      false
+    );
     assert.equal(
       isEligibleFeaturedCard(makeCard({ id: 'bad-unavail', artworkStatus: 'unavailable' })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-broken', artworkStatus: 'broken' })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-unverified', artworkVerified: false })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-empty-url', artworkImage: '' })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(makeCard({ id: 'bad-whitespace-url', artworkImage: '   ' })),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(
+        makeCard({ id: 'bad-undefined-url', artworkImage: undefined })
+      ),
+      false
+    );
+    assert.equal(
+      isEligibleFeaturedCard(
+        makeCard({ id: 'bad-placeholder-svg', artworkImage: 'data:image/svg+xml;utf8,<svg/>' })
+      ),
       false
     );
     assert.equal(

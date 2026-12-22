@@ -1,0 +1,408 @@
+{
+  "generatedAt": "2026-12-20T11:20:43.182Z",
+  "sourceSnapshot": ".staging/bsdatabase-catalog-snapshot-2026-12-19T16-03-33-153Z.json",
+  "stagedCandidate": ".staging/cards.candidate.json",
+  "publicCardsUntouched": true,
+  "publicCardsSha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249",
+  "candidateSha256": "d6fbeef95a257587f8424f5007e0f62cca4057c9b1a742dc918e4822ede9d1ab",
+  "sizes": {
+    "publicCardsBytes": 6796351,
+    "publicCardsMiB": 6.48,
+    "candidateBytes": 42097454,
+    "candidateMiB": 40.15,
+    "candidateGzipBytes": 5251109,
+    "candidateGzipMiB": 5.01
+  },
+  "counts": {
+    "publicCardsCount": 2353,
+    "publicSetsCount": 329,
+    "candidateCardsCount": 16956,
+    "candidateSetsCount": 496,
+    "distinctCardSetCodes": 243,
+    "emptyMetaSetsCount": 253,
+    "orphanCardSetsCount": 0,
+    "banListEffectiveDate": "1 September 2026",
+    "banListByCardNumberCount": 255,
+    "banListByNameCount": 316
+  },
+  "checks": {
+    "gashahound26RBS03_010": [
+      {
+        "id": "26rbs03-26rbs03-010",
+        "cardNumber": "26RBS03-010",
+        "name": "Gashahound",
+        "rarity": "C",
+        "setCode": "26RBS03",
+        "completionStatus": "complete",
+        "galleryCount": 2
+      }
+    ],
+    "set1CardsCount": 0,
+    "set1SetsCount": 0,
+    "duplicateIdsCount": 0,
+    "emptyCardNumberCount": 0,
+    "nonHyphenCardNumbersCount": 24,
+    "nonHyphenCardNumbers": [
+      {
+        "id": "bs45-cp01",
+        "cardNumber": "CP01",
+        "setCode": "BS45",
+        "name": "Bashin Toppa"
+      },
+      {
+        "id": "bs45-cp02",
+        "cardNumber": "CP02",
+        "setCode": "BS45",
+        "name": "Rei the Number One Star"
+      },
+      {
+        "id": "bsc14-ex004",
+        "cardNumber": "EX004",
+        "setCode": "BSC14",
+        "name": "The TwinkleDragon Siegwurm-Altair"
+      },
+      {
+        "id": "bsc14-ex016",
+        "cardNumber": "EX016",
+        "setCode": "BSC14",
+        "name": "The FlyingBeetle Ittoukabuto"
+      },
+      {
+        "id": "bsc14-ex023",
+        "cardNumber": "EX023",
+        "setCode": "BSC14",
+        "name": "The GiantPrince Alexander IV"
+      },
+      {
+        "id": "bsc14-px09",
+        "cardNumber": "PX09",
+        "setCode": "BSC14",
+        "name": "The RaptorDeity Galoud"
+      },
+      {
+        "id": "bsc14-px10",
+        "cardNumber": "PX10",
+        "setCode": "BSC14",
+        "name": "The MagicalPrincessDeity Geraldy"
+      },
+      {
+        "id": "bsc14-px15",
+        "cardNumber": "PX15",
+        "setCode": "BSC14",
+        "name": "The HornetKing Fong-Need"
+      },
+      {
+        "id": "bsc15-p069",
+        "cardNumber": "P069",
+        "setCode": "BSC15",
+        "name": "Lord-Bravan"
+      },
+      {
+        "id": "bsc15-p070",
+        "cardNumber": "P070",
+        "setCode": "BSC15",
+        "name": "Chaotic-Rikugo"
+      },
+      {
+        "id": "bsc15-p071",
+        "cardNumber": "P071",
+        "setCode": "BSC15",
+        "name": "Saigord-Arms"
+      },
+      {
+        "id": "bsc17-px17",
+        "cardNumber": "PX17",
+        "setCode": "BSC17",
+        "name": "The CretaceousMarshal Lay-Saurer"
+      },
+      {
+        "id": "bsc17-px19",
+        "cardNumber": "PX19",
+        "setCode": "BSC17",
+        "name": "The TwinAxeEmperor Gordias"
+      },
+      {
+        "id": "bsc20-px15",
+        "cardNumber": "PX15",
+        "setCode": "BSC20",
+        "name": "The HornetKing Fong-Need"
+      },
+      {
+        "id": "bsc32-px17",
+        "cardNumber": "PX17",
+        "setCode": "BSC32",
+        "name": "The CretaceousMarshal Lay-Saurer"
+      },
+      {
+        "id": "sd05-ex011",
+        "cardNumber": "EX011",
+        "setCode": "SD05",
+        "name": "The SilverBrave Shield-Dragon"
+      },
+      {
+        "id": "sd08-ex004",
+        "cardNumber": "EX004",
+        "setCode": "SD08",
+        "name": "The TwinkleDragon Siegwurm-Altair"
+      },
+      {
+        "id": "sd08-ex005",
+        "cardNumber": "EX005",
+        "setCode": "SD08",
+        "name": "The EclipseDragon Siegwurm-Vega"
+      },
+      {
+        "id": "sd09-ex006",
+        "cardNumber": "EX006",
+        "setCode": "SD09",
+        "name": "The StarlightDragon Siegwurm-Deneb"
+      },
+      {
+        "id": "sd09-ex023",
+        "cardNumber": "EX023",
+        "setCode": "SD09",
+        "name": "The GiantPrince Alexander IV"
+      },
+      {
+        "id": "sd12-ex004",
+        "cardNumber": "EX004",
+        "setCode": "SD12",
+        "name": "The TwinkleDragon Siegwurm-Altair"
+      },
+      {
+        "id": "sd14-ex032",
+        "cardNumber": "EX032",
+        "setCode": "SD14",
+        "name": "Shieldybug"
+      },
+      {
+        "id": "sd21-px17",
+        "cardNumber": "PX17",
+        "setCode": "SD21",
+        "name": "The CretaceousMarshal Lay-Saurer"
+      },
+      {
+        "id": "sd27-p066",
+        "cardNumber": "P066",
+        "setCode": "SD27",
+        "name": "Prismorpho"
+      }
+    ],
+    "publicCardsMissingByExactId": 40,
+    "publicCardsMissingByIdAndNumber": 0,
+    "missingArtworkCount": 283,
+    "incompleteOrUnloadedCount": 1,
+    "incompleteOrUnloaded": [
+      {
+        "id": "26rcb02-26rcb02-010",
+        "cardNumber": "26RCB02-010",
+        "setCode": "26RCB02",
+        "name": "［Starlight Academy Uniform］Minowa Hikari",
+        "completionStatus": "incomplete",
+        "isWikiLoaded": false
+      }
+    ],
+    "effectUnverifiedCount": 25,
+    "effectUnverified": [
+      {
+        "id": "26rcb02-26rcb02-010",
+        "cardNumber": "26RCB02-010",
+        "setCode": "26RCB02",
+        "name": "［Starlight Academy Uniform］Minowa Hikari",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc11-sd03-001",
+        "cardNumber": "SD03-001",
+        "setCode": "BSC11",
+        "name": "Bladra",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc12-bs10-036",
+        "cardNumber": "BS10-036",
+        "setCode": "BSC12",
+        "name": "The CrystalFish Crysteel",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc14-bs10-044",
+        "cardNumber": "BS10-044",
+        "setCode": "BSC14",
+        "name": "The ForestElf Pentan",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc17-sd03-001",
+        "cardNumber": "SD03-001",
+        "setCode": "BSC17",
+        "name": "Bladra",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-003",
+        "cardNumber": "BSC19-003",
+        "setCode": "BSC19",
+        "name": "Minilla ［2004］",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-006",
+        "cardNumber": "BSC19-006",
+        "setCode": "BSC19",
+        "name": "Baragon",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-018",
+        "cardNumber": "BSC19-018",
+        "setCode": "BSC19",
+        "name": "Kamacuras ［2004］",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-020",
+        "cardNumber": "BSC19-020",
+        "setCode": "BSC19",
+        "name": "King Caesar ［2004］",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-028",
+        "cardNumber": "BSC19-028",
+        "setCode": "BSC19",
+        "name": "Land Moguera",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc19-bsc19-029",
+        "cardNumber": "BSC19-029",
+        "setCode": "BSC19",
+        "name": "Star Falcon",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc20-bs06-013",
+        "cardNumber": "BS06-013",
+        "setCode": "BSC20",
+        "name": "Pigeonheadiless",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc23-036",
+        "cardNumber": "BSC23-036",
+        "setCode": "BSC24",
+        "name": "The CometKaiju Jamila",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc24-002",
+        "cardNumber": "BSC24-002",
+        "setCode": "BSC24",
+        "name": "The PrehistoricKaiju Twin Tail",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc24-011",
+        "cardNumber": "BSC24-011",
+        "setCode": "BSC24",
+        "name": "The SpaceDinosaur Hyper Zetton (Imago)",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc24-014",
+        "cardNumber": "BSC24-014",
+        "setCode": "BSC24",
+        "name": "The ThreeFacesPhantom Dada",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc24-017",
+        "cardNumber": "BSC24-017",
+        "setCode": "BSC24",
+        "name": "The CloneAlien Guts Seijin",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc24-bsc24-025",
+        "cardNumber": "BSC24-025",
+        "setCode": "BSC24",
+        "name": "The MortarKaiju Mochiron",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-001",
+        "cardNumber": "BSC26-001",
+        "setCode": "BSC26",
+        "name": "The SeaDragon Manda",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-013",
+        "cardNumber": "BSC26-013",
+        "setCode": "BSC26",
+        "name": "The DemonicAquaBeast Dagahra",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-020",
+        "cardNumber": "BSC26-020",
+        "setCode": "BSC26",
+        "name": "Matango",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-024",
+        "cardNumber": "BSC26-024",
+        "setCode": "BSC26",
+        "name": "Kumonga",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-032",
+        "cardNumber": "BSC26-032",
+        "setCode": "BSC26",
+        "name": "The RobotKaiju Moguera",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc26-bsc26-038",
+        "cardNumber": "BSC26-038",
+        "setCode": "BSC26",
+        "name": "The SpecialFighter Griffon",
+        "effectStatus": "missing"
+      },
+      {
+        "id": "bsc36-bs18-010",
+        "cardNumber": "BS18-010",
+        "setCode": "BSC36",
+        "name": "Camelot-Pawn",
+        "effectStatus": "missing"
+      }
+    ],
+    "metadataUnverifiedCount": 3,
+    "metadataUnverified": [
+      {
+        "id": "26rcb02-26rcb02-010",
+        "cardNumber": "26RCB02-010",
+        "setCode": "26RCB02",
+        "name": "［Starlight Academy Uniform］Minowa Hikari",
+        "metadataStatus": "incomplete"
+      },
+      {
+        "id": "bs15-bs15-062",
+        "cardNumber": "BS15-062",
+        "setCode": "BS15",
+        "name": "The Ganryujima Island",
+        "metadataStatus": "incomplete"
+      },
+      {
+        "id": "bs30-bs30-024",
+        "cardNumber": "BS30-024",
+        "setCode": "BS30",
+        "name": "Airraid-Eagle",
+        "metadataStatus": "incomplete"
+      }
+    ]
+  }
+}

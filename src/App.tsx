@@ -37,9 +37,16 @@ import { SymbolIcon } from './components/SymbolIcon';
 import { CardThumbnail } from './components/CardThumbnail';
 import { CatalogMenuView } from './components/CatalogMenuView';
 import { SearchCardGrid } from './components/SearchCardGrid';
+import { UnifiedSetMatchesPanel } from './components/UnifiedSetMatchesPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
 import { AppLogo } from './components/AppLogo';
+import {
+  UNIFIED_SEARCH_PLACEHOLDER,
+  computeCardCountsBySetCode,
+  matchSetsForUnifiedQuery,
+  parseUnifiedSearchUrlParams,
+} from './utils/unifiedSearch';
 
 const loadFilterSheetModule = () => import('./components/FilterSheet');
 const loadCardDetailSheetModule = () => import('./components/CardDetailSheet');
@@ -278,7 +285,7 @@ function parseStateFromUrl(): {
         .filter((r): r is CardRarity => VALID_RARITIES.includes(r as CardRarity))
     : [];
 
-  const rawSearch = params.get('q') || '';
+  const { search: rawSearch, setQuery: rawSetQuery } = parseUnifiedSearchUrlParams(params);
   const resolvedSort: SortOption =
     rawSort && VALID_SORTS.includes(rawSort)
       ? rawSort
@@ -291,7 +298,7 @@ function parseStateFromUrl(): {
     sharedDeck,
     filters: {
       search: rawSearch,
-      setQuery: params.get('setq') || '',
+      setQuery: rawSetQuery,
       format: rawFmt && VALID_FORMATS.includes(rawFmt) ? rawFmt : 'All',
       version: rawVer && VALID_VERSIONS.includes(rawVer) ? rawVer : 'All',
       color: rawColor && VALID_COLORS.includes(rawColor) ? rawColor : 'All',
@@ -2620,6 +2627,29 @@ export default function App({
 
   const setLookupByCode = indexedSetDirectory.byCode;
 
+  const cardCountsBySetCode = useMemo(
+    () => computeCardCountsBySetCode(allCardsList),
+    [allCardsList]
+  );
+
+  const matchedUnifiedSets = useMemo(() => {
+    if (filters.setCode !== 'All') return [];
+    const q = deferredSearch.trim();
+    if (!q) return [];
+    return matchSetsForUnifiedQuery(q, indexedSetDirectory, {
+      format: filters.format,
+      knownSetCodes,
+      cardCountsBySetCode,
+    });
+  }, [
+    filters.setCode,
+    filters.format,
+    deferredSearch,
+    indexedSetDirectory,
+    knownSetCodes,
+    cardCountsBySetCode,
+  ]);
+
   const consolidatedCatalog = useMemo(
     () => consolidateCatalogCards(allCardsList, syncedProductSets),
     [allCardsList, syncedProductSets]
@@ -3273,14 +3303,17 @@ export default function App({
 
   const openSetInSearch = useCallback(
     (setCode: string) => {
-      const targetSet = indexedSetDirectory.byCode.get(setCode.toUpperCase());
+      const normalizedCode = normalizeSetIdentifier(setCode) || setCode.toUpperCase();
+      const targetSet =
+        indexedSetDirectory.byCode.get(normalizedCode) ||
+        indexedSetDirectory.byCode.get(setCode.toUpperCase());
       let nextFormat = filters.format;
       if (targetSet && !matchesFormatFilter(targetSet.formats, nextFormat)) {
         nextFormat = targetSet.formats.includes('Standard') ? 'Standard' : 'Eternal';
       }
       skipScrollRestoreRef.current = true;
       scrollYByTabRef.current.search = 0;
-      setFilters({ ...INITIAL_FILTERS, format: nextFormat, setCode });
+      setFilters({ ...INITIAL_FILTERS, format: nextFormat, setCode: targetSet?.setCode || setCode });
       navigateToTab('search');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3291,7 +3324,11 @@ export default function App({
 
   const activeSetMeta = useMemo(() => {
     if (filters.setCode !== 'All') {
-      return indexedSetDirectory.byCode.get(filters.setCode.toUpperCase());
+      const norm = normalizeSetIdentifier(filters.setCode) || filters.setCode.toUpperCase();
+      return (
+        indexedSetDirectory.byCode.get(norm) ||
+        indexedSetDirectory.byCode.get(filters.setCode.toUpperCase())
+      );
     }
     if (filters.setQuery.trim()) {
       const intent = resolveSearchSetIntent(
@@ -3300,11 +3337,35 @@ export default function App({
         indexedSetDirectory.numericSetCodes
       );
       if (intent?.exactSetCode) {
-        return setLookupByCode.get(intent.exactSetCode);
+        const meta = setLookupByCode.get(intent.exactSetCode);
+        if (meta && matchesFormatFilter(meta.formats, filters.format)) {
+          return meta;
+        }
+      }
+    }
+    if (filters.search.trim()) {
+      const intent = resolveSearchSetIntent(
+        filters.search,
+        knownSetCodes,
+        indexedSetDirectory.numericSetCodes
+      );
+      if (intent?.exactSetCode) {
+        const meta = setLookupByCode.get(intent.exactSetCode);
+        if (meta && matchesFormatFilter(meta.formats, filters.format)) {
+          return meta;
+        }
       }
     }
     return undefined;
-  }, [filters.setCode, filters.setQuery, indexedSetDirectory, knownSetCodes, setLookupByCode]);
+  }, [
+    filters.setCode,
+    filters.setQuery,
+    filters.search,
+    filters.format,
+    indexedSetDirectory,
+    knownSetCodes,
+    setLookupByCode,
+  ]);
 
   const handleGoogleSignIn = useCallback(async () => {
     if (signingIn) return;
@@ -3680,8 +3741,8 @@ export default function App({
                 </div>
               </div>
 
-              {/* Offline Search Inputs (Card Search + Focused Set Code / Name Input) + Mobile Filter Trigger */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              {/* Unified Global Search Input + Mobile Filter Trigger */}
+              <div className="flex items-center gap-2">
                 <div className="relative flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -3689,8 +3750,8 @@ export default function App({
                     type="search"
                     value={filters.search}
                     onChange={(e) => handleSearchQueryChange(e.target.value)}
-                    placeholder="Search card name, ID (BS01-001), family, keyword, or effect..."
-                    aria-label="Search Battle Spirits cards"
+                    placeholder={UNIFIED_SEARCH_PLACEHOLDER}
+                    aria-label="Search cards, IDs, families, keywords, effects, set codes, or set names"
                     className="w-full min-h-[44px] pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
                   />
                   {filters.search ? (
@@ -3712,43 +3773,19 @@ export default function App({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 sm:w-64 lg:w-72 shrink-0">
-                  <div className="relative flex-1 min-w-0">
-                    <Layers className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={filters.setQuery}
-                      onChange={(e) => updateFilters((prev) => ({ ...prev, setQuery: e.target.value }))}
-                      placeholder="Set code or name (BS75, 43)..."
-                      aria-label="Filter by set code or set name"
-                      className="w-full min-h-[44px] pl-9 pr-9 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600"
-                    />
-                    {filters.setQuery && (
-                      <button
-                        type="button"
-                        onClick={() => updateFilters((prev) => ({ ...prev, setQuery: '' }))}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        aria-label="Clear set filter"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setFilterSheetOpen(true)}
-                    className="lg:hidden min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 shrink-0 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                    <span>Filter</span>
-                    {activeFilterCount > 0 && (
-                      <span className="font-mono text-red-700 tabular-nums">
-                        ({activeFilterCount})
-                      </span>
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setFilterSheetOpen(true)}
+                  className="lg:hidden min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 shrink-0 hover:bg-slate-50 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>Filter</span>
+                  {activeFilterCount > 0 && (
+                    <span className="font-mono text-red-700 tabular-nums">
+                      ({activeFilterCount})
+                    </span>
+                  )}
+                </button>
               </div>
 
               {/* Thumb-Friendly Horizontal Attribute Bar */}
@@ -3849,6 +3886,17 @@ export default function App({
                   )}
                 </div>
               )}
+
+              {/* Matching Expansions for Unified Search Queries */}
+              {filters.setCode === 'All' &&
+                deferredSearch.trim().length > 0 &&
+                matchedUnifiedSets.length > 0 && (
+                  <UnifiedSetMatchesPanel
+                    query={deferredSearch}
+                    matchedSets={matchedUnifiedSets}
+                    onSelectSet={openSetInSearch}
+                  />
+                )}
 
               {/* Local Database Loading / Responsive Card Grid */}
               {loadingCardsJson && allCardsList.length <= BATTLE_SPIRITS_CARDS.length ? (

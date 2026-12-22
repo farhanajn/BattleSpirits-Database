@@ -1,0 +1,60 @@
+{
+  "phase": "E.3-S1",
+  "verdict": "RECONCILIATION COMPLETE — EXPANDED STAGING CANDIDATE CREATED; NOT APPROVED FOR DEPLOYMENT",
+  "source_hashes": {
+    "snapshot_sha256": "be70c01b8412775dc0a5019c48231347b25e6fbe98122f37b39ba4b91bdba68d",
+    "protected_public_cards_sha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249"
+  },
+  "record_reconciliation": {
+    "static_cards": 2353,
+    "snapshot_cards": 16956,
+    "exact_id_overlap": 2313,
+    "static_ids_absent_from_snapshot": 40,
+    "snapshot_ids_absent_from_static": 14643,
+    "one_to_one_static_identity_aliases": 40,
+    "snapshot_only_complete_records": 159,
+    "identity_new_complete_records": 119,
+    "provisional_complete_additions": 117,
+    "snapshot_only_partial_records": 14483,
+    "partial_records_eligible_for_data_only_staging": 12889,
+    "partial_records_held": 1594,
+    "partial_hold_reason_counts_nonexclusive": {
+      "26RSD11_hold": 9,
+      "metadataStatus_not_verified": 2,
+      "wikiMatchConfidence_not_100_or_missing": 1583,
+      "effectStatus_missing_or_unknown": 24
+    },
+    "snapshot_only_incomplete_records": 1
+  },
+  "candidate": {
+    "filename": "bsdatabase-e3-s1-staged-catalog-candidate-v2.json",
+    "card_count": 15359,
+    "unique_id_count": 15359,
+    "unique_exact_composite_identity_count": 15359,
+    "new_records": 13006,
+    "complete_additions": 117,
+    "partial_additions_requiring_artwork_fallback": 12889,
+    "26RBS03_records_in_snapshot": 117,
+    "26RBS03_records_in_candidate_additions": 116,
+    "26RBS03_Gashahound_excluded": true,
+    "26RSD11_records_excluded": 9,
+    "sets_metadata_left_unchanged": true,
+    "deployment_ready": false
+  },
+  "mandatory_review_before_replacement": [
+    "Review Gashahound 26RBS03-010 rarity conflict; snapshot says C, prior official-source investigation says R.",
+    "Review The DoomKnightLord Ragna-Rock (Revival); missing Wiki match confidence.",
+    "Keep all nine 26RSD11 records excluded until their provenance and set attribution are independently validated.",
+    "Review set metadata counts, particularly 26RBS03 and 26RBS02; this candidate deliberately leaves set metadata unchanged.",
+    "Confirm CardArtwork lazy fallback and featured-card eligibility cannot trigger uncontrolled Wiki requests for missing artwork.",
+    "Review 1,583 partial records not included because wikiMatchConfidence is not 100 or missing; see disposition CSV.",
+    "Review 24 partial records with missing/unknown effect status; see disposition CSV."
+  ],
+  "safety": {
+    "protected_original_modified": false,
+    "snapshot_modified": false,
+    "firestore_reads_or_writes_performed": false,
+    "production_modified": false,
+    "candidate_is_separate_file": true
+  }
+}

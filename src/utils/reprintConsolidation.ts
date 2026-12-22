@@ -252,10 +252,168 @@ function compactTenseiBaseNumber(raw?: string): string {
     .replace(/-0+(\d)/g, '-$1');
 }
 
-export function compareGameplayEquivalence(
+interface CardConsolidationMemo {
+  compositeKey?: string;
+  baseName?: string;
+  sig?: string;
+  colors?: string;
+  isSynthetic?: boolean;
+  compBase?: string;
+  setCode?: string;
+  cardNumberNorm?: string;
+  jpNameNorm?: string;
+  reductionKey?: string;
+  symbolsKey?: string;
+  levelsKey?: string;
+  braveCondNorm?: string;
+  summonCondNorm?: string;
+  familiesKey?: string;
+  effectsList?: Array<{ timing: string; text: string }>;
+  effectsJoined?: string;
+  effectsTextOnly?: string;
+}
+
+type ConsolidationMemoMap = Map<BattleSpiritsCard, CardConsolidationMemo>;
+
+function getCardMemo(memoMap: ConsolidationMemoMap | undefined, card: BattleSpiritsCard): CardConsolidationMemo | undefined {
+  if (!memoMap) return undefined;
+  let memo = memoMap.get(card);
+  if (!memo) {
+    memo = {};
+    memoMap.set(card, memo);
+  }
+  return memo;
+}
+
+function memoBaseName(card: BattleSpiritsCard, memo?: CardConsolidationMemo): string {
+  if (memo && memo.baseName !== undefined) return memo.baseName;
+  const val = normalizeReprintBaseName(card.name);
+  if (memo) memo.baseName = val;
+  return val;
+}
+
+function memoSig(card: BattleSpiritsCard, memo?: CardConsolidationMemo): string {
+  if (memo && memo.sig !== undefined) return memo.sig;
+  const val = getCardStrictVariantSignature(card);
+  if (memo) memo.sig = val;
+  return val;
+}
+
+function memoColors(card: BattleSpiritsCard, memo?: CardConsolidationMemo): string {
+  if (memo && memo.colors !== undefined) return memo.colors;
+  const val = normalizeCardColors(card).join('/');
+  if (memo) memo.colors = val;
+  return val;
+}
+
+function memoIsSynthetic(card: BattleSpiritsCard, memo?: CardConsolidationMemo): boolean {
+  if (memo && memo.isSynthetic !== undefined) return memo.isSynthetic;
+  const val = isSyntheticCardNumber(card.cardNumber);
+  if (memo) memo.isSynthetic = val;
+  return val;
+}
+
+function memoCompBase(card: BattleSpiritsCard, memo?: CardConsolidationMemo): string {
+  if (memo && memo.compBase !== undefined) return memo.compBase;
+  const val = memoIsSynthetic(card, memo) ? '' : compactTenseiBaseNumber(card.cardNumber);
+  if (memo) memo.compBase = val;
+  return val;
+}
+
+function memoCompositeKey(card: BattleSpiritsCard, memo?: CardConsolidationMemo): string {
+  if (memo && memo.compositeKey !== undefined) return memo.compositeKey;
+  const val = buildCompositeCardIdentityKey(card);
+  if (memo) memo.compositeKey = val;
+  return val;
+}
+
+function haveEquivalentEffectsMemo(
   a: BattleSpiritsCard,
-  b: BattleSpiritsCard
+  b: BattleSpiritsCard,
+  memoA?: CardConsolidationMemo,
+  memoB?: CardConsolidationMemo
+): {
+  equivalent: boolean;
+  reason?: UncertainReprintReason;
+} {
+  const aNeedsReview = Boolean(
+    a.needsManualReview || a.completionStatus === 'needs_review' || a.completionStatus === 'incomplete'
+  );
+  const bNeedsReview = Boolean(
+    b.needsManualReview || b.completionStatus === 'needs_review' || b.completionStatus === 'incomplete'
+  );
+  if (aNeedsReview || bNeedsReview) {
+    return { equivalent: false, reason: 'incomplete_record_needs_review' };
+  }
+
+  let effA = memoA?.effectsList;
+  if (!effA) {
+    effA = getNormalizedEffectsList(a);
+    if (memoA) memoA.effectsList = effA;
+  }
+  let effB = memoB?.effectsList;
+  if (!effB) {
+    effB = getNormalizedEffectsList(b);
+    if (memoB) memoB.effectsList = effB;
+  }
+  const aVanilla = effA.length === 0 && a.effectStatus === 'no_printed_effect';
+  const bVanilla = effB.length === 0 && b.effectStatus === 'no_printed_effect';
+
+  if (aVanilla && bVanilla) {
+    return { equivalent: true };
+  }
+
+  if (effA.length === 0 || effB.length === 0) {
+    return { equivalent: false, reason: 'missing_or_unverified_effects' };
+  }
+
+  if (effA.length === effB.length) {
+    const exactBlockMatch = effA.every(
+      (ea, idx) => ea.timing === effB![idx].timing && ea.text === effB![idx].text
+    );
+    if (exactBlockMatch) {
+      return { equivalent: true };
+    }
+  }
+
+  let joinedA = memoA?.effectsJoined;
+  if (joinedA === undefined) {
+    joinedA = effA.map((e) => `${e.timing} ${e.text}`.trim()).join(' | ');
+    if (memoA) memoA.effectsJoined = joinedA;
+  }
+  let joinedB = memoB?.effectsJoined;
+  if (joinedB === undefined) {
+    joinedB = effB.map((e) => `${e.timing} ${e.text}`.trim()).join(' | ');
+    if (memoB) memoB.effectsJoined = joinedB;
+  }
+  if (joinedA === joinedB) {
+    return { equivalent: true };
+  }
+
+  let textOnlyA = memoA?.effectsTextOnly;
+  if (textOnlyA === undefined) {
+    textOnlyA = effA.map((e) => `${e.timing} ${e.text}`.replace(/[\[\]()]/g, '').replace(/\s+/g, ' ').trim()).join(' ');
+    if (memoA) memoA.effectsTextOnly = textOnlyA;
+  }
+  let textOnlyB = memoB?.effectsTextOnly;
+  if (textOnlyB === undefined) {
+    textOnlyB = effB.map((e) => `${e.timing} ${e.text}`.replace(/[\[\]()]/g, '').replace(/\s+/g, ' ').trim()).join(' ');
+    if (memoB) memoB.effectsTextOnly = textOnlyB;
+  }
+  if (textOnlyA === textOnlyB && textOnlyA.length > 0) {
+    return { equivalent: true };
+  }
+
+  return { equivalent: false, reason: 'effect_wording_differs' };
+}
+
+function compareGameplayEquivalenceInternal(
+  a: BattleSpiritsCard,
+  b: BattleSpiritsCard,
+  memoMap?: ConsolidationMemoMap
 ): GameplayEquivalenceResult {
+  const memoA = getCardMemo(memoMap, a);
+  const memoB = getCardMemo(memoMap, b);
   // Never consolidate distinct versions or distinct card variants
   if (isRevivalCard(a) !== isRevivalCard(b)) {
     return { classification: 'distinct_card', reasons: [] };
@@ -263,13 +421,13 @@ export function compareGameplayEquivalence(
   if (isTokenCard(a) !== isTokenCard(b)) {
     return { classification: 'distinct_card', reasons: [] };
   }
-  const sigA = getCardStrictVariantSignature(a);
-  const sigB = getCardStrictVariantSignature(b);
+  const sigA = memoSig(a, memoA);
+  const sigB = memoSig(b, memoB);
   if (sigA !== sigB) {
     // Allow a bare-number promo/box reprint (e.g. PB34 BS55-TCP06) to consolidate with its
     // explicit Side-A canonical counterpart (e.g. BS55 BS55-TCP06(A)) when base cardNumber matches.
-    const baseTenseiNumA = !isSyntheticCardNumber(a.cardNumber) ? compactTenseiBaseNumber(a.cardNumber) : '';
-    const baseTenseiNumB = !isSyntheticCardNumber(b.cardNumber) ? compactTenseiBaseNumber(b.cardNumber) : '';
+    const baseTenseiNumA = memoCompBase(a, memoA);
+    const baseTenseiNumB = memoCompBase(b, memoB);
     const sameNonSidePrefix = sigA.replace(/:side-a$/, '') === sigB.replace(/:side-a$/, '');
     const compatibleBareSideA =
       sameNonSidePrefix &&
@@ -283,7 +441,7 @@ export function compareGameplayEquivalence(
   }
 
   // Must share normalized base name
-  if (normalizeReprintBaseName(a.name) !== normalizeReprintBaseName(b.name)) {
+  if (memoBaseName(a, memoA) !== memoBaseName(b, memoB)) {
     return { classification: 'distinct_card', reasons: [] };
   }
 
@@ -291,8 +449,8 @@ export function compareGameplayEquivalence(
   if (a.type !== b.type || a.cost !== b.cost) {
     return { classification: 'distinct_card', reasons: [] };
   }
-  const colorsA = normalizeCardColors(a).join('/');
-  const colorsB = normalizeCardColors(b).join('/');
+  const colorsA = memoColors(a, memoA);
+  const colorsB = memoColors(b, memoB);
   if (colorsA !== colorsB) {
     return { classification: 'distinct_card', reasons: [] };
   }
@@ -300,39 +458,120 @@ export function compareGameplayEquivalence(
   const reasons: UncertainReprintReason[] = [];
 
   // Same canonical set + distinct real card numbers (e.g. bundled Wiki vs set table mismatch) -> keep separate & flag
-  const setA = resolveCanonicalIdentitySetCode(a);
-  const setB = resolveCanonicalIdentitySetCode(b);
-  const numA = normalizeCardNumber(a.cardNumber || '');
-  const numB = normalizeCardNumber(b.cardNumber || '');
-  const bothRealNums =
-    !isSyntheticCardNumber(a.cardNumber) && !isSyntheticCardNumber(b.cardNumber);
+  let setA = memoA?.setCode;
+  if (setA === undefined) {
+    setA = resolveCanonicalIdentitySetCode(a);
+    if (memoA) memoA.setCode = setA;
+  }
+  let setB = memoB?.setCode;
+  if (setB === undefined) {
+    setB = resolveCanonicalIdentitySetCode(b);
+    if (memoB) memoB.setCode = setB;
+  }
+  let numA = memoA?.cardNumberNorm;
+  if (numA === undefined) {
+    numA = normalizeCardNumber(a.cardNumber || '');
+    if (memoA) memoA.cardNumberNorm = numA;
+  }
+  let numB = memoB?.cardNumberNorm;
+  if (numB === undefined) {
+    numB = normalizeCardNumber(b.cardNumber || '');
+    if (memoB) memoB.cardNumberNorm = numB;
+  }
+  const synA = memoIsSynthetic(a, memoA);
+  const synB = memoIsSynthetic(b, memoB);
+  const bothRealNums = !synA && !synB;
   if (bothRealNums && setA && setB && setA === setB && numA !== numB) {
     reasons.push('same_set_different_card_number');
   }
 
   // Check Japanese name if both populated (prevents false merges like Burst Wall vs Zekkou Hyojun)
-  const jpA = normalizeJpNameForComparison(a.jpName || '');
-  const jpB = normalizeJpNameForComparison(b.jpName || '');
+  let jpA = memoA?.jpNameNorm;
+  if (jpA === undefined) {
+    jpA = normalizeJpNameForComparison(a.jpName || '');
+    if (memoA) memoA.jpNameNorm = jpA;
+  }
+  let jpB = memoB?.jpNameNorm;
+  if (jpB === undefined) {
+    jpB = normalizeJpNameForComparison(b.jpName || '');
+    if (memoB) memoB.jpNameNorm = jpB;
+  }
   if (jpA && jpB && jpA !== jpB) {
     reasons.push('jp_name_mismatch');
   }
 
   // Check levels, reductions, symbols, brave stats, summon condition
+  let redA = memoA?.reductionKey;
+  if (redA === undefined) {
+    redA = serializeSymbolRecord(a.reduction);
+    if (memoA) memoA.reductionKey = redA;
+  }
+  let redB = memoB?.reductionKey;
+  if (redB === undefined) {
+    redB = serializeSymbolRecord(b.reduction);
+    if (memoB) memoB.reductionKey = redB;
+  }
+  let symA = memoA?.symbolsKey;
+  if (symA === undefined) {
+    symA = serializeSymbolRecord(a.symbols);
+    if (memoA) memoA.symbolsKey = symA;
+  }
+  let symB = memoB?.symbolsKey;
+  if (symB === undefined) {
+    symB = serializeSymbolRecord(b.symbols);
+    if (memoB) memoB.symbolsKey = symB;
+  }
+  let lvlA = memoA?.levelsKey;
+  if (lvlA === undefined) {
+    lvlA = serializeLevels(a.levels);
+    if (memoA) memoA.levelsKey = lvlA;
+  }
+  let lvlB = memoB?.levelsKey;
+  if (lvlB === undefined) {
+    lvlB = serializeLevels(b.levels);
+    if (memoB) memoB.levelsKey = lvlB;
+  }
+  let brA = memoA?.braveCondNorm;
+  if (brA === undefined) {
+    brA = normalizeEffectTextForComparison(a.braveCondition || '');
+    if (memoA) memoA.braveCondNorm = brA;
+  }
+  let brB = memoB?.braveCondNorm;
+  if (brB === undefined) {
+    brB = normalizeEffectTextForComparison(b.braveCondition || '');
+    if (memoB) memoB.braveCondNorm = brB;
+  }
+  let scA = memoA?.summonCondNorm;
+  if (scA === undefined) {
+    scA = normalizeEffectTextForComparison(a.summonCondition || '');
+    if (memoA) memoA.summonCondNorm = scA;
+  }
+  let scB = memoB?.summonCondNorm;
+  if (scB === undefined) {
+    scB = normalizeEffectTextForComparison(b.summonCondition || '');
+    if (memoB) memoB.summonCondNorm = scB;
+  }
   const statsMatch =
-    serializeSymbolRecord(a.reduction) === serializeSymbolRecord(b.reduction) &&
-    serializeSymbolRecord(a.symbols) === serializeSymbolRecord(b.symbols) &&
-    serializeLevels(a.levels) === serializeLevels(b.levels) &&
+    redA === redB &&
+    symA === symB &&
+    lvlA === lvlB &&
     (a.braveBonusBp ?? null) === (b.braveBonusBp ?? null) &&
-    normalizeEffectTextForComparison(a.braveCondition || '') ===
-      normalizeEffectTextForComparison(b.braveCondition || '') &&
-    normalizeEffectTextForComparison(a.summonCondition || '') ===
-      normalizeEffectTextForComparison(b.summonCondition || '');
+    brA === brB &&
+    scA === scB;
 
-  const famsA = normalizeCardFamilies(a.families).sort().join('|').toLowerCase();
-  const famsB = normalizeCardFamilies(b.families).sort().join('|').toLowerCase();
+  let famsA = memoA?.familiesKey;
+  if (famsA === undefined) {
+    famsA = normalizeCardFamilies(a.families).sort().join('|').toLowerCase();
+    if (memoA) memoA.familiesKey = famsA;
+  }
+  let famsB = memoB?.familiesKey;
+  if (famsB === undefined) {
+    famsB = normalizeCardFamilies(b.families).sort().join('|').toLowerCase();
+    if (memoB) memoB.familiesKey = famsB;
+  }
   const familiesMatch = famsA === famsB;
 
-  const effectCheck = haveEquivalentEffects(a, b);
+  const effectCheck = haveEquivalentEffectsMemo(a, b, memoA, memoB);
 
   // Remade card with different levels AND different families AND different effects -> distinctly different gameplay card (e.g. Siegwurm SD01 vs RP26-STD)
   if (!statsMatch && !familiesMatch && !effectCheck.equivalent && effectCheck.reason === 'effect_wording_differs') {
@@ -354,20 +593,23 @@ export function compareGameplayEquivalence(
   }
 
   // Require both records to represent real distinct printings (synthetic numbers without distinct sets aren't reliable reprints)
-  const samePrintingIdentity = buildCompositeCardIdentityKey(a) === buildCompositeCardIdentityKey(b);
+  const samePrintingIdentity = memoCompositeKey(a, memoA) === memoCompositeKey(b, memoB);
   if (samePrintingIdentity) {
     return { classification: 'confirmed_reprint', reasons: [] };
   }
 
-  if (
-    isSyntheticCardNumber(a.cardNumber) &&
-    isSyntheticCardNumber(b.cardNumber) &&
-    setA === setB
-  ) {
+  if (synA && synB && setA === setB) {
     return { classification: 'uncertain_review', reasons: ['incomplete_record_needs_review'] };
   }
 
   return { classification: 'confirmed_reprint', reasons: [] };
+}
+
+export function compareGameplayEquivalence(
+  a: BattleSpiritsCard,
+  b: BattleSpiritsCard
+): GameplayEquivalenceResult {
+  return compareGameplayEquivalenceInternal(a, b);
 }
 
 function buildPrintingOption(
@@ -417,6 +659,7 @@ export function consolidateCatalogCards(
   }
 
   // Step 1: Remove only genuine same-card duplicate records (preferring more complete/repaired copy)
+  const memoMap: ConsolidationMemoMap = new Map();
   const dedupedByComposite = new Map<string, BattleSpiritsCard>();
   const isMoreComplete = (incoming: BattleSpiritsCard, current: BattleSpiritsCard): boolean => {
     if (!current.isWikiLoaded && incoming.isWikiLoaded) return true;
@@ -427,15 +670,16 @@ export function consolidateCatalogCards(
   for (const card of cards) {
     if (!card || !card.id) continue;
     if (normalizeSetIdentifier(card.setCode || '') === 'BSS01') continue;
-    const baseKey = buildCompositeCardIdentityKey(card);
+    const memo = getCardMemo(memoMap, card);
+    const baseKey = memoCompositeKey(card, memo);
     const existing = dedupedByComposite.get(baseKey);
     if (!existing) {
       dedupedByComposite.set(baseKey, card);
       continue;
     }
+    const existingMemo = getCardMemo(memoMap, existing);
     const sameCardConcept =
-      normalizeReprintBaseName(existing.name) === normalizeReprintBaseName(card.name) ||
-      (existing.type === card.type && existing.cost === card.cost);
+      memoBaseName(existing, existingMemo) === memoBaseName(card, memo);
     if (sameCardConcept) {
       if (isMoreComplete(card, existing)) {
         dedupedByComposite.set(baseKey, card);
@@ -460,36 +704,48 @@ export function consolidateCatalogCards(
 
   // Step 2: Partition by coarse bucket (normalized base name + version variant + type + cost + colors)
   // Cards in different coarse buckets can never be identical reprints.
-  // Pre-index explicit Side-A Tensei cards so bare-number Side-A reprints (e.g. PB34 BS55-TCP06) join the same bucket.
+  // Pre-compute bucket fields once per card instead of normalizing twice across Side-A pre-index and bucketing.
   const sideABareMatchKeys = new Set<string>();
-  for (const card of uniqueRecords) {
-    const sig = getCardStrictVariantSignature(card);
-    if (!sig.endsWith(':side-a') || isSyntheticCardNumber(card.cardNumber)) continue;
-    const compBase = compactTenseiBaseNumber(card.cardNumber);
-    if (!compBase) continue;
+  const bucketFields: Array<{
+    card: BattleSpiritsCard;
+    baseName: string;
+    ver: string;
+    colors: string;
+    isSynthetic: boolean;
+    compBase: string;
+  }> = new Array(uniqueRecords.length);
+
+  for (let i = 0; i < uniqueRecords.length; i++) {
+    const card = uniqueRecords[i];
+    const memo = getCardMemo(memoMap, card);
     const baseName = normalizeReprintBaseName(card.name || card.id);
-    const colors = normalizeCardColors(card).join('/');
-    sideABareMatchKeys.add(
-      `${compBase}|${baseName}|${sig.replace(/:side-a$/, '')}|${card.type}|${card.cost}|${colors}`
-    );
+    if (memo && card.name) memo.baseName = baseName;
+    const ver = memoSig(card, memo);
+    const colors = memoColors(card, memo);
+    const isSynthetic = memoIsSynthetic(card, memo);
+    const compBase = isSynthetic ? '' : memoCompBase(card, memo);
+    bucketFields[i] = { card, baseName, ver, colors, isSynthetic, compBase };
+    if (ver.endsWith(':side-a') && compBase) {
+      sideABareMatchKeys.add(
+        `${compBase}|${baseName}|${ver.replace(/:side-a$/, '')}|${card.type}|${card.cost}|${colors}`
+      );
+    }
   }
 
   const coarseBuckets = new Map<string, BattleSpiritsCard[]>();
-  for (const card of uniqueRecords) {
-    const baseName = normalizeReprintBaseName(card.name || card.id);
-    let ver = getCardStrictVariantSignature(card);
-    const colors = normalizeCardColors(card).join('/');
-    if (!ver.includes('side-') && !isSyntheticCardNumber(card.cardNumber)) {
-      const compBase = compactTenseiBaseNumber(card.cardNumber);
-      const bareLookupKey = `${compBase}|${baseName}|${ver}|${card.type}|${card.cost}|${colors}`;
-      if (compBase && sideABareMatchKeys.has(bareLookupKey)) {
+  for (let i = 0; i < bucketFields.length; i++) {
+    const entry = bucketFields[i];
+    let ver = entry.ver;
+    if (!ver.includes('side-') && entry.compBase) {
+      const bareLookupKey = `${entry.compBase}|${entry.baseName}|${ver}|${entry.card.type}|${entry.card.cost}|${entry.colors}`;
+      if (sideABareMatchKeys.has(bareLookupKey)) {
         ver = `${ver}:side-a`;
       }
     }
-    const bucketKey = `${baseName}|${ver}|${card.type}|${card.cost}|${colors}`;
+    const bucketKey = `${entry.baseName}|${ver}|${entry.card.type}|${entry.card.cost}|${entry.colors}`;
     const arr = coarseBuckets.get(bucketKey);
-    if (arr) arr.push(card);
-    else coarseBuckets.set(bucketKey, [card]);
+    if (arr) arr.push(entry.card);
+    else coarseBuckets.set(bucketKey, [entry.card]);
   }
 
   const groups: ConsolidatedCardGroup[] = [];
@@ -526,7 +782,7 @@ export function consolidateCatalogCards(
         // Require transitivity with all cluster members so inconsistent pairs can't bridge cleanly
         let allConfirmed = true;
         for (const existingMember of cluster) {
-          const eq = compareGameplayEquivalence(existingMember, members[j]);
+          const eq = compareGameplayEquivalenceInternal(existingMember, members[j], memoMap);
           if (eq.classification !== 'confirmed_reprint') {
             allConfirmed = false;
             if (eq.classification === 'uncertain_review') {

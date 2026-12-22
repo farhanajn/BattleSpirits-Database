@@ -40,6 +40,54 @@ import {
   readCachedSharedFeaturedConfig,
   subscribeToLocalSharedFeaturedConfig,
 } from '../utils/featuredConfigCache';
+import { resolveSetReleaseInfo } from '../utils/setChronology';
+
+const DISPLAY_MONTH_ABBR = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+const GENERIC_YEAR_ONLY_RE = /^\d{4}$/;
+
+/**
+ * Resolves a human-readable release date for Catalog Menu display without mutating
+ * catalog metadata. Falls back to OFFICIAL_SET_RELEASE_DATES (via resolveSetReleaseInfo)
+ * only when set.releaseDate is missing, empty, or a generic four-digit year.
+ */
+export function resolveCatalogDisplayReleaseDate(
+  set: Pick<ProductSet, 'setCode' | 'releaseDate'>
+): string {
+  const raw = (set.releaseDate || '').trim();
+  if (raw && !GENERIC_YEAR_ONLY_RE.test(raw)) {
+    return raw;
+  }
+
+  const official = resolveSetReleaseInfo(set.setCode);
+  if (official.source === 'official_date') {
+    const isoMatch = official.releaseDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoMatch) {
+      const year = isoMatch[1];
+      const monthIdx = Number(isoMatch[2]) - 1;
+      const day = Number(isoMatch[3]);
+      const monthAbbr = DISPLAY_MONTH_ABBR[monthIdx];
+      if (monthAbbr && day >= 1 && day <= 31) {
+        return `${monthAbbr} ${day}, ${year}`;
+      }
+    }
+  }
+
+  return raw;
+}
 
 type SetCategoryTab =
   | 'all'
@@ -820,7 +868,9 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                     {/* Release Date */}
                     <div className="md:col-span-2 flex items-center gap-1.5 text-xs font-medium text-slate-700">
                       <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="font-mono tabular-nums">{set.releaseDate}</span>
+                      <span className="font-mono tabular-nums">
+                        {resolveCatalogDisplayReleaseDate(set)}
+                      </span>
                     </div>
 
                     {/* Card Count & Open Indicator */}
@@ -870,7 +920,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                           {hasStandard ? 'Standard & Eternal' : 'Eternal Only'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{set.releaseDate}</span>
+                        <span>{resolveCatalogDisplayReleaseDate(set)}</span>
                       </div>
                       <h3 className="mt-1 font-display text-base font-bold text-slate-900 group-hover:text-red-700 transition-colors">
                         {set.name}

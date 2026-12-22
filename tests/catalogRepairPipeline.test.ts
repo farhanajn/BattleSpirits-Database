@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadAuthoritativeCatalogForTests } from './helpers/loadRealCatalog.ts';
 import type { BattleSpiritsCard } from '../src/types/card.ts';
 import {
   evaluateCardCompleteness,
@@ -1150,17 +1151,21 @@ test('12. artwork_only strictly changes only the 5 permitted fields, skips full 
 });
 
 test('13. Real public/cards.json post-repair cleanliness & isolated 191-card / 196-entry clone cleanup verification', async () => {
-  const realPath = path.resolve(process.cwd(), 'public', 'cards.json');
-  const realRaw = fs.readFileSync(realPath, 'utf8');
-  const realParsed = JSON.parse(realRaw) as { cards: BattleSpiritsCard[]; [key: string]: unknown };
+  const realParsed = loadAuthoritativeCatalogForTests() as { cards: BattleSpiritsCard[]; [key: string]: unknown };
   const realCards = realParsed.cards;
 
-  // Post-repair live catalog must have 2,353 cards and zero invalid gallery icon entries
-  assert.equal(realCards.length, 2353);
+  // Post-repair live catalog must preserve at least the 2,353 baseline cards with unique IDs and zero invalid gallery icon entries
+  assert.ok(realCards.length >= 2353);
+  assert.equal(new Set(realCards.map((c) => c.id)).size, realCards.length);
   const liveGalleryBadCards = realCards.filter((c) => cardHasInvalidGalleryImages(c));
   assert.equal(liveGalleryBadCards.length, 0);
+  const liveUnavailable = realCards.filter((c) => c.artworkStatus === 'unavailable');
+  assert.equal(liveUnavailable.length, 1);
+  assert.equal(liveUnavailable[0]?.id, 'rp26-std-rp26-06');
+  const liveMissing = realCards.filter((c) => c.artworkStatus === 'missing');
+  assert.equal(liveMissing.length, 12889);
   const liveEligible = realCards.filter((c) => isCardEligibleForRepairMode(c, 'artwork_only'));
-  assert.equal(liveEligible.length, 1); // Only rp26-std-rp26-06 (unavailable)
+  assert.equal(liveEligible.length, liveUnavailable.length + liveMissing.length);
 
   // Clone the real catalog in memory and inject 196 icon entries across 191 cards in an isolated TEMP COPY
   const poisonedCards = realCards.map((c, idx) => {
@@ -1226,8 +1231,9 @@ test('13. Real public/cards.json post-repair cleanliness & isolated 191-card / 1
       { mode: 'artwork_only', batchSize: 300, ...(await makeRepairBackupOpts(env.stateFilePath)) },
       deps
     );
-    assert.equal(res.jobStatus, 'completed');
-    assert.equal(res.batchProcessedCount, eligible.length);
+    const expectedBatchCount = Math.min(300, eligible.length);
+    assert.equal(res.jobStatus, eligible.length > 300 ? 'paused' : 'completed');
+    assert.equal(res.batchProcessedCount, expectedBatchCount);
 
     const repairedParsed = JSON.parse(
       fs.readFileSync(env.publicCardsJsonPath, 'utf8')

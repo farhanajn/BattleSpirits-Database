@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { loadAuthoritativeCatalogForTests } from './helpers/loadRealCatalog';
 import { BATTLE_SPIRITS_CARDS, PRODUCT_SETS } from '../src/data/cards';
 import type { BattleSpiritsCard, CardColor, CardType, FilterState } from '../src/types/card';
 import {
@@ -22,11 +21,7 @@ import {
 import { synchronizeAndIndexSets } from '../src/utils/setMetadataSync';
 import { hydrateCardFromWikitext, normalizeColor, normalizeType } from '../server/wikiService';
 
-const cardsJsonPath = path.resolve(process.cwd(), 'public/cards.json');
-const cardsJsonRaw = JSON.parse(fs.readFileSync(cardsJsonPath, 'utf8'));
-const REAL_CATALOG_CARDS: BattleSpiritsCard[] = Array.isArray(cardsJsonRaw)
-  ? cardsJsonRaw
-  : cardsJsonRaw.cards || [];
+const REAL_CATALOG_CARDS: BattleSpiritsCard[] = loadAuthoritativeCatalogForTests().cards;
 
 function makeCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
   return {

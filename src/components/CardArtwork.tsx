@@ -18,7 +18,6 @@ import {
   resolveCardArtworkFast,
   subscribeCardArtworkResolved,
 } from '../utils/wikiImageClient';
-import { getManualWikiMapping } from '../utils/ManualWikiMapping';
 
 interface CardArtworkProps {
   card: BattleSpiritsCard;
@@ -97,12 +96,11 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   const transientRetriedRef = useRef<boolean>(false);
   const sequentialAttemptedRef = useRef<boolean>(false);
 
-  const hasManual = Boolean(getManualWikiMapping(card));
   const hasUsableGalleryFallback = Boolean(
     galleryFallbackSrc && getCachedWikiImageStatus(galleryFallbackSrc) !== 'error'
   );
   const initialSessionFailed =
-    !imageUrl && !hasManual && !hasUsableGalleryFallback && isCardSessionLookupFailed(card);
+    !imageUrl && !hasUsableGalleryFallback && isCardSessionLookupFailed(card);
   const initialPrimaryStatus = primarySrc ? getCachedWikiImageStatus(primarySrc) : 'error';
   const initialFirstFbStatus = firstFallbackSrc
     ? getCachedWikiImageStatus(firstFallbackSrc)
@@ -137,12 +135,11 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
 
   if (syncedKey !== targetKey) {
     setSyncedKey(targetKey);
-    const hasManualNow = Boolean(getManualWikiMapping(card));
     const hasGalleryNow = Boolean(
       galleryFallbackSrc && getCachedWikiImageStatus(galleryFallbackSrc) !== 'error'
     );
     const immediateSessionFail =
-      !imageUrl && !hasManualNow && !hasGalleryNow && isCardSessionLookupFailed(card);
+      !imageUrl && !hasGalleryNow && isCardSessionLookupFailed(card);
     const nextPrimaryStatus = primarySrc ? getCachedWikiImageStatus(primarySrc) : 'error';
     const nextFirstFbStatus = firstFallbackSrc
       ? getCachedWikiImageStatus(firstFallbackSrc)
@@ -194,7 +191,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
   const triggerSequentialRecovery = React.useCallback(
     (capturedKey: string) => {
       if (sequentialAttemptedRef.current || imageUrl) {
-        if (!imageUrl && !getManualWikiMapping(card)) {
+        if (!imageUrl) {
           markCardSessionLookupFailed(card);
         }
         setFinalError(true);
@@ -255,9 +252,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
           }
         }
 
-        if (!getManualWikiMapping(card)) {
-          markCardSessionLookupFailed(card, res.failureReason || 'Artwork unavailable on Wiki');
-        }
+        markCardSessionLookupFailed(card, res.failureReason || 'Artwork unavailable on Wiki');
         setFinalError(true);
       });
     },
@@ -273,11 +268,10 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
     sequentialAttemptedRef.current = false;
     transientRetriedRef.current = false;
 
-    const hasManualNow = Boolean(getManualWikiMapping(card));
     const hasGalleryNow = Boolean(
       galleryFallbackSrc && getCachedWikiImageStatus(galleryFallbackSrc) !== 'error'
     );
-    if (!imageUrl && !hasManualNow && !hasGalleryNow && isCardSessionLookupFailed(card)) {
+    if (!imageUrl && !hasGalleryNow && isCardSessionLookupFailed(card)) {
       setResolvedSrc(null);
       setFallbackTier(0);
       setFinalError(true);
@@ -390,12 +384,12 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
           }
         }
       },
-      { rootMargin: '420px 0px' }
+      { rootMargin: card.artworkStatus === 'missing' ? '0px 0px' : '420px 0px' }
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [eager, inView]);
+  }, [eager, inView, card.artworkStatus]);
 
   const activeSrc =
     resolvedSrc ||
@@ -447,7 +441,7 @@ const CardArtworkInner: React.FC<CardArtworkProps> = ({
       return;
     }
 
-    if (!imageUrl && !getManualWikiMapping(card)) {
+    if (!imageUrl) {
       markCardSessionLookupFailed(card);
     }
     setFinalError(true);

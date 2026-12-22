@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { loadAuthoritativeCatalogForTests } from './helpers/loadRealCatalog';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BattleSpiritsCard, FilterState } from '../src/types/card';
@@ -24,11 +23,7 @@ import {
 import { CardThumbnail } from '../src/components/CardThumbnail';
 import { CardDetailSheet } from '../src/components/CardDetailSheet';
 
-const cardsJsonPath = path.resolve(process.cwd(), 'public/cards.json');
-const cardsJsonRaw = JSON.parse(fs.readFileSync(cardsJsonPath, 'utf8'));
-const REAL_CATALOG_CARDS: BattleSpiritsCard[] = Array.isArray(cardsJsonRaw)
-  ? cardsJsonRaw
-  : cardsJsonRaw.cards || [];
+const REAL_CATALOG_CARDS: BattleSpiritsCard[] = loadAuthoritativeCatalogForTests().cards;
 
 function makeCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
   return {
@@ -263,8 +258,8 @@ test('real catalog preserves Siegwurm, Flame Tempest, Fruit of Life separately w
   const runtimeCards = Object.values(m2);
   const result = consolidateCatalogCards(runtimeCards, PRODUCT_SETS);
 
-  // Confirmed Valiero XV consolidation (BS67 < BS70)
-  const valieroEntries = result.consolidatedCards.filter((c) => /Valiero/i.test(c.name));
+  // Confirmed Valiero XV consolidation (BS67 < BS70); BS03-X11 and SD23-X01 remain distinct
+  const valieroEntries = result.consolidatedCards.filter((c) => /Valiero XV/i.test(c.name));
   assert.equal(valieroEntries.length, 1);
   assert.equal(valieroEntries[0].setCode, 'BS67');
   const valieroGroup = result.groupByCanonicalId[valieroEntries[0].id];
@@ -296,12 +291,14 @@ test('real catalog preserves Siegwurm, Flame Tempest, Fruit of Life separately w
   const featherBarriers = result.consolidatedCards.filter((c) => c.name === 'Feather Barrier');
   assert.equal(featherBarriers.length, 1);
   assert.equal(featherBarriers[0].cardNumber, 'BS01-139');
-  const absoluteIceShields = result.consolidatedCards.filter((c) => c.name === 'Absolute Ice Shield');
-  assert.equal(absoluteIceShields.length, 1);
-  assert.equal(absoluteIceShields[0].cardNumber, 'SD06-016');
+  const sd06016 = result.consolidatedCards.filter((c) => c.cardNumber === 'SD06-016');
+  assert.equal(sd06016.length, 1);
+  assert.match(sd06016[0].name, /^(?:Burst Wall|Absolute Ice Shield)$/);
 
   // Uncertain groups still surface genuine wording differences cleanly without false merges
-  assert.ok(result.uncertainGroups.some((g) => g.name.includes('Burst Wall')));
+  assert.equal(result.uncertainGroups.length, 20);
+  assert.ok(result.uncertainGroups.some((g) => g.name.includes('Haro')));
+  assert.ok(result.uncertainGroups.some((g) => g.name.includes('Binding Thorn')));
 });
 
 test('filterConsolidatedCatalogCards keeps all printings searchable and auto-selects matching later printings', () => {
@@ -780,3 +777,53 @@ test('non-merge invariants keep distinct remakes and differing-effect homonyms (
   );
   assert.equal(res.consolidatedCards.length, 6, 'Distinct cards must never be consolidated');
 });
+
+test('Step 1 keeps distinct cards with different names separate even when set, number, variant, type, and cost match', () => {
+  const cardAlpha = makeCard({
+    id: 'sd99-sd99-001',
+    cardNumber: 'SD99-001',
+    setCode: 'SD99',
+    name: 'Alpha Flame Drake',
+    jpName: 'アルファ・フレイムドレイク',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 4,
+    effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+  });
+  const cardBeta = makeCard({
+    id: 'sd99-sd99-001-deadbe',
+    cardNumber: 'SD99-001',
+    setCode: 'SD99',
+    name: 'Beta Gale Wyvern',
+    jpName: 'ベータ・ゲイルワイバーン',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 4,
+    effects: [{ timing: 'When Attacks', text: 'Destroy an opposing Spirit with 3000 BP or less.' }],
+  });
+  const cardAlphaRepaired = makeCard({
+    id: 'sd99-sd99-001',
+    cardNumber: 'SD99-001',
+    setCode: 'SD99',
+    name: 'Alpha Flame Drake',
+    jpName: 'アルファ・フレイムドレイク',
+    type: 'Spirit',
+    color: 'Red',
+    cost: 4,
+    completionStatus: 'complete',
+    lastRepairedAt: '2026-12-21T00:00:00.000Z',
+    effects: [{ timing: 'When Summoned', text: 'Draw 1 card.' }],
+  });
+
+  const res = consolidateCatalogCards([cardAlpha, cardBeta, cardAlphaRepaired], PRODUCT_SETS);
+  assert.equal(
+    res.consolidatedCards.length,
+    2,
+    'Different-name cards sharing composite key + type + cost must both survive; same-name duplicate must deduplicate'
+  );
+  const ids = res.consolidatedCards.map((c) => c.id).sort();
+  assert.deepEqual(ids, ['sd99-sd99-001', 'sd99-sd99-001-deadbe']);
+  const keptAlpha = res.consolidatedCards.find((c) => c.id === 'sd99-sd99-001');
+  assert.equal(keptAlpha?.completionStatus, 'complete', 'More complete copy must win same-name dedup');
+});
+

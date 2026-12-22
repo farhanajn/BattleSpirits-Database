@@ -17,7 +17,6 @@ export default defineConfig(() => {
           'battle-spirits-icon-192.png',
           'battle-spirits-icon-512.png',
           'assets/battle-spirits-logo.png',
-          'cards.json',
         ],
         manifest: {
           id: '/',
@@ -53,7 +52,16 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2,json}'],
-          globIgnores: ['**/.runtime/**', '.runtime/**'],
+          globIgnores: [
+            '**/.runtime/**',
+            '.runtime/**',
+            'cards.json',
+            '**/cards.json',
+            'cards.json.gz',
+            '**/cards.json.gz',
+            'cards.json.gz.meta.json',
+            '**/cards.json.gz.meta.json',
+          ],
           maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//],
@@ -65,7 +73,7 @@ export default defineConfig(() => {
               urlPattern: /^\/cards\.json$/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'bs-cards-json-v1',
+                cacheName: 'bs-cards-json-v2',
                 expiration: {
                   maxEntries: 4,
                   maxAgeSeconds: 60 * 60 * 24 * 365,

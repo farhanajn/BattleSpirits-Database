@@ -60,6 +60,7 @@ const RESOLVED_URL_STORAGE_KEY = 'bsdatabase_wiki_resolved_url_v2';
 const LOADED_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const ERROR_TTL_MS = 1000 * 60 * 5; // 5 minutes
 const SESSION_FAIL_TTL_MS = 1000 * 60 * 15; // 15 minutes within active session
+const MANUAL_SESSION_FAIL_TTL_MS = 1000 * 60 * 5; // 5 minutes for failed manual overrides
 const MAX_PERSISTED_ENTRIES = 2500;
 const MAX_RESOLUTION_CACHE = 4000;
 const MAX_PERSISTED_RESOLVED_URLS = 1500;
@@ -72,7 +73,7 @@ const cardArtworkResolvedListeners = new Set<(payload: { cardId: string; lookupK
 const inflightPreloads = new Map<string, Promise<boolean>>();
 const sequentialResolutionCache = new Map<string, CachedSequentialEntry>();
 const inflightCardResolutions = new Map<string, Promise<SequentialLookupResult>>();
-const sessionFailedCards = new Map<string, { reason: string; failedAt: number }>();
+const sessionFailedCards = new Map<string, { reason: string; failedAt: number; ttlMs?: number }>();
 
 let activeClientMetadataRequests = 0;
 const clientMetadataWaitQueue: Array<() => void> = [];
@@ -395,7 +396,8 @@ export function isCardSessionLookupFailed(
   const key = getCardLookupKey(card);
   const entry = sessionFailedCards.get(key);
   if (!entry) return false;
-  if (Date.now() - entry.failedAt >= SESSION_FAIL_TTL_MS) {
+  const ttlMs = entry.ttlMs ?? SESSION_FAIL_TTL_MS;
+  if (Date.now() - entry.failedAt >= ttlMs) {
     sessionFailedCards.delete(key);
     return false;
   }
@@ -404,10 +406,13 @@ export function isCardSessionLookupFailed(
 
 export function markCardSessionLookupFailed(
   card: Pick<BattleSpiritsCard, 'id' | 'cardNumber' | 'name' | 'jpName' | 'isRevival'>,
-  reason = 'Artwork unavailable on Wiki'
+  reason = 'Artwork unavailable on Wiki',
+  ttlMs?: number
 ) {
   const key = getCardLookupKey(card);
-  sessionFailedCards.set(key, { reason, failedAt: Date.now() });
+  const resolvedTtlMs =
+    ttlMs ?? (getManualWikiMapping(card) ? MANUAL_SESSION_FAIL_TTL_MS : SESSION_FAIL_TTL_MS);
+  sessionFailedCards.set(key, { reason, failedAt: Date.now(), ttlMs: resolvedTtlMs });
 }
 
 export function clearCardSessionLookupFailure(
@@ -1016,6 +1021,23 @@ export async function resolveCardArtworkFast(
   const cardKey = getCardLookupKey(card);
 
   const manual = getManualWikiMapping(card);
+  if (!options?.forceRefresh && isCardSessionLookupFailed(card)) {
+    const failInfo = sessionFailedCards.get(cardKey);
+    return {
+      ok: false,
+      url: null,
+      proxyUrl: null,
+      resolvedFile: null,
+      resolvedTitle: null,
+      stage: null,
+      stagesAttempted: [],
+      wikiSearchResults: [],
+      failureReason: failInfo?.reason || 'Previously failed in current session',
+      needsManualMapping: !manual,
+      manualMapping: manual,
+      fromCache: true,
+    };
+  }
   if (manual) {
     if (manual.artworkUrl && isValidManualArtworkUrl(manual.artworkUrl)) {
       const resolvedUrl = manual.artworkUrl.trim();
@@ -1156,9 +1178,11 @@ export async function resolveCardArtworkFast(
       resp.error ||
       resp.data?.failureReason ||
       'No verified card artwork found on Battle Spirits Wiki';
-    if (!manual) {
-      markCardSessionLookupFailed(card, reason);
-    }
+    markCardSessionLookupFailed(
+      card,
+      reason,
+      manual ? MANUAL_SESSION_FAIL_TTL_MS : SESSION_FAIL_TTL_MS
+    );
     const failResult: SequentialLookupResult = {
       ok: false,
       url: null,
@@ -1199,8 +1223,25 @@ export async function resolveCardArtworkSequential(
   hydrateResolvedUrlCache();
   const cardKey = getCardLookupKey(card);
 
-  // Stage 0 always takes immediate precedence — even over negative cache entries
+  // Stage 0 takes precedence unless the card is currently inside a bounded failure cooldown
   const manual = getManualWikiMapping(card);
+  if (!options?.forceRefresh && isCardSessionLookupFailed(card)) {
+    const failInfo = sessionFailedCards.get(cardKey);
+    return {
+      ok: false,
+      url: null,
+      proxyUrl: null,
+      resolvedFile: null,
+      resolvedTitle: null,
+      stage: null,
+      stagesAttempted: [],
+      wikiSearchResults: [],
+      failureReason: failInfo?.reason || 'Previously failed in current session',
+      needsManualMapping: !manual,
+      manualMapping: manual,
+      fromCache: true,
+    };
+  }
   if (manual) {
     if (manual.artworkUrl && isValidManualArtworkUrl(manual.artworkUrl)) {
       const resolvedUrl = manual.artworkUrl.trim();

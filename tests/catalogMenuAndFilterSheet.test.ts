@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BATTLE_SPIRITS_CARDS, PRODUCT_SETS } from '../src/data/cards';
-import type { BattleSpiritsCard } from '../src/types/card';
-import { CatalogMenuView } from '../src/components/CatalogMenuView';
+import type { BattleSpiritsCard, ProductSet } from '../src/types/card';
+import {
+  CatalogMenuView,
+  resolveCatalogDisplayReleaseDate,
+} from '../src/components/CatalogMenuView';
 import { FilterControls, FilterSheet } from '../src/components/FilterSheet';
 import {
   COST_BRACKET_OPTIONS,
@@ -38,7 +43,7 @@ function makeCard(overrides: Partial<BattleSpiritsCard>): BattleSpiritsCard {
     keywords: [],
     flavorText: '',
     illustrator: '',
-    artworkImage: '',
+    artworkImage: '/api/wiki/image?file=BS01-001.png',
     artVariant: 'dragon',
     wikiUrl: '',
     rulings: [],
@@ -62,6 +67,11 @@ test('selectRandomFeaturedCards produces varied non-duplicate selections and exc
     makeCard({ id: 'bad-bss01', cardNumber: 'BSS01-001', setCode: 'BSS01', name: 'BSS01 Card' }),
     makeCard({ id: 'bad-wiki-num', cardNumber: 'WIKI', name: 'Placeholder Wiki Card' }),
     makeCard({ id: 'bad-no-formats', cardNumber: 'BS01-992', formats: [] }),
+    makeCard({ id: 'bad-missing-art', cardNumber: 'BS01-993', artworkStatus: 'missing' }),
+    makeCard({ id: 'bad-unavail-art', cardNumber: 'BS01-994', artworkStatus: 'unavailable' }),
+    makeCard({ id: 'bad-broken-art', cardNumber: 'BS01-995', artworkStatus: 'broken' }),
+    makeCard({ id: 'bad-unverified-art', cardNumber: 'BS01-996', artworkVerified: false }),
+    makeCard({ id: 'bad-empty-art', cardNumber: 'BS01-997', artworkImage: '' }),
   ];
 
   for (const bad of invalidCards) {
@@ -307,4 +317,123 @@ test('Desktop FilterControls and mobile FilterSheet use distinct #filter-set vs 
   assert.ok(mobileHtml.includes('id="mobile-filter-set"'));
   assert.equal(mobileHtml.includes('id="filter-set"'), false);
 });
+
+test('resolveCatalogDisplayReleaseDate displays exact official dates for generic/missing values and preserves specific/unmapped dates', () => {
+  const approvedDisplayCases: Array<{ setCode: string; raw: string; expected: string }> = [
+    { setCode: '26RBS03', raw: '2026', expected: 'Oct 17, 2026' },
+    { setCode: '26RSD11', raw: '2026', expected: 'Dec 19, 2026' },
+    { setCode: '26RSD12', raw: '2026', expected: 'Dec 26, 2026' },
+    { setCode: '26RBS04', raw: '2026', expected: 'Jan 23, 2027' },
+    { setCode: '26RCB03', raw: '2026', expected: 'Feb 27, 2027' },
+    { setCode: '26RSD13', raw: '2026', expected: 'Feb 27, 2027' },
+    { setCode: '26REB01', raw: '2026', expected: 'Mar 27, 2027' },
+    { setCode: '26RSD14', raw: '2026', expected: 'Mar 27, 2027' },
+    // Missing/empty date on an officially mapped set falls back cleanly
+    { setCode: '26RBS03', raw: '', expected: 'Oct 17, 2026' },
+    { setCode: '26RSD11', raw: '   ', expected: 'Dec 19, 2026' },
+    // 26RCB02 keeps its existing exact display value
+    { setCode: '26RCB02', raw: 'Dec 26, 2026', expected: 'Dec 26, 2026' },
+    // Existing specific releaseDate values are preserved verbatim
+    { setCode: 'BS77', raw: '21st November 2026', expected: '21st November 2026' },
+    { setCode: '26RBS01', raw: 'Apr 2026', expected: 'Apr 2026' },
+    { setCode: 'TOKENS', raw: '2025–2026+', expected: '2025–2026+' },
+    { setCode: '26RBS03', raw: 'October 17, 2026', expected: 'October 17, 2026' },
+    // Generic year with no official mapping retains original year
+    { setCode: 'UNMAPPED-99', raw: '2028', expected: '2028' },
+    // Missing or empty date with no official mapping preserves original empty display behavior
+    { setCode: 'UNMAPPED-99', raw: '', expected: '' },
+    { setCode: 'UNMAPPED-99', raw: '   ', expected: '' },
+  ];
+
+  for (const tc of approvedDisplayCases) {
+    assert.equal(
+      resolveCatalogDisplayReleaseDate({ setCode: tc.setCode, releaseDate: tc.raw }),
+      tc.expected,
+      `Display date mismatch for ${tc.setCode} with raw="${tc.raw}"`
+    );
+  }
+});
+
+test('CatalogMenuView applies resolveCatalogDisplayReleaseDate consistently in both list and grid views', () => {
+  const mkSet = (setCode: string, name: string, releaseDate: string): ProductSet => ({
+    setCode,
+    category: 'Standard Booster',
+    name,
+    jpName: '',
+    productType: 'Booster Set',
+    releaseDate,
+    formats: ['Standard', 'Eternal'],
+    blockLabel: 'Standard Format',
+    tagline: `${name} (${setCode})`,
+    featuredCardId: `${setCode.toLowerCase()}-001`,
+    colors: ['Red'],
+    totalCardsInSet: 0,
+    wikiUrl: '',
+  });
+
+  const testSets: ProductSet[] = [
+    mkSet('26RBS03', 'The Ruler of Zekkai', '2026'),
+    mkSet('26RSD11', 'Azure Wind', '2026'),
+    mkSet('26RSD12', 'Aikatsu Standard Stage', '2026'),
+    mkSet('26RCB02', 'Aikatsu New Sparkle', 'Dec 26, 2026'),
+    mkSet('26RBS04', 'Flaming Sky', '2026'),
+    mkSet('26RCB03', 'Gakuen Shining Idols', '2026'),
+    mkSet('26RSD13', 'Gakuen Beginning Steps', '2026'),
+    mkSet('26REB01', 'Power of Resurrection', '2026'),
+    mkSet('26RSD14', 'The Bashin Trio', '2026'),
+    mkSet('UNMAPPED-99', 'Unmapped Year Set', '2028'),
+    mkSet('UNMAPPED-00', 'Unmapped Empty Set', ''),
+  ];
+
+  const html = renderToStaticMarkup(
+    React.createElement(CatalogMenuView, {
+      productSets: testSets,
+      cards: BATTLE_SPIRITS_CARDS.slice(0, 5),
+      cardsById: {},
+      activeDeckQtyMap: {},
+      activeFormat: 'All',
+      currentUser: null,
+      authReady: true,
+      isAdmin: false,
+      sharedFeaturedMode: 'random',
+      rotationNowMs: new Date(2026, 11, 22, 9, 0, 0).getTime(),
+      onChangeFormat: () => {},
+      onOpenSetInSearch: () => {},
+      onOpenSearch: () => {},
+      onSelectCard: () => {},
+      onAddToDeck: () => {},
+    })
+  );
+
+  for (const label of [
+    'Oct 17, 2026',
+    'Dec 19, 2026',
+    'Dec 26, 2026',
+    'Jan 23, 2027',
+    'Feb 27, 2027',
+    'Mar 27, 2027',
+    '2028',
+  ]) {
+    assert.ok(html.includes(label), `Rendered CatalogMenuView must include "${label}"`);
+  }
+  assert.ok(html.includes('Unmapped Empty Set'), 'Set with unmapped empty releaseDate must still render');
+
+  // Verify both list and grid view branches call resolveCatalogDisplayReleaseDate(set)
+  const source = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/CatalogMenuView.tsx'),
+    'utf8'
+  );
+  const callMatches = source.match(/resolveCatalogDisplayReleaseDate\(set\)/g) || [];
+  assert.equal(
+    callMatches.length,
+    2,
+    'Both list and grid views in CatalogMenuView must call resolveCatalogDisplayReleaseDate(set)'
+  );
+  assert.equal(
+    source.includes('{set.releaseDate}'),
+    false,
+    'List and grid views must not bypass resolveCatalogDisplayReleaseDate'
+  );
+});
+
 

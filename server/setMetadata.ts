@@ -2,11 +2,11 @@
 export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: string; wikiTitle?: string }> = {
   "26RBS04": {
     "name": "The Knight Emperor of Flaming Sky",
-    "releaseDate": "2026"
+    "releaseDate": "Jan 23, 2027"
   },
   "26RBS03": {
     "name": "The Ruler of Zekkai",
-    "releaseDate": "2026"
+    "releaseDate": "Oct 17, 2026"
   },
   "26RBS02": {
     "name": "The Illusory Winds",
@@ -18,7 +18,7 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   },
   "26REB01": {
     "name": "Dream Booster: Power of Resurrection",
-    "releaseDate": "2026"
+    "releaseDate": "Mar 27, 2027"
   },
   "26RDB01": {
     "name": "Diva Booster: Next Story",
@@ -26,7 +26,7 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   },
   "26RCB03": {
     "name": "Collaboration Booster: Gakuen iDOLM@STER - The Shining Idols",
-    "releaseDate": "2026"
+    "releaseDate": "Feb 27, 2027"
   },
   "26RCB02": {
     "name": "Collaboration Booster: Aikatsu! - A New Sparkle",
@@ -38,19 +38,19 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   },
   "26RSD14": {
     "name": "Dream Starter: The Bashin Trio",
-    "releaseDate": "2026"
+    "releaseDate": "Mar 27, 2027"
   },
   "26RSD13": {
     "name": "Collaboration Starter: Gakuen iDOLM@STER - The Beginning Steps",
-    "releaseDate": "2026"
+    "releaseDate": "Feb 27, 2027"
   },
   "26RSD12": {
     "name": "Collaboration Starter: Aikatsu! - Standard Stage!",
-    "releaseDate": "2026"
+    "releaseDate": "Dec 26, 2026"
   },
   "26RSD11": {
     "name": "Anime Starter: The Great Swordsman of Azure Wind",
-    "releaseDate": "2026"
+    "releaseDate": "Dec 19, 2026"
   },
   "26RSD10": {
     "name": "Anime Starter: The Aberrant Whale of Abyss",

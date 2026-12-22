@@ -949,7 +949,8 @@ export function filterCatalogCards(
     const res = evaluateCardFiltersAndSearch(card, filters, effectiveContext);
     if (!res.matched) continue;
 
-    const identityKey = buildCompositeCardIdentityKey(card);
+    const normalizedName = (card.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const identityKey = `${buildCompositeCardIdentityKey(card)}|name:${normalizedName}`;
     if (seenKeys.has(identityKey)) continue;
     seenKeys.add(identityKey);
 

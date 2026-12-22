@@ -12,7 +12,10 @@ import {
   fetchWikiImageBytes,
   resolveCardArtworkWithTrace,
   resolveWikiImageUrl,
+  runWithWikiTransportForTests,
 } from '../server/wikiService.ts';
+
+const TEST_PUBLIC_DNS_LOOKUP = async () => [{ address: '151.101.1.194', family: 4 as const }];
 import {
   getManualWikiMapping,
   isValidManualArtworkUrl,
@@ -245,27 +248,32 @@ test('5. fetchWikiImageBytes rejects non-image HTML responses and self-heals bro
 
 test('6. resolveCardArtworkWithTrace accepts 1-letter promo numbers like P-011 without skipping Stage 2', async () => {
   clearWikiImageCachesForTests();
-  // Calling stage=set_number with missing network in offline test environment should still record stage2:card-number in stagesAttempted
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+  let mockCalls = 0;
+  const mockWikiFetch = async () => {
+    mockCalls++;
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
-    })) as typeof fetch;
+    });
+  };
 
   try {
-    const trace = await resolveCardArtworkWithTrace({
-      id: 'promo-p-011',
-      cardNumber: 'P-011',
-      name: 'Test Promo P-011',
-      stage: 'set_number',
-    });
+    const trace = await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      () =>
+        resolveCardArtworkWithTrace({
+          id: 'promo-p-011',
+          cardNumber: 'P-011',
+          name: 'Test Promo P-011',
+          stage: 'set_number',
+        })
+    );
+    assert.ok(mockCalls > 0, 'Test 6 must execute through injected mock transport');
     assert.ok(
       trace.stagesAttempted.includes('stage2:card-number'),
       '1-letter promo prefix P-011 must enter stage2:card-number'
     );
   } finally {
-    globalThis.fetch = origFetch;
     clearWikiImageCachesForTests();
   }
 });
@@ -433,28 +441,34 @@ test('9. Client buildWikiImageUrl strips conflicting file= params, rejects unrel
 
   // Server skips stage1:direct-file when fileName cardNumber conflicts with cardNumber & card name exists
   clearWikiImageCachesForTests();
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+  let mockCalls = 0;
+  const mockWikiFetch = async () => {
+    mockCalls++;
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
-    })) as typeof fetch;
-  try {
-    const trace = await resolveCardArtworkWithTrace({
-      id: '26rcb02-023',
-      cardNumber: '26RCB02-023',
-      fileName: '26RCB02-020.png',
-      name: 'Kamiya Shion',
-      wikiTitle: 'Kamiya Shion',
-      stage: 'exact',
     });
+  };
+  try {
+    const trace = await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      () =>
+        resolveCardArtworkWithTrace({
+          id: '26rcb02-023',
+          cardNumber: '26RCB02-023',
+          fileName: '26RCB02-020.png',
+          name: 'Kamiya Shion',
+          wikiTitle: 'Kamiya Shion',
+          stage: 'exact',
+        })
+    );
+    assert.ok(mockCalls > 0, 'Test 9 must execute through injected mock transport');
     assert.equal(
       trace.stagesAttempted.includes('stage1:direct-file'),
       false,
       'Conflicting direct-file must not short-circuit card lookup'
     );
   } finally {
-    globalThis.fetch = origFetch;
     clearWikiImageCachesForTests();
   }
 });
@@ -546,8 +560,9 @@ test('12. BSC49-088 & 26RSD11-011 reject Main1.png hints/pageImages, strip icon 
     '../server/wikiService.ts'
   );
 
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  let mockCalls12 = 0;
+  const mockWikiFetch12 = async (input: string) => {
+    mockCalls12++;
     const u = new URL(String(input));
     const prop = u.searchParams.get('prop') || '';
     const titles = u.searchParams.get('titles') || '';
@@ -623,18 +638,23 @@ test('12. BSC49-088 & 26RSD11-011 reject Main1.png hints/pageImages, strip icon 
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
-  }) as typeof fetch;
+  };
 
   try {
     // Pass poisoned stale fileName: 'Main1.png'
-    const meta = await resolveWikiCardImageMetadata({
-      id: 'bsc49-088',
-      cardNumber: 'BSC49-088',
-      fileName: 'Main1.png',
-      name: 'Brave Draw LT',
-      wikiTitle: 'Brave Draw LT',
-      stage: 'all',
-    });
+    const meta = await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch12, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      () =>
+        resolveWikiCardImageMetadata({
+          id: 'bsc49-088',
+          cardNumber: 'BSC49-088',
+          fileName: 'Main1.png',
+          name: 'Brave Draw LT',
+          wikiTitle: 'Brave Draw LT',
+          stage: 'all',
+        })
+    );
+    assert.ok(mockCalls12 > 0, 'Test 12 must execute through injected mock transport');
     assert.equal(meta.ok, true);
     assert.equal(meta.resolvedFile, 'BSC49-088.png');
     assert.equal(meta.proxyUrl.includes('Main1.png'), false);
@@ -691,15 +711,15 @@ test('12. BSC49-088 & 26RSD11-011 reject Main1.png hints/pageImages, strip icon 
     assert.equal(missingImgFlower.artworkImage, '');
     assert.equal(missingImgFlower.artworkVerified, false);
   } finally {
-    globalThis.fetch = origFetch;
     clearWikiImageCachesForTests();
   }
 });
 
 test('13. Missing-art 26RCB02 Magic card rejects Six-color core.png and Main1.png pageImages instead of resolving an icon', async () => {
   clearWikiImageCachesForTests();
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  let mockCalls13 = 0;
+  const mockWikiFetch13 = async (input: string) => {
+    mockCalls13++;
     const u = new URL(String(input));
     const prop = u.searchParams.get('prop') || '';
     const titles = u.searchParams.get('titles') || '';
@@ -766,22 +786,26 @@ test('13. Missing-art 26RCB02 Magic card rejects Six-color core.png and Main1.pn
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
-  }) as typeof fetch;
+  };
 
   try {
-    const trace = await resolveCardArtworkWithTrace({
-      id: '26rcb02-063',
-      cardNumber: '26RCB02-063',
-      setCode: '26RCB02',
-      name: 'Triangle Shiny Light',
-      wikiTitle: 'Triangle Shiny Light',
-      stage: 'all',
-    });
+    const trace = await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch13, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      () =>
+        resolveCardArtworkWithTrace({
+          id: '26rcb02-063',
+          cardNumber: '26RCB02-063',
+          setCode: '26RCB02',
+          name: 'Triangle Shiny Light',
+          wikiTitle: 'Triangle Shiny Light',
+          stage: 'all',
+        })
+    );
+    assert.ok(mockCalls13 > 0, 'Test 13 must execute through injected mock transport');
     assert.equal(trace.ok, false);
     assert.equal(trace.wikiUrl, null);
     assert.equal(trace.resolvedFile, null);
   } finally {
-    globalThis.fetch = origFetch;
     clearWikiImageCachesForTests();
   }
 });
@@ -1446,6 +1470,141 @@ test('21. Simultaneously mounted CardArtwork instances produce unique, safe radi
     assert.match(id, /^glow-[a-zA-Z0-9_-]+$/, `SVG gradient ID "${id}" must be URL/CSS-safe`);
   }
   assert.deepEqual(referencedIds, definedIds, 'Each rect fill="url(#...)" must reference its own mounted gradient ID');
+});
+
+test('22. Failed ManualWikiMapping lookups respect bounded 5-minute cooldown and retry after expiry', async () => {
+  resetWikiImageClientCachesForTests();
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { CardArtwork } = await import('../src/components/CardArtwork.tsx');
+  const { shouldPrefetchCardArtwork } = await import('../src/hooks/useWikiImagePrefetch.ts');
+
+  const origFetch = globalThis.fetch;
+  const origDateNow = Date.now;
+  let nowMs = 1_700_000_000_000;
+  Date.now = () => nowMs;
+
+  let fetchCount = 0;
+  let nowAvailable = false;
+
+  globalThis.fetch = (async () => {
+    fetchCount++;
+    if (!nowAvailable) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          wikiUrl: null,
+          failureReason: 'Mapped file temporarily missing (404)',
+          needsManualMapping: false,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        wikiUrl: 'https://static.wikia.nocookie.net/battle-spirits/images/Set_arrow.png',
+        proxyUrl: '/api/wiki/image?file=Set+arrow.png&fallback=BS45-096',
+        resolvedFile: 'Set arrow.png',
+        resolvedTitle: 'Setnakt Arrow',
+        stage: 'stage0:manual-mapping',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const manualCard = makeCard({
+      id: 'bs45-bs45-096',
+      cardNumber: 'BS45-096',
+      setCode: 'BS45',
+      name: 'Setnakt Arrow',
+      wikiTitle: 'Setnakt Arrow',
+      artworkImage: '/api/wiki/image?file=Set+arrow.png&fallback=BS45-096',
+      artworkStatus: 'verified',
+      artworkVerified: true,
+    });
+    assert.ok(getManualWikiMapping(manualCard), 'BS45-096 must have a ManualWikiMapping entry');
+    assert.equal(shouldPrefetchCardArtwork(manualCard), true, 'Healthy manual card is eligible for prefetch');
+
+    // First failed lookup records bounded 5-minute session cooldown
+    const first = await resolveCardArtworkFast(manualCard);
+    assert.equal(first.ok, false);
+    assert.equal(fetchCount, 1);
+    assert.equal(isCardSessionLookupFailed(manualCard), true);
+    assert.equal(shouldPrefetchCardArtwork(manualCard), false, 'Failed manual card must skip prefetch during cooldown');
+
+    // CardArtwork renders Artwork Unavailable indicator during cooldown without bypassing failure state
+    const htmlDuringCooldown = renderToStaticMarkup(React.createElement(CardArtwork, { card: manualCard }));
+    assert.match(htmlDuringCooldown, /data-testid="artwork-unavailable-indicator"/);
+    assert.match(htmlDuringCooldown, /Artwork Unavailable/);
+
+    // Retry within 4m59s is suppressed by cooldown
+    nowMs += 4 * 60 * 1000 + 59 * 1000;
+    const suppressed = await resolveCardArtworkFast(manualCard);
+    assert.equal(suppressed.ok, false);
+    assert.equal(suppressed.fromCache, true);
+    assert.equal(fetchCount, 1);
+
+    // After 5m01s cooldown expires, legitimate retry executes and succeeds
+    nowMs += 2000;
+    nowAvailable = true;
+    assert.equal(isCardSessionLookupFailed(manualCard), false, 'Manual mapping cooldown must expire after 5 minutes');
+    assert.equal(shouldPrefetchCardArtwork(manualCard), true, 'Expired manual card becomes eligible again');
+    const recovered = await resolveCardArtworkFast(manualCard);
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.resolvedFile, 'Set arrow.png');
+    assert.equal(fetchCount, 2);
+  } finally {
+    Date.now = origDateNow;
+    globalThis.fetch = origFetch;
+    resetWikiImageClientCachesForTests();
+  }
+});
+
+test('23. Prefetch gating skips unavailable/broken cards and defers uncached missing cards until visible', async () => {
+  resetWikiImageClientCachesForTests();
+  const { shouldPrefetchCardArtwork } = await import('../src/hooks/useWikiImagePrefetch.ts');
+  const { markCardSessionLookupFailed } = await import('../src/utils/wikiImageClient.ts');
+
+  const verifiedCard = makeCard({ id: 'pref-ver', cardNumber: 'BS01-001', artworkStatus: 'verified', artworkVerified: true });
+  const unavailableCard = makeCard({ id: 'pref-unavail', cardNumber: 'RP26-06', artworkStatus: 'unavailable', artworkVerified: false });
+  const brokenCard = makeCard({ id: 'pref-broken', cardNumber: 'ZZ01-001', artworkStatus: 'broken', artworkVerified: false });
+  const missingCard = makeCard({ id: 'pref-missing', cardNumber: '26RCB02-001', artworkStatus: 'missing', artworkVerified: false });
+  const cachedMissingCard = makeCard({ id: 'pref-missing-cached', cardNumber: '26RCB02-004', name: 'Cached Missing Card', wikiTitle: 'Cached Missing Card', artworkStatus: 'missing', artworkVerified: false });
+
+  assert.equal(shouldPrefetchCardArtwork(verifiedCard), true);
+  assert.equal(shouldPrefetchCardArtwork(unavailableCard), false);
+  assert.equal(shouldPrefetchCardArtwork(brokenCard), false);
+  assert.equal(shouldPrefetchCardArtwork(missingCard), false, 'Uncached missing card must defer lookup until visible');
+
+  // When a missing-status card resolves and is cached, prefetch may warm it safely
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        wikiUrl: 'https://static.wikia.nocookie.net/battle-spirits/images/26RCB02-004.png',
+        proxyUrl: '/api/wiki/image?file=26RCB02-004.png&fallback=26RCB02-004',
+        resolvedFile: '26RCB02-004.png',
+        resolvedTitle: 'Cached Missing Card',
+        stage: 'stage2:card-number-file',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    )) as typeof fetch;
+
+  try {
+    const resolved = await resolveCardArtworkFast(cachedMissingCard);
+    assert.equal(resolved.ok, true);
+    assert.equal(shouldPrefetchCardArtwork(cachedMissingCard), true, 'Missing card with cached resolved URL can be warmed');
+
+    // Session failure cooldown blocks prefetch even for verified cards
+    markCardSessionLookupFailed(verifiedCard, 'Simulated failure');
+    assert.equal(shouldPrefetchCardArtwork(verifiedCard), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    resetWikiImageClientCachesForTests();
+  }
 });
 
 

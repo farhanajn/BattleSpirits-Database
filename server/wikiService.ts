@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
@@ -1880,6 +1881,20 @@ export interface WikiSafeTransportOptions {
   wallClockTimeoutMs?: number;
 }
 
+const wikiTransportOverrideStorage = new AsyncLocalStorage<WikiSafeTransportOptions>();
+
+/**
+ * Test-only helper that scopes an injected transport (customFetchFn /
+ * requestTransportFn / dnsLookupFn) to an async callback so unit tests never
+ * hit live Wiki hosts while preserving all SSRF, redirect, timeout, and size checks.
+ */
+export function runWithWikiTransportForTests<T>(
+  transportOpts: WikiSafeTransportOptions,
+  fn: () => Promise<T>
+): Promise<T> {
+  return wikiTransportOverrideStorage.run(transportOpts, fn);
+}
+
 function normalizeInitHeadersToRecord(headersInit?: HeadersInit): Record<string, string> {
   const out: Record<string, string> = {};
   if (!headersInit) return out;
@@ -1916,8 +1931,9 @@ async function fetchWithRetry(
   transportOpts?: WikiSafeTransportOptions
 ): Promise<Response> {
   let lastError: unknown;
-  const maxResponseBytes = transportOpts?.maxResponseBytes ?? MAX_WIKI_JSON_BYTES;
-  const wallClockTimeoutMs = transportOpts?.wallClockTimeoutMs ?? timeoutMs;
+  const effectiveTransportOpts = transportOpts ?? wikiTransportOverrideStorage.getStore();
+  const maxResponseBytes = effectiveTransportOpts?.maxResponseBytes ?? MAX_WIKI_JSON_BYTES;
+  const wallClockTimeoutMs = effectiveTransportOpts?.wallClockTimeoutMs ?? timeoutMs;
   const method: 'GET' | 'HEAD' =
     String(init.method || 'GET').toUpperCase() === 'HEAD' ? 'HEAD' : 'GET';
   const normalizedHeaders = normalizeInitHeadersToRecord(init.headers);
@@ -1930,17 +1946,17 @@ async function fetchWithRetry(
     );
     try {
       let res: Response;
-      if (transportOpts?.customFetchFn) {
+      if (effectiveTransportOpts?.customFetchFn) {
         const outcome = await fetchWithSafeRedirectsUsingCustomFetch(
           url,
           { ...init, method, headers: normalizedHeaders, signal: controller.signal },
-          transportOpts.customFetchFn,
+          effectiveTransportOpts.customFetchFn,
           {
             maxRedirects: DEFAULT_MAX_REDIRECT_HOPS,
             maxResponseBytes,
             timeoutMs,
             wallClockTimeoutMs,
-            dnsLookupFn: transportOpts.dnsLookupFn,
+            dnsLookupFn: effectiveTransportOpts.dnsLookupFn,
           }
         );
         if (outcome.bodyBuffer) {
@@ -1960,8 +1976,8 @@ async function fetchWithRetry(
           wallClockTimeoutMs,
           maxRedirects: DEFAULT_MAX_REDIRECT_HOPS,
           maxResponseBytes,
-          dnsLookupFn: transportOpts?.dnsLookupFn,
-          requestTransportFn: transportOpts?.requestTransportFn,
+          dnsLookupFn: effectiveTransportOpts?.dnsLookupFn,
+          requestTransportFn: effectiveTransportOpts?.requestTransportFn,
           signal: controller.signal,
         });
         res = toFetchResponseFromSafeExternal(safeRes);

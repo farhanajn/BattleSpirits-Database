@@ -11,8 +11,10 @@ import {
 import { consolidateCatalogCards } from '../src/utils/reprintConsolidation';
 import {
   computeCanonicalSetReleaseRank,
+  parseReleaseDateToSortKey,
   resolveSetReleaseInfo,
 } from '../src/utils/setChronology';
+import { WIKI_SET_METADATA } from '../server/setMetadata';
 import { synchronizeAndIndexSets } from '../src/utils/setMetadataSync';
 import { PRODUCT_SETS } from '../src/data/cards';
 
@@ -292,3 +294,133 @@ test('App and FilterSheet expose Newest Set First as default sort and preserve m
     'openSearchTab must never auto-select 26RBS01'
   );
 });
+
+test('Phase E.6-P1.3: official release dates match across setChronology and setMetadata, including 26RCB02 unchanged', () => {
+  const expected: Array<{
+    code: string;
+    iso: string;
+    display: string;
+    sortKey: number;
+  }> = [
+    { code: '26RBS03', iso: '2026-10-17', display: 'Oct 17, 2026', sortKey: 20261017 },
+    { code: '26RSD11', iso: '2026-12-19', display: 'Dec 19, 2026', sortKey: 20261219 },
+    { code: '26RSD12', iso: '2026-12-26', display: 'Dec 26, 2026', sortKey: 20261226 },
+    { code: '26RCB02', iso: '2026-12-26', display: 'Dec 26, 2026', sortKey: 20261226 },
+    { code: '26RBS04', iso: '2027-01-23', display: 'Jan 23, 2027', sortKey: 20270123 },
+    { code: '26RCB03', iso: '2027-02-27', display: 'Feb 27, 2027', sortKey: 20270227 },
+    { code: '26RSD13', iso: '2027-02-27', display: 'Feb 27, 2027', sortKey: 20270227 },
+    { code: '26REB01', iso: '2027-03-27', display: 'Mar 27, 2027', sortKey: 20270327 },
+    { code: '26RSD14', iso: '2027-03-27', display: 'Mar 27, 2027', sortKey: 20270327 },
+  ];
+
+  for (const row of expected) {
+    const bareInfo = resolveSetReleaseInfo(row.code);
+    assert.equal(bareInfo.source, 'official_date', `${row.code} must resolve from official_date`);
+    assert.equal(bareInfo.releaseDate, row.iso, `${row.code} ISO date mismatch`);
+    assert.equal(bareInfo.sortKey, row.sortKey, `${row.code} sortKey mismatch`);
+
+    // Even when a ProductSet carries generic "2026", OFFICIAL_SET_RELEASE_DATES must drive sortKey
+    const genericSet = makeSet({ setCode: row.code, releaseDate: '2026', formats: ['Standard', 'Eternal'] });
+    const withGenericInfo = resolveSetReleaseInfo(row.code, genericSet);
+    assert.equal(withGenericInfo.source, 'official_date', `${row.code} generic '2026' must fall back to official_date`);
+    assert.equal(withGenericInfo.sortKey, row.sortKey, `${row.code} generic '2026' sortKey mismatch`);
+
+    // server/setMetadata.ts must carry the matching official date and parse to the exact same sortKey & timestamp
+    const meta = WIKI_SET_METADATA[row.code];
+    assert.ok(meta, `WIKI_SET_METADATA missing ${row.code}`);
+    assert.equal(meta.releaseDate, row.display, `WIKI_SET_METADATA[${row.code}].releaseDate mismatch`);
+    const parsedMeta = parseReleaseDateToSortKey(meta.releaseDate);
+    assert.ok(parsedMeta?.hasExplicitDay, `${row.code} metadata date must have explicit day`);
+    assert.equal(parsedMeta.sortKey, row.sortKey, `${row.code} parsed metadata sortKey mismatch`);
+    assert.equal(parsedMeta.timestampMs, bareInfo.releaseTimestampMs, `${row.code} timestamp mismatch`);
+  }
+});
+
+test('Phase E.6-P1.3: newest-set sorting and equal-date tie-breaking honor official dates', () => {
+  const genericSets: ProductSet[] = [
+    makeSet({ setCode: '26RBS03', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: 'BS77', releaseDate: '21st November 2026', formats: ['Eternal'] }),
+    makeSet({ setCode: '26RSD11', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RSD12', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RCB02', releaseDate: 'Dec 26, 2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RBS04', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RCB03', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RSD13', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26REB01', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RSD14', releaseDate: '2026', formats: ['Standard', 'Eternal'] }),
+  ];
+
+  // Equal-date pairs must produce identical base rank when tieBreaker is 0, and respect explicit tieBreaker otherwise
+  for (const [a, b] of [
+    ['26REB01', '26RSD14'],
+    ['26RCB03', '26RSD13'],
+  ] as const) {
+    const rankA0 = computeCanonicalSetReleaseRank(a, genericSets.find((s) => s.setCode === a));
+    const rankB0 = computeCanonicalSetReleaseRank(b, genericSets.find((s) => s.setCode === b));
+    assert.equal(rankA0, rankB0, `Equal-date official sets ${a} and ${b} must share identical base rank`);
+
+    const rankAHigher = computeCanonicalSetReleaseRank(a, genericSets.find((s) => s.setCode === a), 2);
+    const rankBLower = computeCanonicalSetReleaseRank(b, genericSets.find((s) => s.setCode === b), 1);
+    assert.ok(rankAHigher > rankBLower, `Explicit tieBreaker must break tie between ${a} and ${b}`);
+  }
+
+  // With generic metadata, 26RSD12 resolves via official_date (precisionBonus=3) while 26RCB02 carries explicit product_set_date (precisionBonus=2)
+  const rsd12Meta = makeSet({ setCode: '26RSD12', releaseDate: 'Dec 26, 2026', formats: ['Standard', 'Eternal'] });
+  const rcb02Meta = makeSet({ setCode: '26RCB02', releaseDate: 'Dec 26, 2026', formats: ['Standard', 'Eternal'] });
+  assert.equal(
+    computeCanonicalSetReleaseRank('26RSD12', rsd12Meta),
+    computeCanonicalSetReleaseRank('26RCB02', rcb02Meta),
+    'Equal-date sets with explicit day metadata must share identical base rank'
+  );
+
+  // Full newest-set sort check with explicit day metadata on all 10 sets
+  const explicitSets: ProductSet[] = [
+    makeSet({ setCode: '26RBS03', releaseDate: WIKI_SET_METADATA['26RBS03'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: 'BS77', releaseDate: '21st November 2026', formats: ['Eternal'] }),
+    makeSet({ setCode: '26RSD11', releaseDate: WIKI_SET_METADATA['26RSD11'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    rsd12Meta,
+    rcb02Meta,
+    makeSet({ setCode: '26RBS04', releaseDate: WIKI_SET_METADATA['26RBS04'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RCB03', releaseDate: WIKI_SET_METADATA['26RCB03'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RSD13', releaseDate: WIKI_SET_METADATA['26RSD13'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26REB01', releaseDate: WIKI_SET_METADATA['26REB01'].releaseDate, formats: ['Standard', 'Eternal'] }),
+    makeSet({ setCode: '26RSD14', releaseDate: WIKI_SET_METADATA['26RSD14'].releaseDate, formats: ['Standard', 'Eternal'] }),
+  ];
+
+  const scrambledCards: BattleSpiritsCard[] = [
+    makeCard({ id: 'c-26rbs03', cardNumber: '26RBS03-001', setCode: '26RBS03', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rsd11', cardNumber: '26RSD11-001', setCode: '26RSD11', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26reb01', cardNumber: '26REB01-001', setCode: '26REB01', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-bs77', cardNumber: 'BS77-001', setCode: 'BS77', formats: ['Eternal'] }),
+    makeCard({ id: 'c-26rsd14', cardNumber: '26RSD14-001', setCode: '26RSD14', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rsd12', cardNumber: '26RSD12-001', setCode: '26RSD12', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rbs04', cardNumber: '26RBS04-001', setCode: '26RBS04', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rsd13', cardNumber: '26RSD13-001', setCode: '26RSD13', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rcb02', cardNumber: '26RCB02-001', setCode: '26RCB02', formats: ['Standard', 'Eternal'] }),
+    makeCard({ id: 'c-26rcb03', cardNumber: '26RCB03-001', setCode: '26RCB03', formats: ['Standard', 'Eternal'] }),
+  ];
+
+  const indexed = synchronizeAndIndexSets([explicitSets], scrambledCards);
+  const sorted = filterCatalogCards(scrambledCards, makeFilters({ sortBy: 'newest' }), {
+    setLookupByCode: indexed.byCode,
+    indexedSetDirectory: indexed,
+  });
+
+  // Strict descending date order; equal-date pairs fall back to existing natural cardNumber tie-breaker
+  assert.deepEqual(
+    sorted.map((c) => c.setCode),
+    [
+      '26REB01',
+      '26RSD14',
+      '26RCB03',
+      '26RSD13',
+      '26RBS04',
+      '26RCB02',
+      '26RSD12',
+      '26RSD11',
+      'BS77',
+      '26RBS03',
+    ]
+  );
+});
+

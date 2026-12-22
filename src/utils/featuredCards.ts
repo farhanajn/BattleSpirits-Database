@@ -195,8 +195,16 @@ export function isEligibleFeaturedCard(card: Partial<BattleSpiritsCard> | null |
   if (!Array.isArray(card.formats) || card.formats.length === 0) return false;
   if (normalizeCardColors(card).length === 0) return false;
   if (normalizeCardTypes(card).length === 0) return false;
-  if (card.artworkStatus === 'unavailable' || card.artworkStatus === 'broken') return false;
-  if (isPlaceholderArtworkUrl(card.artworkImage)) return false;
+  if (
+    card.artworkStatus === 'missing' ||
+    card.artworkStatus === 'unavailable' ||
+    card.artworkStatus === 'broken'
+  ) {
+    return false;
+  }
+  if (card.artworkVerified === false) return false;
+  const artworkImage = typeof card.artworkImage === 'string' ? card.artworkImage.trim() : '';
+  if (!artworkImage || isPlaceholderArtworkUrl(artworkImage)) return false;
 
   return true;
 }

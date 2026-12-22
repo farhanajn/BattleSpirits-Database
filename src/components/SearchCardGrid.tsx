@@ -8,6 +8,8 @@ import { CardThumbnail } from './CardThumbnail';
 
 const INITIAL_VISIBLE_CARDS = 48;
 const LOAD_MORE_STEP = 48;
+const SHOW_ALL_SAFE_LIMIT = 240;
+const SHOW_ALL_BATCH_STEP = 240;
 
 interface SearchPrefetchMonitorProps {
   cards: BattleSpiritsCard[];
@@ -129,6 +131,15 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
 
   const visibleGroups = hasMore ? groups.slice(0, visibleCount) : groups;
   const remainingCount = Math.max(0, groups.length - visibleGroups.length);
+  const canShowAllDirectly = remainingCount <= SHOW_ALL_SAFE_LIMIT;
+  const nextBatchStep = Math.min(remainingCount, SHOW_ALL_BATCH_STEP);
+  const handleExpandBatch = useCallback(() => {
+    setVisibleCount((prev) =>
+      groups.length - prev <= SHOW_ALL_SAFE_LIMIT
+        ? groups.length
+        : Math.min(groups.length, prev + SHOW_ALL_BATCH_STEP)
+    );
+  }, [groups.length]);
 
   return (
     <div className="space-y-4">
@@ -146,10 +157,10 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
         {remainingCount > 0 && (
           <button
             type="button"
-            onClick={() => setVisibleCount(groups.length)}
+            onClick={handleExpandBatch}
             className="text-xs font-semibold text-red-700 hover:underline cursor-pointer whitespace-nowrap"
           >
-            Show all {groups.length}
+            {canShowAllDirectly ? `Show all ${groups.length}` : `Show +${nextBatchStep} more`}
           </button>
         )}
       </div>
@@ -188,10 +199,10 @@ const SearchCardGridInner: React.FC<SearchCardGridProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setVisibleCount(groups.length)}
+            onClick={handleExpandBatch}
             className="min-h-[44px] px-5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            Show All ({groups.length})
+            {canShowAllDirectly ? `Show All (${groups.length})` : `Load +${nextBatchStep} More`}
           </button>
         </div>
       )}
