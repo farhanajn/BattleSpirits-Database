@@ -89,7 +89,7 @@ function safeDecodeFilename(raw: string): string {
 }
 
 const FILE_EMBEDDED_CARD_NUMBER_RE =
-  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSC|CBX|BS|SD|CB|PB|PC|LM|EX|CP|PX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
+  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSXX|BSC|BSX|CBX|SSD|RPX|BS|SD|CB|PB|PC|LM|EX|CP|PX|GX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
 
 function normalizeCardCodeStemForConflict(raw: string): string {
   const cleaned = safeDecodeFilename(raw)

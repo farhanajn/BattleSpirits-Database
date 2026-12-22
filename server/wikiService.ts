@@ -4804,12 +4804,14 @@ async function extractPreferredArtworkFromPage(
 
   // For Side (B) Rebirth cards: prioritize explicit Side-B CardTable fields & `_b` / ` b` images
   if (isSideB) {
-    if (blockRawImage) {
+    if (blockRawImage && !doesFileCardNumberConflict(blockRawImage, rawNum)) {
       for (const c of expandWikiFileCandidates(blockRawImage, rawNum, {
         isSideB: true,
         isRevival,
       })) {
-        pushCand(c);
+        if (!doesFileCardNumberConflict(c, rawNum)) {
+          pushCand(c);
+        }
       }
     }
     for (const img of pageImages) {
@@ -4859,7 +4861,11 @@ async function extractPreferredArtworkFromPage(
       return aReprint - bReprint;
     });
 
-    if (!isGenericPhotoName && blockRawImage) {
+    if (
+      !isGenericPhotoName &&
+      blockRawImage &&
+      !doesFileCardNumberConflict(blockRawImage, rawNum)
+    ) {
       for (const c of expandWikiFileCandidates(blockRawImage, undefined, {
         isSideB: false,
         isRevival,
@@ -4872,7 +4878,11 @@ async function extractPreferredArtworkFromPage(
       pushCand(img);
     }
 
-    if (isGenericPhotoName && blockRawImage) {
+    if (
+      isGenericPhotoName &&
+      blockRawImage &&
+      !doesFileCardNumberConflict(blockRawImage, rawNum)
+    ) {
       for (const c of expandWikiFileCandidates(blockRawImage, undefined, {
         isSideB: false,
         isRevival,
@@ -5454,13 +5464,16 @@ export async function resolveCardArtworkWithTrace(
         }
       }
 
-      // Fast-Path Direct File Check when an explicit artwork filename is provided
+      // Fast-Path Direct File Check when an explicit artwork filename is provided.
+      // Identity rules:
+      // 1. stage0:manual-mapping runs before this block and retains override precedence.
+      // 2. Unnumbered reprint/shared filenames (e.g. wildpower2.jpg, Wildpower1.webp for BS01-133 / BSC22-131)
+      //    do not trigger doesFileCardNumberConflict and remain accepted.
+      // 3. Any filename whose embedded card number conflicts with criteria.cardNumber is rejected
+      //    unconditionally even when wikiTitle/name/jpName are absent, allowing fallback to valid candidates.
       const hasFileCardNumberConflict =
         Boolean(criteria.fileName && criteria.cardNumber) &&
         doesFileCardNumberConflict(criteria.fileName, criteria.cardNumber);
-      const hasAlternativeCardIdentity = Boolean(
-        criteria.wikiTitle || criteria.name || criteria.jpName
-      );
       if (hasFileCardNumberConflict) {
         diagnosticNotes.push(
           `Skipped stage1:direct-file due to cardNumber mismatch (${criteria.fileName} vs ${criteria.cardNumber})`
@@ -5470,7 +5483,7 @@ export async function resolveCardArtworkWithTrace(
         runExact &&
         criteria.fileName &&
         isCardArtworkFile(criteria.fileName) &&
-        !(hasFileCardNumberConflict && hasAlternativeCardIdentity)
+        !hasFileCardNumberConflict
       ) {
         stagesAttempted.push('stage1:direct-file');
         const fileCands = expandWikiFileCandidates(criteria.fileName, undefined, {

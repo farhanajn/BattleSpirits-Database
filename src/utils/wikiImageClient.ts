@@ -145,28 +145,117 @@ function schedulePersistStatusCache() {
   }, 1200);
 }
 
-function isInvalidCachedResolution(entry: {
-  url?: string | null;
-  proxyUrl?: string | null;
-  resolvedFile?: string | null;
-}, cardNumber?: string | null): boolean {
+function extractCardIdentityFromLookupKey(lookupKey: string): {
+  id?: string;
+  cardNumber?: string;
+  isRevival?: boolean;
+} {
+  const parts = (lookupKey || '').split('|');
+  if (parts.length < 2) return {};
+  if (parts[0].startsWith('num:')) {
+    const cardNumber = parts[0].slice('num:'.length).trim() || undefined;
+    const revPart = parts.find((p) => p === 'rv' || p === 'orig');
+    return {
+      cardNumber,
+      isRevival: revPart ? revPart === 'rv' : undefined,
+    };
+  }
+  const id = parts[0].trim() || undefined;
+  const cardNumber = parts[1].trim() || undefined;
+  const revPart = parts[3]?.trim();
+  return {
+    id,
+    cardNumber,
+    isRevival: revPart === 'rv' ? true : revPart === 'orig' ? false : undefined,
+  };
+}
+
+function isVerifiedManualCachedEntry(
+  entry: {
+    url?: string | null;
+    proxyUrl?: string | null;
+    resolvedFile?: string | null;
+  },
+  cardIdentity?: { id?: string; cardNumber?: string; isRevival?: boolean }
+): boolean {
+  if (!cardIdentity?.id && !cardIdentity?.cardNumber) return false;
+  const manual = getManualWikiMapping({
+    id: cardIdentity.id,
+    cardNumber: cardIdentity.cardNumber,
+    isRevival: cardIdentity.isRevival,
+  });
+  if (!manual) return false;
+  const manualFile = (manual.fileName || '').trim().toLowerCase();
+  const manualUrl = (manual.artworkUrl || '').trim().toLowerCase();
+  if (manualUrl) {
+    const entryUrlLower = (entry.url || '').trim().toLowerCase();
+    const entryProxyLower = (entry.proxyUrl || '').trim().toLowerCase();
+    if (entryUrlLower === manualUrl || entryProxyLower === manualUrl) {
+      return true;
+    }
+  }
+  if (manualFile) {
+    const normAsset = (s: string) => s.trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
+    const normManualFile = normAsset(manualFile);
+    if (entry.resolvedFile && normAsset(entry.resolvedFile) === normManualFile) {
+      return true;
+    }
+    if (entry.proxyUrl) {
+      const proxyTarget = parseArtworkTarget(entry.proxyUrl);
+      if (proxyTarget.kind === 'file' && normAsset(proxyTarget.fileName) === normManualFile) {
+        return true;
+      }
+    }
+    if (entry.url) {
+      const urlTarget = parseArtworkTarget(entry.url);
+      if (urlTarget.kind === 'file' && normAsset(urlTarget.fileName) === normManualFile) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isInvalidCachedResolution(
+  entry: {
+    url?: string | null;
+    proxyUrl?: string | null;
+    resolvedFile?: string | null;
+  },
+  cardNumber?: string | null,
+  cardIdentity?: { id?: string; cardNumber?: string; isRevival?: boolean }
+): boolean {
   if (entry.resolvedFile && isNonCardArtworkUrlOrFile(entry.resolvedFile)) return true;
   if (entry.url && isNonCardArtworkUrlOrFile(entry.url)) return true;
   if (entry.proxyUrl && /[?&]file=/i.test(entry.proxyUrl) && isNonCardArtworkUrlOrFile(entry.proxyUrl)) {
     return true;
   }
-  if (cardNumber) {
-    if (entry.resolvedFile && doesFileCardNumberConflict(entry.resolvedFile, cardNumber)) return true;
-    const proxyFileMatch = entry.proxyUrl?.match(/[?&]file=([^&]+)/i);
-    if (proxyFileMatch) {
-      const queryNormalized = proxyFileMatch[1].replace(/\+/g, ' ');
-      let decodedProxyFile = queryNormalized;
-      try {
-        decodedProxyFile = decodeURIComponent(queryNormalized);
-      } catch {
-        // keep raw
+  const resolvedCardNumber = (cardNumber || cardIdentity?.cardNumber || '').trim();
+  if (resolvedCardNumber) {
+    const identity = cardIdentity || { cardNumber: resolvedCardNumber };
+    if (isVerifiedManualCachedEntry(entry, identity)) {
+      return false;
+    }
+    if (entry.resolvedFile && doesFileCardNumberConflict(entry.resolvedFile, resolvedCardNumber)) {
+      return true;
+    }
+    if (entry.url) {
+      const rawUrlTarget = parseArtworkTarget(entry.url);
+      if (
+        rawUrlTarget.kind === 'file' &&
+        doesFileCardNumberConflict(rawUrlTarget.fileName, resolvedCardNumber)
+      ) {
+        return true;
       }
-      if (doesFileCardNumberConflict(decodedProxyFile, cardNumber)) return true;
+    }
+    if (entry.proxyUrl) {
+      const proxyTarget = parseArtworkTarget(entry.proxyUrl);
+      if (
+        proxyTarget.kind === 'file' &&
+        doesFileCardNumberConflict(proxyTarget.fileName, resolvedCardNumber)
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -188,7 +277,8 @@ function hydrateResolvedUrlCache() {
     for (const [k, v] of Object.entries(parsed)) {
       if (!v || typeof v.e !== 'number' || v.e <= now) continue;
       if (v.ok && (v.proxyUrl || v.url)) {
-        if (isInvalidCachedResolution(v)) {
+        const identity = extractCardIdentityFromLookupKey(k);
+        if (isInvalidCachedResolution(v, identity.cardNumber, identity)) {
           evicted = true;
           continue;
         }
@@ -259,7 +349,7 @@ export function getCachedResolvedCardUrl(
     return null;
   }
   if (!cached.result.ok) return null;
-  if (isInvalidCachedResolution(cached.result, card.cardNumber)) {
+  if (isInvalidCachedResolution(cached.result, card.cardNumber, card)) {
     sequentialResolutionCache.delete(cardKey);
     schedulePersistResolvedUrlCache();
     return null;
@@ -514,7 +604,7 @@ export function isNonCardArtworkUrlOrFile(urlOrFile?: string | null): boolean {
 }
 
 const CLIENT_EMBEDDED_CARD_NUMBER_RE =
-  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSC|CBX|BS|SD|CB|PB|PC|LM|EX|CP|PX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
+  /\b((?:26RBS|26RSD|26REB|26RDB|26RCB|BSXX|BSC|BSX|CBX|SSD|RPX|BS|SD|CB|PB|PC|LM|EX|CP|PX|GX|RP|P)\d{0,2}[_-][A-Z0-9]+(?:\s*\([AB]\))?)\b/gi;
 
 function normalizeClientCardCodeStem(raw: string): string {
   let decoded = raw;
@@ -1082,7 +1172,7 @@ export async function resolveCardArtworkFast(
   if (!options?.forceRefresh) {
     const cached = sequentialResolutionCache.get(cardKey);
     if (cached && cached.expiresAt > Date.now()) {
-      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber)) {
+      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber, card)) {
         sequentialResolutionCache.delete(cardKey);
         schedulePersistResolvedUrlCache();
       } else {
@@ -1286,7 +1376,7 @@ export async function resolveCardArtworkSequential(
   if (!options?.forceRefresh) {
     const cached = sequentialResolutionCache.get(cardKey);
     if (cached && cached.expiresAt > Date.now()) {
-      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber)) {
+      if (cached.result.ok && isInvalidCachedResolution(cached.result, card.cardNumber, card)) {
         sequentialResolutionCache.delete(cardKey);
         schedulePersistResolvedUrlCache();
       } else {

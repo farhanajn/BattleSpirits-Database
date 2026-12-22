@@ -1607,5 +1607,640 @@ test('23. Prefetch gating skips unavailable/broken cards and defers uncached mis
   }
 });
 
+test('24. CardTable blockRawImage guards reject 26RCB02-023/020 collisions, Side-B mismatches, and generic-photo mismatches while falling through to valid files', async () => {
+  clearWikiImageCachesForTests();
+  let mockCalls = 0;
+
+  const mockWikiFetch = async (input: string) => {
+    mockCalls++;
+    const u = new URL(String(input));
+    const prop = u.searchParams.get('prop') || '';
+    const titles = u.searchParams.get('titles') || '';
+
+    if (prop.includes('revisions')) {
+      if (titles.includes('Kamiya Shion')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '26227': {
+                  title: '［Starlight Academy Uniform］Kamiya Shion',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTable3\n|name=［Starlight Academy Uniform］Kamiya Shion\n|cardnum=26RCB02-023\n|image=26RCB02-020.png\n}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:26RCB02-020.png' }],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (titles.includes('Kitaouji Sakura')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '67479': {
+                  title: '［Starlight Academy Uniform］Kitaouji Sakura',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTable3\n|name=［Starlight Academy Uniform］Kitaouji Sakura\n|cardnum=26RCB02-020\n|image=SD50-005.jpg\n}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:SD50-005.jpg' }],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (titles.includes('Generic Photo Collision')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '80001': {
+                  title: 'Generic Photo Collision',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTable3\n|name=Generic Photo Collision\n|cardnum=26RCB02-023\n|image=IMG-1234-26RCB02-020.png\n}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:IMG-1234-26RCB02-020.png' }],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (titles.includes('Generic Photo Valid')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '80002': {
+                  title: 'Generic Photo Valid',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTable3\n|name=Generic Photo Valid\n|cardnum=ZZ01-010\n|image=IMG_1234.PNG\n}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:IMG_1234.PNG' }],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (titles.includes('SideB Mismatch Card')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                '80003': {
+                  title: 'SideB Mismatch Card',
+                  revisions: [
+                    {
+                      slots: {
+                        main: {
+                          '*': `{{CardTable3\n|name=SideB Mismatch Card\n|cardnum=BS58-010(B)\n|bimage=BS58-099(B).png\n}}`,
+                        },
+                      },
+                    },
+                  ],
+                  images: [{ title: 'File:BS58-099(B).png' }, { title: 'File:BS58-010_b.png' }],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ query: { pages: {} } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (prop.includes('imageinfo')) {
+      const pages: Record<string, unknown> = {};
+      const allMockFiles = [
+        '26RCB02-020.png',
+        '26RCB02-023.png',
+        'SD50-005.jpg',
+        'IMG-1234-26RCB02-020.png',
+        'IMG_1234.PNG',
+        'BS58-099(B).png',
+        'BS58-010_b.png',
+      ];
+      const requested = titles.split('|').map((t) => t.replace(/^File:/i, '').trim());
+      let idx = 1;
+      for (const req of requested) {
+        const hit = allMockFiles.find((f) => f.toLowerCase() === req.toLowerCase());
+        if (hit) {
+          pages[String(idx++)] = {
+            title: `File:${hit}`,
+            imageinfo: [{ url: `https://static.wikia.nocookie.net/battle-spirits/images/${encodeURIComponent(hit)}` }],
+          };
+        }
+      }
+      return new Response(JSON.stringify({ query: { pages } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  try {
+    await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      async () => {
+        // 1. 26RCB02-023 rejects 26RCB02-020.png in CardTable and falls through to 26RCB02-023.png
+        const shion = await resolveCardArtworkWithTrace({
+          id: '26rcb02-26rcb02-023',
+          cardNumber: '26RCB02-023',
+          name: '［Starlight Academy Uniform］Kamiya Shion',
+          wikiTitle: '［Starlight Academy Uniform］Kamiya Shion',
+          stage: 'all',
+        });
+        assert.equal(shion.ok, true);
+        assert.equal(shion.resolvedFile, '26RCB02-023.png');
+        assert.equal(shion.stage, 'stage2:card-number-file');
+
+        // 2. 26RCB02-020 rejects SD50-005.jpg in CardTable and falls through to 26RCB02-020.png
+        const sakura = await resolveCardArtworkWithTrace({
+          id: '26rcb02-26rcb02-020',
+          cardNumber: '26RCB02-020',
+          name: '［Starlight Academy Uniform］Kitaouji Sakura',
+          wikiTitle: '［Starlight Academy Uniform］Kitaouji Sakura',
+          stage: 'all',
+        });
+        assert.equal(sakura.ok, true);
+        assert.equal(sakura.resolvedFile, '26RCB02-020.png');
+        assert.equal(sakura.stage, 'stage2:card-number-file');
+
+        // 13. Side-B CardTable bimage mismatch rejects BS58-099(B).png and resolves BS58-010_b.png
+        const sideB = await resolveCardArtworkWithTrace({
+          id: 'bs58-bs58-010-b',
+          cardNumber: 'BS58-010(B)',
+          name: 'SideB Mismatch Card',
+          wikiTitle: 'SideB Mismatch Card',
+          stage: 'all',
+        });
+        assert.equal(sideB.ok, true);
+        assert.equal(sideB.resolvedFile, 'BS58-010_b.png');
+
+        // 14. Generic-photo fallback rejects conflicting embedded code IMG-1234-26RCB02-020.png
+        const genericBad = await resolveCardArtworkWithTrace({
+          id: 'generic-collision-26rcb02-023',
+          cardNumber: '26RCB02-023',
+          name: 'Generic Photo Collision',
+          wikiTitle: 'Generic Photo Collision',
+          stage: 'all',
+        });
+        assert.equal(genericBad.ok, true);
+        assert.equal(genericBad.resolvedFile, '26RCB02-023.png');
+        assert.equal(genericBad.stage, 'stage2:card-number-file');
+
+        // 6. Unidentifiable generic photo IMG_1234.PNG retains safe fallback behavior
+        const genericOk = await resolveCardArtworkWithTrace({
+          id: 'generic-valid-zz01-010',
+          cardNumber: 'ZZ01-010',
+          name: 'Generic Photo Valid',
+          wikiTitle: 'Generic Photo Valid',
+          stage: 'all',
+        });
+        assert.equal(genericOk.ok, true);
+        assert.equal(genericOk.resolvedFile, 'IMG_1234.PNG');
+      }
+    );
+    assert.ok(mockCalls > 0, 'Test 24 must run entirely through mock transport');
+  } finally {
+    clearWikiImageCachesForTests();
+  }
+});
+
+test('25. stage1:direct-file rejects conflicting filenames even without name/wikiTitle/jpName while preserving reprints and manual overrides', async () => {
+  clearWikiImageCachesForTests();
+  let mockCalls = 0;
+  const existingFiles = new Set([
+    '26RCB02-020.png',
+    '26RCB02-023.png',
+    'wildpower2.jpg',
+    'Wildpower1.webp',
+    'BS01-133.jpg',
+    'BSC22-131.jpg',
+    'BS09-X35-Alt.jpg',
+    'Set arrow.png',
+    'BS43-RV X05-BSC36.png',
+  ]);
+
+  const mockWikiFetch = async (input: string) => {
+    mockCalls++;
+    const u = new URL(String(input));
+    const prop = u.searchParams.get('prop') || '';
+    const titles = u.searchParams.get('titles') || '';
+    if (prop.includes('imageinfo')) {
+      const pages: Record<string, unknown> = {};
+      let idx = 1;
+      for (const rawTitle of titles.split('|')) {
+        const clean = rawTitle.replace(/^File:/i, '').trim();
+        for (const f of existingFiles) {
+          if (f.toLowerCase() === clean.toLowerCase()) {
+            pages[String(idx++)] = {
+              title: `File:${f}`,
+              imageinfo: [{ url: `https://static.wikia.nocookie.net/battle-spirits/images/${encodeURIComponent(f)}` }],
+            };
+            break;
+          }
+        }
+      }
+      return new Response(JSON.stringify({ query: { pages } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  try {
+    await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      async () => {
+        // 7. No name/wikiTitle/jpName: conflicting 26RCB02-020.png MUST NOT bypass stage1:direct-file
+        const noAltIdentity = await resolveCardArtworkWithTrace({
+          cardNumber: '26RCB02-023',
+          fileName: '26RCB02-020.png',
+          stage: 'all',
+        });
+        assert.equal(noAltIdentity.stagesAttempted.includes('stage1:direct-file'), false);
+        assert.equal(noAltIdentity.ok, true);
+        assert.equal(noAltIdentity.resolvedFile, '26RCB02-023.png');
+        assert.equal(noAltIdentity.stage, 'stage2:card-number-file');
+
+        // 3. Matching card-number file accepted on stage1:direct-file
+        const matchingDirect = await resolveCardArtworkWithTrace({
+          cardNumber: '26RCB02-023',
+          fileName: '26RCB02-023.png',
+          stage: 'all',
+        });
+        assert.equal(matchingDirect.ok, true);
+        assert.equal(matchingDirect.resolvedFile, '26RCB02-023.png');
+        assert.equal(matchingDirect.stage, 'stage1:direct-file');
+
+        // 4. Valid alternate-art suffix accepted
+        const altArt = await resolveCardArtworkWithTrace({
+          cardNumber: 'BS09-X35',
+          fileName: 'BS09-X35-Alt.jpg',
+          stage: 'all',
+        });
+        assert.equal(altArt.ok, true);
+        assert.equal(altArt.resolvedFile, 'BS09-X35-Alt.jpg');
+        assert.equal(altArt.stage, 'stage1:direct-file');
+
+        // 5. BS01-133 / BSC22-131 unnumbered shared reprint filenames preserved; cross-numbered direct file rejected
+        const bs01Reprint = await resolveCardArtworkWithTrace({
+          cardNumber: 'BS01-133',
+          fileName: 'wildpower2.jpg',
+          stage: 'all',
+        });
+        assert.equal(bs01Reprint.ok, true);
+        assert.equal(bs01Reprint.resolvedFile, 'wildpower2.jpg');
+        assert.equal(bs01Reprint.stage, 'stage1:direct-file');
+
+        const bsc22Reprint = await resolveCardArtworkWithTrace({
+          cardNumber: 'BSC22-131',
+          fileName: 'wildpower2.jpg',
+          stage: 'all',
+        });
+        assert.equal(bsc22Reprint.ok, true);
+        assert.equal(bsc22Reprint.resolvedFile, 'wildpower2.jpg');
+        assert.equal(bsc22Reprint.stage, 'stage1:direct-file');
+
+        const bs01OrigArt = await resolveCardArtworkWithTrace({
+          cardNumber: 'BS01-133',
+          fileName: 'Wildpower1.webp',
+          stage: 'all',
+        });
+        assert.equal(bs01OrigArt.ok, true);
+        assert.equal(bs01OrigArt.resolvedFile, 'Wildpower1.webp');
+        assert.equal(bs01OrigArt.stage, 'stage1:direct-file');
+
+        const crossNumNoAlt = await resolveCardArtworkWithTrace({
+          cardNumber: 'BSC22-131',
+          fileName: 'BS01-133.jpg',
+          stage: 'all',
+        });
+        assert.equal(crossNumNoAlt.stagesAttempted.includes('stage1:direct-file'), false);
+        assert.equal(crossNumNoAlt.ok, true);
+        assert.equal(crossNumNoAlt.resolvedFile, 'BSC22-131.jpg');
+
+        // 17. Verified ManualWikiMapping overrides retain stage0 precedence
+        const manualSetArrow = await resolveCardArtworkWithTrace({
+          id: 'bs45-bs45-096',
+          cardNumber: 'BS45-096',
+          name: 'Setnakt Arrow',
+          stage: 'all',
+        });
+        assert.equal(manualSetArrow.ok, true);
+        assert.equal(manualSetArrow.stage, 'stage0:manual-mapping');
+        assert.equal(manualSetArrow.resolvedFile, 'Set arrow.png');
+
+        const manualRagna = await resolveCardArtworkWithTrace({
+          id: 'bs43-rvx05',
+          cardNumber: 'BS43-RVX05',
+          name: 'The DoomKnightLord Ragna-Rock (Revival)',
+          isRevival: true,
+          stage: 'all',
+        });
+        assert.equal(manualRagna.ok, true);
+        assert.equal(manualRagna.stage, 'stage0:manual-mapping');
+        assert.equal(manualRagna.resolvedFile, 'BS43-RV X05-BSC36.png');
+      }
+    );
+    assert.ok(mockCalls > 0, 'Test 25 must run entirely through mock transport');
+  } finally {
+    clearWikiImageCachesForTests();
+  }
+});
+
+test('26. Newly supported card-number prefixes (BSXX, BSX, SSD, GX, RPX) detect mismatches and matches identically on server and client', async () => {
+  const serverLookup = await import('../server/wikiCardLookup.ts');
+  const clientLookup = await import('../src/utils/wikiImageClient.ts');
+
+  const mismatchedPairs: Array<[string, string, string]> = [
+    ['BSXX01-01.png', 'BSXX01-02', 'BSXX'],
+    ['BSX01-001.png', 'BSX01-002', 'BSX'],
+    ['BSX01-001.png', 'BSXX01-001', 'BSXX vs BSX'],
+    ['SSD06-015.png', 'SSD06-016', 'SSD'],
+    ['SD06-016.png', 'SSD06-016', 'SD vs SSD'],
+    ['GX19-RV001.png', 'GX19-RV002', 'GX'],
+    ['RPX26-01.png', 'RPX26-02', 'RPX'],
+    ['RP26-01.png', 'RPX26-01', 'RP vs RPX'],
+  ];
+
+  for (const [fileName, cardNum, label] of mismatchedPairs) {
+    assert.equal(
+      serverLookup.doesFileCardNumberConflict(fileName, cardNum),
+      true,
+      `server must reject ${label} mismatch (${fileName} vs ${cardNum})`
+    );
+    assert.equal(
+      clientLookup.doesFileCardNumberConflict(fileName, cardNum),
+      true,
+      `client must reject ${label} mismatch (${fileName} vs ${cardNum})`
+    );
+  }
+
+  const validPairs: Array<[string, string, string]> = [
+    ['BSXX01-01.png', 'BSXX01-01', 'BSXX match'],
+    ['BSX01-001.png', 'BSX01-001', 'BSX match'],
+    ['SSD06-016.png', 'SSD06-016', 'SSD match'],
+    ['GX19-RV001.png', 'GX19-RV001', 'GX match'],
+    ['RPX26-01.png', 'RPX26-01', 'RPX match'],
+    ['BSXX01-01_p1.png', 'BSXX01-01', 'BSXX alt-art suffix'],
+    ['RPX26-01-Alt.jpg', 'RPX26-01', 'RPX alt-art suffix'],
+    ['victorydraw2.jpg', 'GX19-RV001', 'unidentifiable GX filename'],
+  ];
+
+  for (const [fileName, cardNum, label] of validPairs) {
+    assert.equal(
+      serverLookup.doesFileCardNumberConflict(fileName, cardNum),
+      false,
+      `server must allow ${label} (${fileName} vs ${cardNum})`
+    );
+    assert.equal(
+      clientLookup.doesFileCardNumberConflict(fileName, cardNum),
+      false,
+      `client must allow ${label} (${fileName} vs ${cardNum})`
+    );
+  }
+});
+
+test('27. Client v2 cache hydration performs targeted eviction on mismatched raw entry.url while preserving valid, reprint, and verified manual entries', async () => {
+  resetWikiImageClientCachesForTests();
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as { window?: unknown }).window;
+  const origLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+
+  (globalThis as { window?: unknown }).window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  };
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+
+  try {
+    const futureExpiry = Date.now() + 1000 * 60 * 60;
+    const shionCard = makeCard({
+      id: '26rcb02-26rcb02-023',
+      cardNumber: '26RCB02-023',
+      setCode: '26RCB02',
+      name: 'Kamiya Shion',
+      wikiTitle: 'Kamiya Shion',
+      artworkImage: '',
+    });
+    const ssdCard = makeCard({
+      id: 'sd18-ssd06-016',
+      cardNumber: 'SSD06-016',
+      setCode: 'SD18',
+      name: 'Burst Wall',
+      wikiTitle: 'Burst Wall',
+      artworkImage: '',
+    });
+    const validCard = makeCard({
+      id: '26rcb02-26rcb02-020',
+      cardNumber: '26RCB02-020',
+      setCode: '26RCB02',
+      name: 'Kitaouji Sakura',
+      wikiTitle: 'Kitaouji Sakura',
+      artworkImage: '',
+    });
+    const reprintCard = makeCard({
+      id: 'bsc22-bsc22-131-rv',
+      cardNumber: 'BSC22-131',
+      setCode: 'BSC22',
+      name: 'Wild Power (Revival)',
+      wikiTitle: 'Wild Power',
+      isRevival: true,
+      artworkImage: '',
+    });
+    const manualRagna = makeCard({
+      id: 'bs43-rvx05',
+      cardNumber: 'BS43-RVX05',
+      setCode: 'BS43',
+      name: 'The DoomKnightLord Ragna-Rock (Revival)',
+      wikiTitle: 'The DoomKnightLord Ragna-Rock',
+      isRevival: true,
+      artworkImage: '',
+    });
+    const manualPoisoned = makeCard({
+      id: 'bs45-bs45-096',
+      cardNumber: 'BS45-096',
+      setCode: 'BS45',
+      name: 'Setnakt Arrow',
+      wikiTitle: 'Setnakt Arrow',
+      artworkImage: '',
+    });
+
+    store.set(
+      'bsdatabase_wiki_resolved_url_v2',
+      JSON.stringify({
+        // 15. Raw CDN entry.url mismatch with null resolvedFile & fallback-only proxyUrl -> MUST evict
+        [getCardLookupKey(shionCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/a/ab/26RCB02-020.png/revision/latest?cb=123',
+          proxyUrl: '/api/wiki/image?fallback=26RCB02-023',
+          resolvedFile: null,
+          resolvedTitle: 'Kamiya Shion',
+          e: futureExpiry,
+        },
+        // Raw entry.url SSD mismatch -> MUST evict
+        [getCardLookupKey(ssdCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/s/ss/SD06-016.png/revision/latest',
+          proxyUrl: '/api/wiki/image?fallback=SSD06-016',
+          resolvedFile: null,
+          resolvedTitle: 'Burst Wall',
+          e: futureExpiry,
+        },
+        // Manual card poisoned with WRONG unrelated card-number file -> MUST evict
+        [getCardLookupKey(manualPoisoned)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/x/xx/26RCB02-020.png',
+          proxyUrl: '/api/wiki/image?fallback=BS45-096',
+          resolvedFile: null,
+          resolvedTitle: 'Setnakt Arrow',
+          e: futureExpiry,
+        },
+        // 16. Valid entry -> MUST stay preserved
+        [getCardLookupKey(validCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/b/bc/26RCB02-020.png/revision/latest',
+          proxyUrl: '/api/wiki/image?file=26RCB02-020.png&fallback=26RCB02-020',
+          resolvedFile: '26RCB02-020.png',
+          resolvedTitle: 'Kitaouji Sakura',
+          e: futureExpiry,
+        },
+        // 5/16. Unnumbered shared reprint -> MUST stay preserved
+        [getCardLookupKey(reprintCard)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/w/wp/wildpower2.jpg',
+          proxyUrl: '/api/wiki/image?file=wildpower2.jpg&fallback=BSC22-131',
+          resolvedFile: 'wildpower2.jpg',
+          resolvedTitle: 'Wild Power',
+          e: futureExpiry,
+        },
+        // 17. Verified manual override with Wiki underscore CDN URL -> MUST stay preserved
+        [getCardLookupKey(manualRagna)]: {
+          ok: true,
+          url: 'https://static.wikia.nocookie.net/battle-spirits/images/r/rr/BS43-RV_X05-BSC36.png/revision/latest',
+          proxyUrl: '/api/wiki/image?file=BS43-RV+X05-BSC36.png&fallback=BS43-RVX05',
+          resolvedFile: 'BS43-RV X05-BSC36.png',
+          resolvedTitle: 'The DoomKnightLord Ragna-Rock',
+          e: futureExpiry,
+        },
+      })
+    );
+
+    resetWikiImageClientCachesForTests();
+
+    assert.equal(getCachedResolvedCardUrl(shionCard), null, 'Raw mismatched 26RCB02-020.png URL must be evicted for 26RCB02-023');
+    assert.equal(getCachedResolvedCardUrl(ssdCard), null, 'Raw mismatched SD06-016.png URL must be evicted for SSD06-016');
+    assert.equal(getCachedResolvedCardUrl(manualPoisoned), null, 'Wrong card-number URL on manual card must still be evicted');
+    assert.equal(
+      getCachedResolvedCardUrl(validCard),
+      '/api/wiki/image?file=26RCB02-020.png&fallback=26RCB02-020',
+      'Valid 26RCB02-020 cached URL must remain usable'
+    );
+    assert.equal(
+      getCachedResolvedCardUrl(reprintCard),
+      '/api/wiki/image?file=wildpower2.jpg&fallback=BSC22-131',
+      'Valid unnumbered reprint cached URL must remain usable'
+    );
+    assert.equal(
+      getCachedResolvedCardUrl(manualRagna),
+      '/api/wiki/image?file=BS43-RV+X05-BSC36.png&fallback=BS43-RVX05',
+      'Verified manual mapping cached URL must remain usable'
+    );
+    // Storage key remains v2 (no global v3 wipe)
+    assert.ok(store.has('bsdatabase_wiki_resolved_url_v2'));
+    assert.equal(store.has('bsdatabase_wiki_resolved_url_v3'), false);
+  } finally {
+    resetWikiImageClientCachesForTests();
+    (globalThis as { window?: unknown }).window = origWindow;
+    (globalThis as { localStorage?: unknown }).localStorage = origLocalStorage;
+  }
+});
+
+test('28. Transport isolation intercepts direct-file and CardTable lookups without hitting external hosts', async () => {
+  clearWikiImageCachesForTests();
+  const seenHosts: string[] = [];
+  const mockWikiFetch = async (input: string) => {
+    const u = new URL(String(input));
+    seenHosts.push(u.hostname);
+    return new Response(JSON.stringify({ query: { pages: {}, search: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  try {
+    const trace = await runWithWikiTransportForTests(
+      { customFetchFn: mockWikiFetch, dnsLookupFn: TEST_PUBLIC_DNS_LOOKUP },
+      () =>
+        resolveCardArtworkWithTrace({
+          cardNumber: 'RPX26-01',
+          fileName: 'RPX26-02.png',
+          stage: 'all',
+        })
+    );
+    assert.ok(seenHosts.length > 0, 'Mock transport must record intercepted lookup requests');
+    assert.equal(trace.stagesAttempted.includes('stage1:direct-file'), false);
+    assert.equal(trace.ok, false);
+  } finally {
+    clearWikiImageCachesForTests();
+  }
+});
+
+
 
 
