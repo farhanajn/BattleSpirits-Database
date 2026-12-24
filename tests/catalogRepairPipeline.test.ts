@@ -1163,7 +1163,7 @@ test('13. Real public/cards.json post-repair cleanliness & isolated 191-card / 1
   assert.equal(liveUnavailable.length, 1);
   assert.equal(liveUnavailable[0]?.id, 'rp26-std-rp26-06');
   const liveMissing = realCards.filter((c) => c.artworkStatus === 'missing');
-  assert.equal(liveMissing.length, 12889);
+  assert.equal(liveMissing.length, 12713);
   const liveEligible = realCards.filter((c) => isCardEligibleForRepairMode(c, 'artwork_only'));
   assert.equal(liveEligible.length, liveUnavailable.length + liveMissing.length);
 

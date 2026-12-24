@@ -130,8 +130,8 @@ test('Set code searches: BS77 and 26RBS03 match exact expansion and static catal
   assert.equal(rbs03Sets[0].set.setCode, '26RBS03');
   assert.equal(rbs03Sets[0].matchReason, 'exact_code');
   assert.equal(rbs03Sets[0].hasStaticCards, true);
-  assert.equal(rbs03Sets[0].cardCount, 116);
-  assert.equal(rbs03Cards.cards.length, 116);
+  assert.equal(rbs03Sets[0].cardCount, 117);
+  assert.equal(rbs03Cards.cards.length, 117);
 });
 
 test('Empty-set Wiki Live fallback: 26RSD11 resolves as metadata-only set with 0 offline cards', () => {

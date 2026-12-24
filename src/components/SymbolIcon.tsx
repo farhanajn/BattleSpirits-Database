@@ -1,6 +1,12 @@
 import React from 'react';
 import { BattleSymbolKind, CardColor } from '../types/card';
 import { COLOR_META, SYMBOL_META } from '../data/theme';
+import {
+  SOUL_CORE_ICON_URL,
+  SOUL_CORE_TOKEN_RE,
+  expandArmorAbbreviations,
+  isSoulCorePluralToken,
+} from '../utils/effectFormatting';
 
 interface SymbolIconProps {
   color: BattleSymbolKind;
@@ -111,25 +117,33 @@ const SYMBOL_LOOKUP: Record<string, BattleSymbolKind> = {
 };
 
 const EFFECT_TOKEN_RE =
-  /(\[(?:Red|Purple|White|Yellow|Green|Blue|God|Ultimate|Soul Core)\]|\((?:Red|Purple|White|Yellow|Green|Blue|God|Ultimate)\)|\b(?:Red|Purple|White|Yellow|Green|Blue)\b)/gi;
+  /(\[Soul\s*Core\]\s*\(Soul\s*Core\)|\[Soul\s*Core\]|\(Soul\s*Core\)|\bSoul\s+Cores?\b|ソウルコア|\[(?:Red|Purple|White|Yellow|Green|Blue|God|Ultimate)\]|\((?:Red|Purple|White|Yellow|Green|Blue|God|Ultimate)\)|\b(?:Red|Purple|White|Yellow|Green|Blue)\b)/gi;
 
 export const EffectTextWithSymbols: React.FC<{ text: string }> = ({ text }) => {
   if (!text) return null;
-  const parts = text.split(EFFECT_TOKEN_RE);
+  const formattedText = expandArmorAbbreviations(text);
+  const parts = formattedText.split(EFFECT_TOKEN_RE);
 
   return (
     <>
       {parts.map((part, idx) => {
         if (!part) return null;
 
-        if (/^\[Soul Core\]$/i.test(part)) {
+        if (SOUL_CORE_TOKEN_RE.test(part)) {
+          const label = isSoulCorePluralToken(part) ? 'Soul Cores' : 'Soul Core';
           return (
             <span
-              key={idx}
-              className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold text-xs align-middle"
-              title="Soul Core"
+              key={`sc-${idx}`}
+              className="inline-flex items-center justify-center mx-0.5 align-[-0.15em]"
+              title={label}
+              aria-label={label}
             >
-              Soul Core
+              <img
+                src={SOUL_CORE_ICON_URL}
+                alt={label}
+                className="w-[1.05em] h-[1.05em] object-contain shrink-0 inline-block select-none pointer-events-none"
+                draggable={false}
+              />
             </span>
           );
         }

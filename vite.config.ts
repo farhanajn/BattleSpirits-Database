@@ -73,7 +73,7 @@ export default defineConfig(() => {
               urlPattern: /^\/cards\.json$/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'bs-cards-json-v2',
+                cacheName: 'bs-cards-json-v3',
                 expiration: {
                   maxEntries: 4,
                   maxAgeSeconds: 60 * 60 * 24 * 365,

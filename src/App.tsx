@@ -48,10 +48,22 @@ import {
   parseUnifiedSearchUrlParams,
 } from './utils/unifiedSearch';
 
-const loadFilterSheetModule = () => import('./components/FilterSheet');
-const loadCardDetailSheetModule = () => import('./components/CardDetailSheet');
-const loadDeckBuilderViewModule = () => import('./components/DeckBuilderView');
-const loadSettingsViewModule = () => import('./components/SettingsView');
+async function loadModuleWithRetry<T>(loader: () => Promise<T>, retries = 1): Promise<T> {
+  try {
+    return await loader();
+  } catch (err) {
+    if (retries <= 0) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return loadModuleWithRetry(loader, retries - 1);
+  }
+}
+
+const loadFilterSheetModule = () => loadModuleWithRetry(() => import('./components/FilterSheet'));
+const loadCardDetailSheetModule = () =>
+  loadModuleWithRetry(() => import('./components/CardDetailSheet'));
+const loadDeckBuilderViewModule = () =>
+  loadModuleWithRetry(() => import('./components/DeckBuilderView'));
+const loadSettingsViewModule = () => loadModuleWithRetry(() => import('./components/SettingsView'));
 
 const FilterControls = lazy(() =>
   loadFilterSheetModule().then((m) => ({ default: m.FilterControls }))
@@ -1924,10 +1936,10 @@ export default function App({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const warm = () => {
-      void loadFilterSheetModule();
-      void loadDeckBuilderViewModule();
-      void loadSettingsViewModule();
-      void loadCardDetailSheetModule();
+      void loadFilterSheetModule().catch(() => {});
+      void loadDeckBuilderViewModule().catch(() => {});
+      void loadSettingsViewModule().catch(() => {});
+      void loadCardDetailSheetModule().catch(() => {});
     };
     const idleApi = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;

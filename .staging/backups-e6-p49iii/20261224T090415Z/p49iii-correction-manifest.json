@@ -1,0 +1,1431 @@
+{
+  "phase": "E.6-P4.9-III",
+  "baselineSha256": "f5e18f26e100a360bf859f9019a9bf87611507d85f7f753f54d26ac45cf0da73",
+  "baselineBytes": 35109581,
+  "repairedSha256": "8c82ddc01e7143c6849829d2880edac05b38f9688c2429f43f2c1c655576f451",
+  "repairedBytes": 35110430,
+  "cardCount": 15360,
+  "uniqueIds": 15360,
+  "correctedCardCount": 64,
+  "correctedEffectCount": 70,
+  "insertedReferenceCount": 71,
+  "soulCoreUniqueCards": 2170,
+  "soulCoreTotalOccurrences": 2473,
+  "excludedFalsePositive": "bs24-bs24-038",
+  "insertions": [
+    {
+      "cardId": "26rbs03-26rbs03-004",
+      "cardNumber": "26RBS03-004",
+      "cardName": "Lumius",
+      "effectIndex": 0,
+      "find": "Destroy it. If was used to",
+      "replace": "Destroy it. If [Soul Core] was used to",
+      "wikiRevid": 385233,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RBS03-004&card_no2=26RBS03-004",
+      "beforeText": "Target an opposing 3000 BP or less Spirit. Destroy it. If was used to pay for the summon cost, the targeting BP becomes 4000 or less instead.",
+      "afterText": "Target an opposing 3000 BP or less Spirit. Destroy it. If [Soul Core] was used to pay for the summon cost, the targeting BP becomes 4000 or less instead."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-075",
+      "cardNumber": "26RBS03-075",
+      "cardName": "War Feat: Crushing of the Purple Moon",
+      "effectIndex": 1,
+      "find": "control. Send the from your Trash",
+      "replace": "control. Send the [Soul Core] from your Trash",
+      "wikiRevid": 385516,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RBS03-075&card_no2=26RBS03-075",
+      "beforeText": "You can target a Cost 4 or more \"Purgatory Wings\" family Spirit you control. Send the from your Trash to it.",
+      "afterText": "You can target a Cost 4 or more \"Purgatory Wings\" family Spirit you control. Send the [Soul Core] from your Trash to it."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-x03",
+      "cardNumber": "26RBS03-X03",
+      "cardName": "The PurgatoryPhoenix Zekuga",
+      "effectIndex": 0,
+      "find": "can send the from your Field/Trash",
+      "replace": "can send the [Soul Core] from your Field/Trash",
+      "wikiRevid": 388617,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RBS03-X03&card_no2=26RBS03-X03",
+      "beforeText": "[LV1-2] [Soul Awaken] (When Attacks) You can send the from your Field/Trash to this Spirit. If you've done so, refresh this Spirit. You can only use [Soul Awaken] once per turn.",
+      "afterText": "[LV1-2] [Soul Awaken] (When Attacks) You can send the [Soul Core] from your Field/Trash to this Spirit. If you've done so, refresh this Spirit. You can only use [Soul Awaken] once per turn."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-088",
+      "cardNumber": "26RBS03-088",
+      "cardName": "Evil Hazard",
+      "effectIndex": 0,
+      "find": "opposing Spirit with on it. Send",
+      "replace": "opposing Spirit with [Soul Core] on it. Send",
+      "wikiRevid": 385231,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RBS03-088&card_no2=26RBS03-088",
+      "beforeText": "Target an opposing Spirit with on it. Send a core from it to the Reserve. (The opponent chooses which core to send.)",
+      "afterText": "Target an opposing Spirit with [Soul Core] on it. Send a core from it to the Reserve. (The opponent chooses which core to send.)"
+    },
+    {
+      "cardId": "26rdb01-26rdb01-038",
+      "cardNumber": "26RDB01-038",
+      "cardName": "［Monkey Origin］Yellow-Merlin",
+      "effectIndex": 1,
+      "find": "Spirit attacks, if is in your",
+      "replace": "Spirit attacks, if [Soul Core] is in your",
+      "wikiRevid": 369190,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RDB01-038&card_no2=26RDB01-038",
+      "beforeText": "When your [Blue Beat] Spirit attacks, if is in your Reserve, you can target an opposing LV1 Spirit. During this battle, it can't block.",
+      "afterText": "When your [Blue Beat] Spirit attacks, if [Soul Core] is in your Reserve, you can target an opposing LV1 Spirit. During this battle, it can't block."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-039",
+      "cardNumber": "26RDB01-039",
+      "cardName": "［Tiger Origin］Riolu Tida",
+      "effectIndex": 2,
+      "find": "If is in",
+      "replace": "If [Soul Core] is in",
+      "wikiRevid": 373517,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RDB01-039&card_no2=26RDB01-039",
+      "beforeText": "If is in your Reserve, you can reveal two cards from your decktop. Among them, you can summon one Cost 5 or less [Blue Beat] Spirit card with a card name different from this Spirit's. Return any remaining cards to the deckbottom in any order.",
+      "afterText": "If [Soul Core] is in your Reserve, you can reveal two cards from your decktop. Among them, you can summon one Cost 5 or less [Blue Beat] Spirit card with a card name different from this Spirit's. Return any remaining cards to the deckbottom in any order."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-041",
+      "cardNumber": "26RDB01-041",
+      "cardName": "［Boar Origin］Cahlamy Tiboar",
+      "effectIndex": 2,
+      "find": "If the is in",
+      "replace": "If the [Soul Core] is in",
+      "wikiRevid": 373858,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RDB01-041&card_no2=26RDB01-041",
+      "beforeText": "If the is in your Reserve, target an opposing Cost 3 or less Spirit. Destroy it.",
+      "afterText": "If the [Soul Core] is in your Reserve, target an opposing Cost 3 or less Spirit. Destroy it."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-042",
+      "cardNumber": "26RDB01-042",
+      "cardName": "［Rabbit Origin］Misty Lylebit",
+      "effectIndex": 1,
+      "find": "Beat], and the is in your",
+      "replace": "Beat], and the [Soul Core] is in your",
+      "wikiRevid": 373851,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RDB01-042&card_no2=26RDB01-042",
+      "beforeText": "If all your Spirits/Nexuses have [Blue Beat], and the is in your Reserve, you can summon this card from the Hand. You can only use this effect of the same card name once per turn.",
+      "afterText": "If all your Spirits/Nexuses have [Blue Beat], and the [Soul Core] is in your Reserve, you can summon this card from the Hand. You can only use this effect of the same card name once per turn."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-x06",
+      "cardNumber": "26RDB01-X06",
+      "cardName": "［Snake Origin］Tia Madoola",
+      "effectIndex": 2,
+      "find": "If is in",
+      "replace": "If [Soul Core] is in",
+      "wikiRevid": 374451,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RDB01-X06&card_no2=26RDB01-X06",
+      "beforeText": "If is in your Reserve, you can reveal three cards from your decktop. Among them, summon up to two Cost 5 or less [Blue Beat] Spirit cards. Return any remaining cards to the deckbottom in any order.",
+      "afterText": "If [Soul Core] is in your Reserve, you can reveal three cards from your decktop. Among them, summon up to two Cost 5 or less [Blue Beat] Spirit cards. Return any remaining cards to the deckbottom in any order."
+    },
+    {
+      "cardId": "26rsd01-26rsd01-006",
+      "cardNumber": "26RSD01-006",
+      "cardName": "Cupell",
+      "effectIndex": 0,
+      "find": "two cores, besides , from your",
+      "replace": "two cores, besides [Soul Core], from your",
+      "wikiRevid": 357232,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD01-006&card_no2=26RSD01-006",
+      "beforeText": "Send up to two cores, besides , from your Trash to this Spirit.",
+      "afterText": "Send up to two cores, besides [Soul Core], from your Trash to this Spirit."
+    },
+    {
+      "cardId": "26rsd01-26rsd01-006",
+      "cardNumber": "26RSD01-006",
+      "cardName": "Cupell",
+      "effectIndex": 1,
+      "find": "Spirits/Nexuses. Send the from your Trash",
+      "replace": "Spirits/Nexuses. Send the [Soul Core] from your Trash",
+      "wikiRevid": 357232,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD01-006&card_no2=26RSD01-006",
+      "beforeText": "You can target one of your \"Windfang\" family Spirits/Nexuses. Send the from your Trash to it.",
+      "afterText": "You can target one of your \"Windfang\" family Spirits/Nexuses. Send the [Soul Core] from your Trash to it."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-006",
+      "cardNumber": "26RSD09-006",
+      "cardName": "Tookamolu",
+      "effectIndex": 0,
+      "find": "If was used",
+      "replace": "If [Soul Core] was used",
+      "wikiRevid": 385515,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-006&card_no2=26RSD09-006",
+      "beforeText": "If was used to pay for the summon cost, target one of your \"Purgatory Wings\" family Spirits. During this turn, give it +2000 BP.",
+      "afterText": "If [Soul Core] was used to pay for the summon cost, target one of your \"Purgatory Wings\" family Spirits. During this turn, give it +2000 BP."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-007",
+      "cardNumber": "26RSD09-007",
+      "cardName": "The ThreeTreasures Cornix",
+      "effectIndex": 1,
+      "find": "it. If the is in your",
+      "replace": "it. If the [Soul Core] is in your",
+      "wikiRevid": 385514,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-007&card_no2=26RSD09-007",
+      "beforeText": "Target an opposing 3000 BP or less Spirit. Destroy it. If the is in your Trash, the targeting BP becomes 4000 or less instead.",
+      "afterText": "Target an opposing 3000 BP or less Spirit. Destroy it. If the [Soul Core] is in your Trash, the targeting BP becomes 4000 or less instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-009",
+      "cardNumber": "26RSD09-009",
+      "cardName": "The Silver-Clad Assipha",
+      "effectIndex": 1,
+      "find": "If the is in",
+      "replace": "If the [Soul Core] is in",
+      "wikiRevid": 385513,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-009&card_no2=26RSD09-009",
+      "beforeText": "If the is in your Trash, target an opposing 5000 BP or less Spirit. Destroy it.",
+      "afterText": "If the [Soul Core] is in your Trash, target an opposing 5000 BP or less Spirit. Destroy it."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-013",
+      "cardNumber": "26RSD09-013",
+      "cardName": "Hot Shot",
+      "effectIndex": 0,
+      "find": "Destroy it. If was used to",
+      "replace": "Destroy it. If [Soul Core] was used to",
+      "wikiRevid": 385507,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-013&card_no2=26RSD09-013",
+      "beforeText": "Target an opposing Nexus that isn't during True Release. Destroy it. If was used to pay for the cost, the target becomes any opposing Nexus instead.",
+      "afterText": "Target an opposing Nexus that isn't during True Release. Destroy it. If [Soul Core] was used to pay for the cost, the target becomes any opposing Nexus instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x01",
+      "cardNumber": "26RSD09-X01",
+      "cardName": "The HundredEyes Boreowl",
+      "effectIndex": 0,
+      "find": "any order. If was used to",
+      "replace": "any order. If [Soul Core] was used to",
+      "wikiRevid": 385510,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-X01&card_no2=26RSD09-X01",
+      "beforeText": "You can reveal three cards from your decktop. Among them, add a \"Purgatory Wings\" family Spirit card with a card name different from this Spirit's to the Hand. Return any remaining cards to the deckbottom in any order. If was used to pay for the summon cost, add two cards to Hand instead.",
+      "afterText": "You can reveal three cards from your decktop. Among them, add a \"Purgatory Wings\" family Spirit card with a card name different from this Spirit's to the Hand. Return any remaining cards to the deckbottom in any order. If [Soul Core] was used to pay for the summon cost, add two cards to Hand instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x01",
+      "cardNumber": "26RSD09-X01",
+      "cardName": "The HundredEyes Boreowl",
+      "effectIndex": 1,
+      "find": "If the is in",
+      "replace": "If the [Soul Core] is in",
+      "wikiRevid": 385510,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-X01&card_no2=26RSD09-X01",
+      "beforeText": "If the is in your Trash, all your Spirits gain +1000 BP.",
+      "afterText": "If the [Soul Core] is in your Trash, all your Spirits gain +1000 BP."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x02",
+      "cardNumber": "26RSD09-X02",
+      "cardName": "The PurgatoryPhoenix Zekuga-Ignate",
+      "effectIndex": 0,
+      "find": "Destroy it. If was used to",
+      "replace": "Destroy it. If [Soul Core] was used to",
+      "wikiRevid": 385653,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=26RSD09-X02&card_no2=26RSD09-X02",
+      "beforeText": "[LV1-2] (When Summoned) Target an opposing 6000 BP or less Spirit. Destroy it. If was used to pay for the summon cost, target two Spirits instead.",
+      "afterText": "[LV1-2] (When Summoned) Target an opposing 6000 BP or less Spirit. Destroy it. If [Soul Core] was used to pay for the summon cost, target two Spirits instead."
+    },
+    {
+      "cardId": "bs31-bs31-030",
+      "cardNumber": "BS31-030",
+      "cardName": "The StrangeFangShinobi Rappanther",
+      "effectIndex": 1,
+      "find": "While is in",
+      "replace": "While [Soul Core] is in",
+      "wikiRevid": 350592,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS31-030&card_no2=BS31-030",
+      "beforeText": "While is in your Reserve, this Spirit gains +4000 BP.",
+      "afterText": "While [Soul Core] is in your Reserve, this Spirit gains +4000 BP."
+    },
+    {
+      "cardId": "bs31-bs31-112",
+      "cardNumber": "BS31-112",
+      "cardName": "Mantra Draw",
+      "effectIndex": 0,
+      "find": "If there is on any of",
+      "replace": "If there is [Soul Core] on any of",
+      "wikiRevid": 384745,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS31-112&card_no2=BS31-112",
+      "beforeText": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "afterText": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "bs32-bs32-062",
+      "cardNumber": "BS32-062",
+      "cardName": "No. 6 Mountain Shape",
+      "effectIndex": 1,
+      "find": "By sending the from this Nexus",
+      "replace": "By sending the [Soul Core] from this Nexus",
+      "wikiRevid": 342357,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS32-062&card_no2=BS32-062",
+      "beforeText": "By sending the from this Nexus to one of your Spirits, destroy an opposing Spirit with BP equal or inferior to that Spirit's.",
+      "afterText": "By sending the [Soul Core] from this Nexus to one of your Spirits, destroy an opposing Spirit with BP equal or inferior to that Spirit's."
+    },
+    {
+      "cardId": "bs34-bs34-039",
+      "cardNumber": "BS34-039",
+      "cardName": "The GenjiEightKnights Hachiryou",
+      "effectIndex": 2,
+      "find": "While is on",
+      "replace": "While [Soul Core] is on",
+      "wikiRevid": 386893,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS34-039&card_no2=BS34-039",
+      "beforeText": "While is on this Spirit, the LV and BP and symbol of all \"Genji\"-named Spirit you control become the same as this Spirit.",
+      "afterText": "While [Soul Core] is on this Spirit, the LV and BP and symbol of all \"Genji\"-named Spirit you control become the same as this Spirit."
+    },
+    {
+      "cardId": "bs34-bs34-081",
+      "cardNumber": "BS34-081",
+      "cardName": "Hyakki Yakou",
+      "effectIndex": 0,
+      "find": "If there is in your Trash,",
+      "replace": "If there is [Soul Core] in your Trash,",
+      "wikiRevid": 387849,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS34-081&card_no2=BS34-081",
+      "beforeText": "If there is in your Trash, summon up to 100 \"Youkai\" family Spirit cards from your Hand/Trash, without paying the cost.",
+      "afterText": "If there is [Soul Core] in your Trash, summon up to 100 \"Youkai\" family Spirit cards from your Hand/Trash, without paying the cost."
+    },
+    {
+      "cardId": "bs38-bs38-061",
+      "cardNumber": "BS38-061",
+      "cardName": "No. 45 Palace Cape",
+      "effectIndex": 1,
+      "find": "your Ultimate with on it attacks,",
+      "replace": "your Ultimate with [Soul Core] on it attacks,",
+      "wikiRevid": 383379,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS38-061&card_no2=BS38-061",
+      "beforeText": "When your Ultimate with on it attacks, send two cores from an opposing Spirit to their Reserve.",
+      "afterText": "When your Ultimate with [Soul Core] on it attacks, send two cores from an opposing Spirit to their Reserve."
+    },
+    {
+      "cardId": "bs58-bs58-064",
+      "cardNumber": "BS58-064",
+      "cardName": "Mist Mirage",
+      "effectIndex": 1,
+      "find": "Trash by using as part of",
+      "replace": "Trash by using [Soul Core] as part of",
+      "wikiRevid": 341296,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS58-064&card_no2=BS58-064",
+      "beforeText": "You can summon “Nightling” family Spirit cards from your Trash by using as part of their summon cost.",
+      "afterText": "You can summon “Nightling” family Spirit cards from your Trash by using [Soul Core] as part of their summon cost."
+    },
+    {
+      "cardId": "bs60-bs60-006",
+      "cardNumber": "BS60-006",
+      "cardName": "Swallodge",
+      "effectIndex": 0,
+      "find": "so, send the from your Trash",
+      "replace": "so, send the [Soul Core] from your Trash",
+      "wikiRevid": 269045,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS60-006&card_no2=BS60-006",
+      "beforeText": "(Once Per Turn: Same Name) When your \"The PartnerDragon Glow\", including those being in pre-advent condition, enters Soul State due to opposing effects, you can summon this card from your Hand. When you've done so, send the from your Trash to this Spirit.",
+      "afterText": "(Once Per Turn: Same Name) When your \"The PartnerDragon Glow\", including those being in pre-advent condition, enters Soul State due to opposing effects, you can summon this card from your Hand. When you've done so, send the [Soul Core] from your Trash to this Spirit."
+    },
+    {
+      "cardId": "bs60-bs60-009",
+      "cardNumber": "BS60-009",
+      "cardName": "The SunStarDragon Sol-Ala-Dragon",
+      "effectIndex": 2,
+      "find": "by sending your to the Trash,",
+      "replace": "by sending your [Soul Core] to the Trash,",
+      "wikiRevid": 322814,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS60-009&card_no2=BS60-009",
+      "beforeText": "When your Spirit attacks, if the opponent doesn't control any Spirit in refreshed condition, by sending your to the Trash, flip a \"The ThunderEmperorDragon Siegwurm X\" you control.",
+      "afterText": "When your Spirit attacks, if the opponent doesn't control any Spirit in refreshed condition, by sending your [Soul Core] to the Trash, flip a \"The ThunderEmperorDragon Siegwurm X\" you control."
+    },
+    {
+      "cardId": "bs60-bs60-083",
+      "cardNumber": "BS60-083",
+      "cardName": "The Vircaic Beach",
+      "effectIndex": 0,
+      "find": "more, send the from your Trash",
+      "replace": "more, send the [Soul Core] from your Trash",
+      "wikiRevid": 384853,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS60-083&card_no2=BS60-083",
+      "beforeText": "Your counters +2. Then, (Once per turn: Same Name) if you have seven counters or more, send the from your Trash to this Nexus.",
+      "afterText": "Your counters +2. Then, (Once per turn: Same Name) if you have seven counters or more, send the [Soul Core] from your Trash to this Nexus."
+    },
+    {
+      "cardId": "bs61-bs61-011",
+      "cardNumber": "BS61-011",
+      "cardName": "The CursedCorpseOrgeMusha Zetsumei",
+      "effectIndex": 1,
+      "find": "can send your to a “Curse",
+      "replace": "can send your [Soul Core] to a “Curse",
+      "wikiRevid": 296663,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS61-011&card_no2=BS61-011",
+      "beforeText": "Your counters +2, and destroy an opposing Spirit with two cores or less on it. Then, (Once per Turn: Same Name), if you have seven counters or more, you can send your to a “Curse Contract” family Spirit you control.",
+      "afterText": "Your counters +2, and destroy an opposing Spirit with two cores or less on it. Then, (Once per Turn: Same Name), if you have seven counters or more, you can send your [Soul Core] to a “Curse Contract” family Spirit you control."
+    },
+    {
+      "cardId": "bs62-bs62-015",
+      "cardNumber": "BS62-015",
+      "cardName": "The HarvestSerpent Chicomecoatl",
+      "effectIndex": 0,
+      "find": "If is in",
+      "replace": "If [Soul Core] is in",
+      "wikiRevid": 272038,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-015&card_no2=BS62-015",
+      "beforeText": "If is in your Counter Area, draw two cards.",
+      "afterText": "If [Soul Core] is in your Counter Area, draw two cards."
+    },
+    {
+      "cardId": "bs62-bs62-015",
+      "cardNumber": "BS62-015",
+      "cardName": "The HarvestSerpent Chicomecoatl",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 272038,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-015&card_no2=BS62-015",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-017",
+      "cardNumber": "BS62-017",
+      "cardName": "The FeatheredSerpent Xaltocan",
+      "effectIndex": 0,
+      "find": "While is in",
+      "replace": "While [Soul Core] is in",
+      "wikiRevid": 272039,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-017&card_no2=BS62-017",
+      "beforeText": "While is in your Counter Area, when you're summoning/deploying/setting a \"Dark Snake\" family Spirit card/Nexus card/Mirage card, fulfill one of its [Purple] reduction symbols.",
+      "afterText": "While [Soul Core] is in your Counter Area, when you're summoning/deploying/setting a \"Dark Snake\" family Spirit card/Nexus card/Mirage card, fulfill one of its [Purple] reduction symbols."
+    },
+    {
+      "cardId": "bs62-bs62-017",
+      "cardNumber": "BS62-017",
+      "cardName": "The FeatheredSerpent Xaltocan",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 272039,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-017&card_no2=BS62-017",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-018",
+      "cardNumber": "BS62-018",
+      "cardName": "Godseeker FeatheredSerpentPriest Culhuacan",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 333425,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-018&card_no2=BS62-018",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-020",
+      "cardNumber": "BS62-020",
+      "cardName": "The EvilWarriorSerpent Texcoco",
+      "effectIndex": 0,
+      "find": "the Reserve. If is in your",
+      "replace": "the Reserve. If [Soul Core] is in your",
+      "wikiRevid": 272044,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-020&card_no2=BS62-020",
+      "beforeText": "Once per turn, you can send two cores from an opposing Spirit to the Reserve. If is in your Counter Area, you can activate this effect, ignoring the \"once per turn\".",
+      "afterText": "Once per turn, you can send two cores from an opposing Spirit to the Reserve. If [Soul Core] is in your Counter Area, you can activate this effect, ignoring the \"once per turn\"."
+    },
+    {
+      "cardId": "bs62-bs62-020",
+      "cardNumber": "BS62-020",
+      "cardName": "The EvilWarriorSerpent Texcoco",
+      "effectIndex": 1,
+      "find": "can send the from the opposing",
+      "replace": "can send the [Soul Core] from the opposing",
+      "wikiRevid": 272044,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-020&card_no2=BS62-020",
+      "beforeText": "You can send the from the opposing Field/Trash to the Reserve. When you've done so, this Spirit refreshes.",
+      "afterText": "You can send the [Soul Core] from the opposing Field/Trash to the Reserve. When you've done so, this Spirit refreshes."
+    },
+    {
+      "cardId": "bs62-bs62-021",
+      "cardNumber": "BS62-021",
+      "cardName": "The EvilWingedSerpent Otompan",
+      "effectIndex": 0,
+      "find": "card. Also, if is in your",
+      "replace": "card. Also, if [Soul Core] is in your",
+      "wikiRevid": 272045,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-021&card_no2=BS62-021",
+      "beforeText": "Draw a card. Also, if is in your Counter Area, send two cores from an opposing Spirit to the Reserve.",
+      "afterText": "Draw a card. Also, if [Soul Core] is in your Counter Area, send two cores from an opposing Spirit to the Reserve."
+    },
+    {
+      "cardId": "bs62-bs62-023",
+      "cardNumber": "BS62-023",
+      "cardName": "The HornedWingedSerpent Tenoch-Titla",
+      "effectIndex": 1,
+      "find": "Same Name) If is in your",
+      "replace": "Same Name) If [Soul Core] is in your",
+      "wikiRevid": 390415,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-023&card_no2=BS62-023",
+      "beforeText": "(Once per Turn: Same Name) If is in your Counter Area, you can pay one cost to summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand/Trash.",
+      "afterText": "(Once per Turn: Same Name) If [Soul Core] is in your Counter Area, you can pay one cost to summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand/Trash."
+    },
+    {
+      "cardId": "bs62-bs62-027",
+      "cardNumber": "BS62-027",
+      "cardName": "The WingedSerpentMotherGoddess Coatlicue",
+      "effectIndex": 0,
+      "find": "(Opposing Turn) While is in your",
+      "replace": "(Opposing Turn) While [Soul Core] is in your",
+      "wikiRevid": 388887,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-027&card_no2=BS62-027",
+      "beforeText": "[During Set] (Opposing Turn) While is in your Counter Area, when the opposing counter increases, if your Hand is six or less, you can draw a card.",
+      "afterText": "[During Set] (Opposing Turn) While [Soul Core] is in your Counter Area, when the opposing counter increases, if your Hand is six or less, you can draw a card."
+    },
+    {
+      "cardId": "bs62-bs62-065",
+      "cardNumber": "BS62-065",
+      "cardName": "Kukulkan's Wind Stone Temple",
+      "effectIndex": 0,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 321142,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-065&card_no2=BS62-065",
+      "beforeText": "By discarding a \"Dark Snake\" family Spirit card from your Hand, draw two cards. Then, you can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "By discarding a \"Dark Snake\" family Spirit card from your Hand, draw two cards. Then, you can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-071",
+      "cardNumber": "BS62-071",
+      "cardName": "Gluttonic Core",
+      "effectIndex": 1,
+      "find": "Then, if the is in your",
+      "replace": "Then, if the [Soul Core] is in your",
+      "wikiRevid": 380685,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-071&card_no2=BS62-071",
+      "beforeText": "Treat this card as colorless, and send a core from the opposing Field to the Reserve. Then, if the is in your Counter Area, by sending two cores from one of your exactly-named \"Grandwalker Kukulkan\" to the Void, return this card to the Hand.",
+      "afterText": "Treat this card as colorless, and send a core from the opposing Field to the Reserve. Then, if the [Soul Core] is in your Counter Area, by sending two cores from one of your exactly-named \"Grandwalker Kukulkan\" to the Void, return this card to the Hand."
+    },
+    {
+      "cardId": "bs62-bs62-x03",
+      "cardNumber": "BS62-X03",
+      "cardName": "The RainbowWingedSerpentDeity Acxit",
+      "effectIndex": 0,
+      "find": "Stack) While your is in the",
+      "replace": "Stack) While your [Soul Core] is in the",
+      "wikiRevid": 388621,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS62-X03&card_no2=BS62-X03",
+      "beforeText": "(Can't Stack) While your is in the Counter Area, when your \"Dark Snake\" family effect depletes opposing Spirits/Ultimates, you can send an opposing Life to the Reserve.",
+      "afterText": "(Can't Stack) While your [Soul Core] is in the Counter Area, when your \"Dark Snake\" family effect depletes opposing Spirits/Ultimates, you can send an opposing Life to the Reserve."
+    },
+    {
+      "cardId": "bs63-bs63-024",
+      "cardNumber": "BS63-024",
+      "cardName": "The DaughterOfBeginning Mayahuel",
+      "effectIndex": 0,
+      "find": "Attack Step) If is in your",
+      "replace": "Attack Step) If [Soul Core] is in your",
+      "wikiRevid": 321216,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS63-024&card_no2=BS63-024",
+      "beforeText": "[During Set] Flash - (Opposing Attack Step) If is in your Counter Area, by banishing this Mirage, summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand, without paying the cost.",
+      "afterText": "[During Set] Flash - (Opposing Attack Step) If [Soul Core] is in your Counter Area, by banishing this Mirage, summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand, without paying the cost."
+    },
+    {
+      "cardId": "bs64-bs64-014",
+      "cardNumber": "BS64-014",
+      "cardName": "The WaterDeitySerpent Chalchiuhtlicue",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 348860,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS64-014&card_no2=BS64-014",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs65-bs65-cx04",
+      "cardNumber": "BS65-CX04",
+      "cardName": "The Extreme Partner, Zetter",
+      "effectIndex": 2,
+      "find": "can send the from your Trash",
+      "replace": "can send the [Soul Core] from your Trash",
+      "wikiRevid": 347203,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS65-CX04&card_no2=BS65-CX04",
+      "beforeText": "Once per turn, when your Ultimate Trigger hits, you can refresh an Ultimate you control, and you can send the from your Trash to the Reserve.",
+      "afterText": "Once per turn, when your Ultimate Trigger hits, you can refresh an Ultimate you control, and you can send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "bs66-bs66-014",
+      "cardNumber": "BS66-014",
+      "cardName": "The SerpentReaper Xolotl",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 326334,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS66-014&card_no2=BS66-014",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bsc39-bsc39-044",
+      "cardNumber": "BSC39-044",
+      "cardName": "［School Band］Senri Taiga (Dr)",
+      "effectIndex": 1,
+      "find": "can send the from this Spirit",
+      "replace": "can send the [Soul Core] from this Spirit",
+      "wikiRevid": 370143,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC39-044&card_no2=BSC39-044",
+      "beforeText": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides , to this Spirit.",
+      "afterText": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the [Soul Core] from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides , to this Spirit."
+    },
+    {
+      "cardId": "bsc39-bsc39-044",
+      "cardNumber": "BSC39-044",
+      "cardName": "［School Band］Senri Taiga (Dr)",
+      "effectIndex": 1,
+      "find": "the Trash, besides , to this",
+      "replace": "the Trash, besides [Soul Core], to this",
+      "wikiRevid": 370143,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC39-044&card_no2=BSC39-044",
+      "beforeText": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the [Soul Core] from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides , to this Spirit.",
+      "afterText": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the [Soul Core] from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides [Soul Core], to this Spirit."
+    },
+    {
+      "cardId": "bsc40-bsc40-038",
+      "cardNumber": "BSC40-038",
+      "cardName": "［Monochrome Fantasia］Rias Urovorun",
+      "effectIndex": 3,
+      "find": "opponent, send the from your Trash",
+      "replace": "opponent, send the [Soul Core] from your Trash",
+      "wikiRevid": 369418,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC40-038&card_no2=BSC40-038",
+      "beforeText": "(Once per Turn: Same Name) When this Spirit would leave the Field due to the opponent, send the from your Trash to the Reserve.",
+      "afterText": "(Once per Turn: Same Name) When this Spirit would leave the Field due to the opponent, send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "bsc40-bsc40-054",
+      "cardNumber": "BSC40-054",
+      "cardName": "［Monochrome Fantasia］Banri-Zell",
+      "effectIndex": 1,
+      "find": "By sending the from this Spirit",
+      "replace": "By sending the [Soul Core] from this Spirit",
+      "wikiRevid": 389103,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC40-054&card_no2=BSC40-054",
+      "beforeText": "By sending the from this Spirit to the Trash, immediately activate one of your Yellow Soul Bursts. After that Burst activates, you can set a Burst card from your Hand.",
+      "afterText": "By sending the [Soul Core] from this Spirit to the Trash, immediately activate one of your Yellow Soul Bursts. After that Burst activates, you can set a Burst card from your Hand."
+    },
+    {
+      "cardId": "bsc44-bsc44-001",
+      "cardNumber": "BSC44-001",
+      "cardName": "The FlowerWingedSerpent Xochipilli",
+      "effectIndex": 1,
+      "find": "can send the from your Reserve/Trash",
+      "replace": "can send the [Soul Core] from your Reserve/Trash",
+      "wikiRevid": 329301,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC44-001&card_no2=BSC44-001",
+      "beforeText": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "afterText": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bsc48-bsc48-cx03",
+      "cardNumber": "BSC48-CX03",
+      "cardName": "The BlueSeasContractor Gunjou Souun",
+      "effectIndex": 3,
+      "find": "\"LotusMonarch\"/\"WisdomKing\" with on it attacks,",
+      "replace": "\"LotusMonarch\"/\"WisdomKing\" with [Soul Core] on it attacks,",
+      "wikiRevid": 364618,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BSC48-CX03&card_no2=BSC48-CX03",
+      "beforeText": "(Once per Turn: Same Name, four or more cores on this Nexus) When your \"LotusMonarch\"/\"WisdomKing\" with on it attacks, you can send 1-2 cores from this Nexus to that target. When you've done so, you can destroy every opposing Spirit/Ultimate with the lowest cost.",
+      "afterText": "(Once per Turn: Same Name, four or more cores on this Nexus) When your \"LotusMonarch\"/\"WisdomKing\" with [Soul Core] on it attacks, you can send 1-2 cores from this Nexus to that target. When you've done so, you can destroy every opposing Spirit/Ultimate with the lowest cost."
+    },
+    {
+      "cardId": "cb02-bs31-112",
+      "cardNumber": "BS31-112",
+      "cardName": "Mantra Draw",
+      "effectIndex": 0,
+      "find": "If there is on any of",
+      "replace": "If there is [Soul Core] on any of",
+      "wikiRevid": 384745,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS31-112&card_no2=BS31-112",
+      "beforeText": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "afterText": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "cb03-bs31-112",
+      "cardNumber": "BS31-112",
+      "cardName": "Mantra Draw",
+      "effectIndex": 0,
+      "find": "If there is on any of",
+      "replace": "If there is [Soul Core] on any of",
+      "wikiRevid": 384745,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS31-112&card_no2=BS31-112",
+      "beforeText": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "afterText": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "cb19-cb19-037",
+      "cardNumber": "CB19-037",
+      "cardName": "50th Kamen Rider Kabuto Rider Form",
+      "effectIndex": 1,
+      "find": "Besides , you",
+      "replace": "Besides [Soul Core], you",
+      "wikiRevid": 328425,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB19-037&card_no2=CB19-037",
+      "beforeText": "Besides , you can put up to two cores from the Trash each to every \"50th\"-named Spirit you control.",
+      "afterText": "Besides [Soul Core], you can put up to two cores from the Trash each to every \"50th\"-named Spirit you control."
+    },
+    {
+      "cardId": "cb19-cb19-037",
+      "cardNumber": "CB19-037",
+      "cardName": "50th Kamen Rider Kabuto Rider Form",
+      "effectIndex": 2,
+      "find": "Then, by sending from this Spirit",
+      "replace": "Then, by sending [Soul Core] from this Spirit",
+      "wikiRevid": 328425,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB19-037&card_no2=CB19-037",
+      "beforeText": "Draw a card. Then, by sending from this Spirit to the Trash, during this battle, this Spirit can't be blocked.",
+      "afterText": "Draw a card. Then, by sending [Soul Core] from this Spirit to the Trash, during this battle, this Spirit can't be blocked."
+    },
+    {
+      "cardId": "cb22-cb22-031",
+      "cardNumber": "CB22-031",
+      "cardName": "The KaijuChief Geronimon［First Generation Ultra Kaiju］",
+      "effectIndex": 0,
+      "find": "Trash by using as part of",
+      "replace": "Trash by using [Soul Core] as part of",
+      "wikiRevid": 388528,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB22-031&card_no2=CB22-031",
+      "beforeText": "[During Set] Flash - (Either Attack Step) Once per turn, summon an \"Ultra Kaiju\"-named card from your Trash by using as part of its summon cost.",
+      "afterText": "[During Set] Flash - (Either Attack Step) Once per turn, summon an \"Ultra Kaiju\"-named card from your Trash by using [Soul Core] as part of its summon cost."
+    },
+    {
+      "cardId": "cb23-cb23-033",
+      "cardNumber": "CB23-033",
+      "cardName": "Shikinami Asuka Langley -Apostle's Power-",
+      "effectIndex": 2,
+      "find": "opposing Spirit with on it.",
+      "replace": "opposing Spirit with [Soul Core] on it.",
+      "wikiRevid": 311221,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB23-033&card_no2=CB23-033",
+      "beforeText": "You can destroy this Brave and an opposing Spirit with on it.",
+      "afterText": "You can destroy this Brave and an opposing Spirit with [Soul Core] on it."
+    },
+    {
+      "cardId": "cb24-cb24-076",
+      "cardNumber": "CB24-076",
+      "cardName": "Revice Driver",
+      "effectIndex": 1,
+      "find": "Spirit, send the from your Trash",
+      "replace": "Spirit, send the [Soul Core] from your Trash",
+      "wikiRevid": 270525,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB24-076&card_no2=CB24-076",
+      "beforeText": "[During Set] (Your Turn) (Once per Turn: Same Name) When your \"Vice\" [Contract Advent], if you control any Blue \"Revi\" Spirit, send the from your Trash to any Spirit you control.",
+      "afterText": "[During Set] (Your Turn) (Once per Turn: Same Name) When your \"Vice\" [Contract Advent], if you control any Blue \"Revi\" Spirit, send the [Soul Core] from your Trash to any Spirit you control."
+    },
+    {
+      "cardId": "cb25-cb25-005",
+      "cardNumber": "CB25-005",
+      "cardName": "Re-GZ",
+      "effectIndex": 1,
+      "find": "can send the from your Trash",
+      "replace": "can send the [Soul Core] from your Trash",
+      "wikiRevid": 371790,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB25-005&card_no2=CB25-005",
+      "beforeText": "You can summon one of your \"Nu Gundam\" that is in Soul State/pre-advent condition. Then, if it's the Attack Step, draw a card, and (Once per Turn: Same Name), you can send the from your Trash to another \"LB\" family Spirit/Nexus you control.",
+      "afterText": "You can summon one of your \"Nu Gundam\" that is in Soul State/pre-advent condition. Then, if it's the Attack Step, draw a card, and (Once per Turn: Same Name), you can send the [Soul Core] from your Trash to another \"LB\" family Spirit/Nexus you control."
+    },
+    {
+      "cardId": "cb25-cb25-056",
+      "cardNumber": "CB25-056",
+      "cardName": "Suletta Mercury",
+      "effectIndex": 2,
+      "find": "can send your to the Reserve.",
+      "replace": "can send your [Soul Core] to the Reserve.",
+      "wikiRevid": 291031,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB25-056&card_no2=CB25-056",
+      "beforeText": "When opposing Spirits would leave the Field due to your \"School\" family Spirits, you can draw a card from the deckbottom. Also, (Once per Turn: Same Name), while braved to \"Aerial\", if it is your Attack Step, you can send your to the Reserve.",
+      "afterText": "When opposing Spirits would leave the Field due to your \"School\" family Spirits, you can draw a card from the deckbottom. Also, (Once per Turn: Same Name), while braved to \"Aerial\", if it is your Attack Step, you can send your [Soul Core] to the Reserve."
+    },
+    {
+      "cardId": "cb25-cb25-073",
+      "cardNumber": "CB25-073",
+      "cardName": "Embrace",
+      "effectIndex": 1,
+      "find": "card, send the from your Trash",
+      "replace": "card, send the [Soul Core] from your Trash",
+      "wikiRevid": 348726,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB25-073&card_no2=CB25-073",
+      "beforeText": "(Once per turn: Same Name) Discard a card from your decktop. If that card is a \"Tekkadan\" family card, send the from your Trash to any of your Spirits, and you can return this card to the deckbottom.",
+      "afterText": "(Once per turn: Same Name) Discard a card from your decktop. If that card is a \"Tekkadan\" family card, send the [Soul Core] from your Trash to any of your Spirits, and you can return this card to the deckbottom."
+    },
+    {
+      "cardId": "cb26-cb26-073",
+      "cardNumber": "CB26-073",
+      "cardName": "HERO TV",
+      "effectIndex": 0,
+      "find": "can send the from your Trash",
+      "replace": "can send the [Soul Core] from your Trash",
+      "wikiRevid": 306035,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB26-073&card_no2=CB26-073",
+      "beforeText": "[During Set] Once per turn, when opposing Spirits would leave the Field due to your “NEXT” family effects, or your \"NEXT\" family Spirits, you can send the from your Trash to any of your Spirits.",
+      "afterText": "[During Set] Once per turn, when opposing Spirits would leave the Field due to your “NEXT” family effects, or your \"NEXT\" family Spirits, you can send the [Soul Core] from your Trash to any of your Spirits."
+    },
+    {
+      "cardId": "cb26-cb26-074",
+      "cardNumber": "CB26-074",
+      "cardName": "Bonjour! Hero",
+      "effectIndex": 0,
+      "find": "can send the from your Trash",
+      "replace": "can send the [Soul Core] from your Trash",
+      "wikiRevid": 274713,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=CB26-074&card_no2=CB26-074",
+      "beforeText": "[During Set] (Your End Step) If your “NEXT” family Spirit has advented during this turn, you can send the from your Trash to the Reserve.",
+      "afterText": "[During Set] (Your End Step) If your “NEXT” family Spirit has advented during this turn, you can send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "rp26-std-rp26-05",
+      "cardNumber": "RP26-05",
+      "cardName": "The PhosphorusBird Gorma-Ragle",
+      "effectIndex": 0,
+      "find": "If there is in your Trash,",
+      "replace": "If there is [Soul Core] in your Trash,",
+      "wikiRevid": 385511,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=RP26-05&card_no2=RP26-05",
+      "beforeText": "If there is in your Trash, this Spirit gains +3000 BP.",
+      "afterText": "If there is [Soul Core] in your Trash, this Spirit gains +3000 BP."
+    },
+    {
+      "cardId": "sd29-sd29-001",
+      "cardNumber": "SD29-001",
+      "cardName": "War Lizard",
+      "effectIndex": 0,
+      "find": "While is on",
+      "replace": "While [Soul Core] is on",
+      "wikiRevid": 341881,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=SD29-001&card_no2=SD29-001",
+      "beforeText": "While is on this Spirit, this Spirit gains +6000 BP.",
+      "afterText": "While [Soul Core] is on this Spirit, this Spirit gains +6000 BP."
+    },
+    {
+      "cardId": "sd30-sd29-001",
+      "cardNumber": "SD29-001",
+      "cardName": "War Lizard",
+      "effectIndex": 0,
+      "find": "While is on",
+      "replace": "While [Soul Core] is on",
+      "wikiRevid": 341881,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=SD29-001&card_no2=SD29-001",
+      "beforeText": "While is on this Spirit, this Spirit gains +6000 BP.",
+      "afterText": "While [Soul Core] is on this Spirit, this Spirit gains +6000 BP."
+    },
+    {
+      "cardId": "sd31-sd31-010",
+      "cardNumber": "SD31-010",
+      "cardName": "The ShinobiCommander Kurohagane",
+      "effectIndex": 1,
+      "find": "family Spirit with on it reduces",
+      "replace": "family Spirit with [Soul Core] on it reduces",
+      "wikiRevid": 388686,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=SD31-010&card_no2=SD31-010",
+      "beforeText": "When the attack of your \"Ninja Gale\" family Spirit with on it reduces the opposing life, send an opposing Life to their Reserve.",
+      "afterText": "When the attack of your \"Ninja Gale\" family Spirit with [Soul Core] on it reduces the opposing life, send an opposing Life to their Reserve."
+    },
+    {
+      "cardId": "sd40-bs31-030",
+      "cardNumber": "BS31-030",
+      "cardName": "The StrangeFangShinobi Rappanther",
+      "effectIndex": 1,
+      "find": "While is in",
+      "replace": "While [Soul Core] is in",
+      "wikiRevid": 350592,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=BS31-030&card_no2=BS31-030",
+      "beforeText": "While is in your Reserve, this Spirit gains +4000 BP.",
+      "afterText": "While [Soul Core] is in your Reserve, this Spirit gains +4000 BP."
+    },
+    {
+      "cardId": "sd40-px15-03",
+      "cardNumber": "PX15-03",
+      "cardName": "The CancerNinja Cancerd",
+      "effectIndex": 0,
+      "find": "your Spirit with on it attacks,",
+      "replace": "your Spirit with [Soul Core] on it attacks,",
+      "wikiRevid": 390084,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=PX15-03&card_no2=PX15-03",
+      "beforeText": "When this Spirit, or your Spirit with on it attacks, the opponent can only block if they block with two Spirits or two Ultimates. When that Spirit is blocked, choose one of them to battle against.",
+      "afterText": "When this Spirit, or your Spirit with [Soul Core] on it attacks, the opponent can only block if they block with two Spirits or two Ultimates. When that Spirit is blocked, choose one of them to battle against."
+    },
+    {
+      "cardId": "sd40-sd31-010",
+      "cardNumber": "SD31-010",
+      "cardName": "The ShinobiCommander Kurohagane",
+      "effectIndex": 1,
+      "find": "family Spirit with on it reduces",
+      "replace": "family Spirit with [Soul Core] on it reduces",
+      "wikiRevid": 388686,
+      "bandaiUrl": "https://www.battlespirits.com/cardlist/detail_iframe.php?card_no=SD31-010&card_no2=SD31-010",
+      "beforeText": "When the attack of your \"Ninja Gale\" family Spirit with on it reduces the opposing life, send an opposing Life to their Reserve.",
+      "afterText": "When the attack of your \"Ninja Gale\" family Spirit with [Soul Core] on it reduces the opposing life, send an opposing Life to their Reserve."
+    }
+  ],
+  "effectsBeforeAfter": [
+    {
+      "cardId": "bs62-bs62-015",
+      "cardNumber": "BS62-015",
+      "name": "The HarvestSerpent Chicomecoatl",
+      "effectIndex": 0,
+      "before": "If is in your Counter Area, draw two cards.",
+      "after": "If [Soul Core] is in your Counter Area, draw two cards."
+    },
+    {
+      "cardId": "bs62-bs62-015",
+      "cardNumber": "BS62-015",
+      "name": "The HarvestSerpent Chicomecoatl",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-017",
+      "cardNumber": "BS62-017",
+      "name": "The FeatheredSerpent Xaltocan",
+      "effectIndex": 0,
+      "before": "While is in your Counter Area, when you're summoning/deploying/setting a \"Dark Snake\" family Spirit card/Nexus card/Mirage card, fulfill one of its [Purple] reduction symbols.",
+      "after": "While [Soul Core] is in your Counter Area, when you're summoning/deploying/setting a \"Dark Snake\" family Spirit card/Nexus card/Mirage card, fulfill one of its [Purple] reduction symbols."
+    },
+    {
+      "cardId": "bs62-bs62-017",
+      "cardNumber": "BS62-017",
+      "name": "The FeatheredSerpent Xaltocan",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-018",
+      "cardNumber": "BS62-018",
+      "name": "Godseeker FeatheredSerpentPriest Culhuacan",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-020",
+      "cardNumber": "BS62-020",
+      "name": "The EvilWarriorSerpent Texcoco",
+      "effectIndex": 0,
+      "before": "Once per turn, you can send two cores from an opposing Spirit to the Reserve. If is in your Counter Area, you can activate this effect, ignoring the \"once per turn\".",
+      "after": "Once per turn, you can send two cores from an opposing Spirit to the Reserve. If [Soul Core] is in your Counter Area, you can activate this effect, ignoring the \"once per turn\"."
+    },
+    {
+      "cardId": "bs62-bs62-020",
+      "cardNumber": "BS62-020",
+      "name": "The EvilWarriorSerpent Texcoco",
+      "effectIndex": 1,
+      "before": "You can send the from the opposing Field/Trash to the Reserve. When you've done so, this Spirit refreshes.",
+      "after": "You can send the [Soul Core] from the opposing Field/Trash to the Reserve. When you've done so, this Spirit refreshes."
+    },
+    {
+      "cardId": "bs62-bs62-021",
+      "cardNumber": "BS62-021",
+      "name": "The EvilWingedSerpent Otompan",
+      "effectIndex": 0,
+      "before": "Draw a card. Also, if is in your Counter Area, send two cores from an opposing Spirit to the Reserve.",
+      "after": "Draw a card. Also, if [Soul Core] is in your Counter Area, send two cores from an opposing Spirit to the Reserve."
+    },
+    {
+      "cardId": "bs62-bs62-023",
+      "cardNumber": "BS62-023",
+      "name": "The HornedWingedSerpent Tenoch-Titla",
+      "effectIndex": 1,
+      "before": "(Once per Turn: Same Name) If is in your Counter Area, you can pay one cost to summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand/Trash.",
+      "after": "(Once per Turn: Same Name) If [Soul Core] is in your Counter Area, you can pay one cost to summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand/Trash."
+    },
+    {
+      "cardId": "bs62-bs62-027",
+      "cardNumber": "BS62-027",
+      "name": "The WingedSerpentMotherGoddess Coatlicue",
+      "effectIndex": 0,
+      "before": "[During Set] (Opposing Turn) While is in your Counter Area, when the opposing counter increases, if your Hand is six or less, you can draw a card.",
+      "after": "[During Set] (Opposing Turn) While [Soul Core] is in your Counter Area, when the opposing counter increases, if your Hand is six or less, you can draw a card."
+    },
+    {
+      "cardId": "bs62-bs62-065",
+      "cardNumber": "BS62-065",
+      "name": "Kukulkan's Wind Stone Temple",
+      "effectIndex": 0,
+      "before": "By discarding a \"Dark Snake\" family Spirit card from your Hand, draw two cards. Then, you can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "By discarding a \"Dark Snake\" family Spirit card from your Hand, draw two cards. Then, you can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs62-bs62-071",
+      "cardNumber": "BS62-071",
+      "name": "Gluttonic Core",
+      "effectIndex": 1,
+      "before": "Treat this card as colorless, and send a core from the opposing Field to the Reserve. Then, if the is in your Counter Area, by sending two cores from one of your exactly-named \"Grandwalker Kukulkan\" to the Void, return this card to the Hand.",
+      "after": "Treat this card as colorless, and send a core from the opposing Field to the Reserve. Then, if the [Soul Core] is in your Counter Area, by sending two cores from one of your exactly-named \"Grandwalker Kukulkan\" to the Void, return this card to the Hand."
+    },
+    {
+      "cardId": "bs62-bs62-x03",
+      "cardNumber": "BS62-X03",
+      "name": "The RainbowWingedSerpentDeity Acxit",
+      "effectIndex": 0,
+      "before": "(Can't Stack) While your is in the Counter Area, when your \"Dark Snake\" family effect depletes opposing Spirits/Ultimates, you can send an opposing Life to the Reserve.",
+      "after": "(Can't Stack) While your [Soul Core] is in the Counter Area, when your \"Dark Snake\" family effect depletes opposing Spirits/Ultimates, you can send an opposing Life to the Reserve."
+    },
+    {
+      "cardId": "rp26-std-rp26-05",
+      "cardNumber": "RP26-05",
+      "name": "The PhosphorusBird Gorma-Ragle",
+      "effectIndex": 0,
+      "before": "If there is in your Trash, this Spirit gains +3000 BP.",
+      "after": "If there is [Soul Core] in your Trash, this Spirit gains +3000 BP."
+    },
+    {
+      "cardId": "26rsd01-26rsd01-006",
+      "cardNumber": "26RSD01-006",
+      "name": "Cupell",
+      "effectIndex": 0,
+      "before": "Send up to two cores, besides , from your Trash to this Spirit.",
+      "after": "Send up to two cores, besides [Soul Core], from your Trash to this Spirit."
+    },
+    {
+      "cardId": "26rsd01-26rsd01-006",
+      "cardNumber": "26RSD01-006",
+      "name": "Cupell",
+      "effectIndex": 1,
+      "before": "You can target one of your \"Windfang\" family Spirits/Nexuses. Send the from your Trash to it.",
+      "after": "You can target one of your \"Windfang\" family Spirits/Nexuses. Send the [Soul Core] from your Trash to it."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-004",
+      "cardNumber": "26RBS03-004",
+      "name": "Lumius",
+      "effectIndex": 0,
+      "before": "Target an opposing 3000 BP or less Spirit. Destroy it. If was used to pay for the summon cost, the targeting BP becomes 4000 or less instead.",
+      "after": "Target an opposing 3000 BP or less Spirit. Destroy it. If [Soul Core] was used to pay for the summon cost, the targeting BP becomes 4000 or less instead."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-075",
+      "cardNumber": "26RBS03-075",
+      "name": "War Feat: Crushing of the Purple Moon",
+      "effectIndex": 1,
+      "before": "You can target a Cost 4 or more \"Purgatory Wings\" family Spirit you control. Send the from your Trash to it.",
+      "after": "You can target a Cost 4 or more \"Purgatory Wings\" family Spirit you control. Send the [Soul Core] from your Trash to it."
+    },
+    {
+      "cardId": "26rbs03-26rbs03-088",
+      "cardNumber": "26RBS03-088",
+      "name": "Evil Hazard",
+      "effectIndex": 0,
+      "before": "Target an opposing Spirit with on it. Send a core from it to the Reserve. (The opponent chooses which core to send.)",
+      "after": "Target an opposing Spirit with [Soul Core] on it. Send a core from it to the Reserve. (The opponent chooses which core to send.)"
+    },
+    {
+      "cardId": "26rbs03-26rbs03-x03",
+      "cardNumber": "26RBS03-X03",
+      "name": "The PurgatoryPhoenix Zekuga",
+      "effectIndex": 0,
+      "before": "[LV1-2] [Soul Awaken] (When Attacks) You can send the from your Field/Trash to this Spirit. If you've done so, refresh this Spirit. You can only use [Soul Awaken] once per turn.",
+      "after": "[LV1-2] [Soul Awaken] (When Attacks) You can send the [Soul Core] from your Field/Trash to this Spirit. If you've done so, refresh this Spirit. You can only use [Soul Awaken] once per turn."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-038",
+      "cardNumber": "26RDB01-038",
+      "name": "［Monkey Origin］Yellow-Merlin",
+      "effectIndex": 1,
+      "before": "When your [Blue Beat] Spirit attacks, if is in your Reserve, you can target an opposing LV1 Spirit. During this battle, it can't block.",
+      "after": "When your [Blue Beat] Spirit attacks, if [Soul Core] is in your Reserve, you can target an opposing LV1 Spirit. During this battle, it can't block."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-039",
+      "cardNumber": "26RDB01-039",
+      "name": "［Tiger Origin］Riolu Tida",
+      "effectIndex": 2,
+      "before": "If is in your Reserve, you can reveal two cards from your decktop. Among them, you can summon one Cost 5 or less [Blue Beat] Spirit card with a card name different from this Spirit's. Return any remaining cards to the deckbottom in any order.",
+      "after": "If [Soul Core] is in your Reserve, you can reveal two cards from your decktop. Among them, you can summon one Cost 5 or less [Blue Beat] Spirit card with a card name different from this Spirit's. Return any remaining cards to the deckbottom in any order."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-041",
+      "cardNumber": "26RDB01-041",
+      "name": "［Boar Origin］Cahlamy Tiboar",
+      "effectIndex": 2,
+      "before": "If the is in your Reserve, target an opposing Cost 3 or less Spirit. Destroy it.",
+      "after": "If the [Soul Core] is in your Reserve, target an opposing Cost 3 or less Spirit. Destroy it."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-042",
+      "cardNumber": "26RDB01-042",
+      "name": "［Rabbit Origin］Misty Lylebit",
+      "effectIndex": 1,
+      "before": "If all your Spirits/Nexuses have [Blue Beat], and the is in your Reserve, you can summon this card from the Hand. You can only use this effect of the same card name once per turn.",
+      "after": "If all your Spirits/Nexuses have [Blue Beat], and the [Soul Core] is in your Reserve, you can summon this card from the Hand. You can only use this effect of the same card name once per turn."
+    },
+    {
+      "cardId": "26rdb01-26rdb01-x06",
+      "cardNumber": "26RDB01-X06",
+      "name": "［Snake Origin］Tia Madoola",
+      "effectIndex": 2,
+      "before": "If is in your Reserve, you can reveal three cards from your decktop. Among them, summon up to two Cost 5 or less [Blue Beat] Spirit cards. Return any remaining cards to the deckbottom in any order.",
+      "after": "If [Soul Core] is in your Reserve, you can reveal three cards from your decktop. Among them, summon up to two Cost 5 or less [Blue Beat] Spirit cards. Return any remaining cards to the deckbottom in any order."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-006",
+      "cardNumber": "26RSD09-006",
+      "name": "Tookamolu",
+      "effectIndex": 0,
+      "before": "If was used to pay for the summon cost, target one of your \"Purgatory Wings\" family Spirits. During this turn, give it +2000 BP.",
+      "after": "If [Soul Core] was used to pay for the summon cost, target one of your \"Purgatory Wings\" family Spirits. During this turn, give it +2000 BP."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-007",
+      "cardNumber": "26RSD09-007",
+      "name": "The ThreeTreasures Cornix",
+      "effectIndex": 1,
+      "before": "Target an opposing 3000 BP or less Spirit. Destroy it. If the is in your Trash, the targeting BP becomes 4000 or less instead.",
+      "after": "Target an opposing 3000 BP or less Spirit. Destroy it. If the [Soul Core] is in your Trash, the targeting BP becomes 4000 or less instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-009",
+      "cardNumber": "26RSD09-009",
+      "name": "The Silver-Clad Assipha",
+      "effectIndex": 1,
+      "before": "If the is in your Trash, target an opposing 5000 BP or less Spirit. Destroy it.",
+      "after": "If the [Soul Core] is in your Trash, target an opposing 5000 BP or less Spirit. Destroy it."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-013",
+      "cardNumber": "26RSD09-013",
+      "name": "Hot Shot",
+      "effectIndex": 0,
+      "before": "Target an opposing Nexus that isn't during True Release. Destroy it. If was used to pay for the cost, the target becomes any opposing Nexus instead.",
+      "after": "Target an opposing Nexus that isn't during True Release. Destroy it. If [Soul Core] was used to pay for the cost, the target becomes any opposing Nexus instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x01",
+      "cardNumber": "26RSD09-X01",
+      "name": "The HundredEyes Boreowl",
+      "effectIndex": 0,
+      "before": "You can reveal three cards from your decktop. Among them, add a \"Purgatory Wings\" family Spirit card with a card name different from this Spirit's to the Hand. Return any remaining cards to the deckbottom in any order. If was used to pay for the summon cost, add two cards to Hand instead.",
+      "after": "You can reveal three cards from your decktop. Among them, add a \"Purgatory Wings\" family Spirit card with a card name different from this Spirit's to the Hand. Return any remaining cards to the deckbottom in any order. If [Soul Core] was used to pay for the summon cost, add two cards to Hand instead."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x01",
+      "cardNumber": "26RSD09-X01",
+      "name": "The HundredEyes Boreowl",
+      "effectIndex": 1,
+      "before": "If the is in your Trash, all your Spirits gain +1000 BP.",
+      "after": "If the [Soul Core] is in your Trash, all your Spirits gain +1000 BP."
+    },
+    {
+      "cardId": "26rsd09-26rsd09-x02",
+      "cardNumber": "26RSD09-X02",
+      "name": "The PurgatoryPhoenix Zekuga-Ignate",
+      "effectIndex": 0,
+      "before": "[LV1-2] (When Summoned) Target an opposing 6000 BP or less Spirit. Destroy it. If was used to pay for the summon cost, target two Spirits instead.",
+      "after": "[LV1-2] (When Summoned) Target an opposing 6000 BP or less Spirit. Destroy it. If [Soul Core] was used to pay for the summon cost, target two Spirits instead."
+    },
+    {
+      "cardId": "bs31-bs31-030",
+      "cardNumber": "BS31-030",
+      "name": "The StrangeFangShinobi Rappanther",
+      "effectIndex": 1,
+      "before": "While is in your Reserve, this Spirit gains +4000 BP.",
+      "after": "While [Soul Core] is in your Reserve, this Spirit gains +4000 BP."
+    },
+    {
+      "cardId": "bs31-bs31-112",
+      "cardNumber": "BS31-112",
+      "name": "Mantra Draw",
+      "effectIndex": 0,
+      "before": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "after": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "bs32-bs32-062",
+      "cardNumber": "BS32-062",
+      "name": "No. 6 Mountain Shape",
+      "effectIndex": 1,
+      "before": "By sending the from this Nexus to one of your Spirits, destroy an opposing Spirit with BP equal or inferior to that Spirit's.",
+      "after": "By sending the [Soul Core] from this Nexus to one of your Spirits, destroy an opposing Spirit with BP equal or inferior to that Spirit's."
+    },
+    {
+      "cardId": "bs34-bs34-039",
+      "cardNumber": "BS34-039",
+      "name": "The GenjiEightKnights Hachiryou",
+      "effectIndex": 2,
+      "before": "While is on this Spirit, the LV and BP and symbol of all \"Genji\"-named Spirit you control become the same as this Spirit.",
+      "after": "While [Soul Core] is on this Spirit, the LV and BP and symbol of all \"Genji\"-named Spirit you control become the same as this Spirit."
+    },
+    {
+      "cardId": "bs34-bs34-081",
+      "cardNumber": "BS34-081",
+      "name": "Hyakki Yakou",
+      "effectIndex": 0,
+      "before": "If there is in your Trash, summon up to 100 \"Youkai\" family Spirit cards from your Hand/Trash, without paying the cost.",
+      "after": "If there is [Soul Core] in your Trash, summon up to 100 \"Youkai\" family Spirit cards from your Hand/Trash, without paying the cost."
+    },
+    {
+      "cardId": "bs38-bs38-061",
+      "cardNumber": "BS38-061",
+      "name": "No. 45 Palace Cape",
+      "effectIndex": 1,
+      "before": "When your Ultimate with on it attacks, send two cores from an opposing Spirit to their Reserve.",
+      "after": "When your Ultimate with [Soul Core] on it attacks, send two cores from an opposing Spirit to their Reserve."
+    },
+    {
+      "cardId": "bs58-bs58-064",
+      "cardNumber": "BS58-064",
+      "name": "Mist Mirage",
+      "effectIndex": 1,
+      "before": "You can summon “Nightling” family Spirit cards from your Trash by using as part of their summon cost.",
+      "after": "You can summon “Nightling” family Spirit cards from your Trash by using [Soul Core] as part of their summon cost."
+    },
+    {
+      "cardId": "bs60-bs60-006",
+      "cardNumber": "BS60-006",
+      "name": "Swallodge",
+      "effectIndex": 0,
+      "before": "(Once Per Turn: Same Name) When your \"The PartnerDragon Glow\", including those being in pre-advent condition, enters Soul State due to opposing effects, you can summon this card from your Hand. When you've done so, send the from your Trash to this Spirit.",
+      "after": "(Once Per Turn: Same Name) When your \"The PartnerDragon Glow\", including those being in pre-advent condition, enters Soul State due to opposing effects, you can summon this card from your Hand. When you've done so, send the [Soul Core] from your Trash to this Spirit."
+    },
+    {
+      "cardId": "bs60-bs60-009",
+      "cardNumber": "BS60-009",
+      "name": "The SunStarDragon Sol-Ala-Dragon",
+      "effectIndex": 2,
+      "before": "When your Spirit attacks, if the opponent doesn't control any Spirit in refreshed condition, by sending your to the Trash, flip a \"The ThunderEmperorDragon Siegwurm X\" you control.",
+      "after": "When your Spirit attacks, if the opponent doesn't control any Spirit in refreshed condition, by sending your [Soul Core] to the Trash, flip a \"The ThunderEmperorDragon Siegwurm X\" you control."
+    },
+    {
+      "cardId": "bs60-bs60-083",
+      "cardNumber": "BS60-083",
+      "name": "The Vircaic Beach",
+      "effectIndex": 0,
+      "before": "Your counters +2. Then, (Once per turn: Same Name) if you have seven counters or more, send the from your Trash to this Nexus.",
+      "after": "Your counters +2. Then, (Once per turn: Same Name) if you have seven counters or more, send the [Soul Core] from your Trash to this Nexus."
+    },
+    {
+      "cardId": "bs61-bs61-011",
+      "cardNumber": "BS61-011",
+      "name": "The CursedCorpseOrgeMusha Zetsumei",
+      "effectIndex": 1,
+      "before": "Your counters +2, and destroy an opposing Spirit with two cores or less on it. Then, (Once per Turn: Same Name), if you have seven counters or more, you can send your to a “Curse Contract” family Spirit you control.",
+      "after": "Your counters +2, and destroy an opposing Spirit with two cores or less on it. Then, (Once per Turn: Same Name), if you have seven counters or more, you can send your [Soul Core] to a “Curse Contract” family Spirit you control."
+    },
+    {
+      "cardId": "bs63-bs63-024",
+      "cardNumber": "BS63-024",
+      "name": "The DaughterOfBeginning Mayahuel",
+      "effectIndex": 0,
+      "before": "[During Set] Flash - (Opposing Attack Step) If is in your Counter Area, by banishing this Mirage, summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand, without paying the cost.",
+      "after": "[During Set] Flash - (Opposing Attack Step) If [Soul Core] is in your Counter Area, by banishing this Mirage, summon a Cost 7 \"Dark Snake\" family Spirit card from your Hand, without paying the cost."
+    },
+    {
+      "cardId": "bs64-bs64-014",
+      "cardNumber": "BS64-014",
+      "name": "The WaterDeitySerpent Chalchiuhtlicue",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bs65-bs65-cx04",
+      "cardNumber": "BS65-CX04",
+      "name": "The Extreme Partner, Zetter",
+      "effectIndex": 2,
+      "before": "Once per turn, when your Ultimate Trigger hits, you can refresh an Ultimate you control, and you can send the from your Trash to the Reserve.",
+      "after": "Once per turn, when your Ultimate Trigger hits, you can refresh an Ultimate you control, and you can send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "bs66-bs66-014",
+      "cardNumber": "BS66-014",
+      "name": "The SerpentReaper Xolotl",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bsc39-bsc39-044",
+      "cardNumber": "BSC39-044",
+      "name": "［School Band］Senri Taiga (Dr)",
+      "effectIndex": 1,
+      "before": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides , to this Spirit.",
+      "after": "You can return an opposing 10000 BP or more Spirit to the deckbottom. Then, you can send the [Soul Core] from this Spirit to the Trash. When you've done so, send two cores from the Trash, besides [Soul Core], to this Spirit."
+    },
+    {
+      "cardId": "bsc40-bsc40-038",
+      "cardNumber": "BSC40-038",
+      "name": "［Monochrome Fantasia］Rias Urovorun",
+      "effectIndex": 3,
+      "before": "(Once per Turn: Same Name) When this Spirit would leave the Field due to the opponent, send the from your Trash to the Reserve.",
+      "after": "(Once per Turn: Same Name) When this Spirit would leave the Field due to the opponent, send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "bsc40-bsc40-054",
+      "cardNumber": "BSC40-054",
+      "name": "［Monochrome Fantasia］Banri-Zell",
+      "effectIndex": 1,
+      "before": "By sending the from this Spirit to the Trash, immediately activate one of your Yellow Soul Bursts. After that Burst activates, you can set a Burst card from your Hand.",
+      "after": "By sending the [Soul Core] from this Spirit to the Trash, immediately activate one of your Yellow Soul Bursts. After that Burst activates, you can set a Burst card from your Hand."
+    },
+    {
+      "cardId": "bsc44-bsc44-001",
+      "cardNumber": "BSC44-001",
+      "name": "The FlowerWingedSerpent Xochipilli",
+      "effectIndex": 1,
+      "before": "You can send the from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash.",
+      "after": "You can send the [Soul Core] from your Reserve/Trash to the Counter Area. When you've done so, you can put two cores from the Void to your Trash."
+    },
+    {
+      "cardId": "bsc48-bsc48-cx03",
+      "cardNumber": "BSC48-CX03",
+      "name": "The BlueSeasContractor Gunjou Souun",
+      "effectIndex": 3,
+      "before": "(Once per Turn: Same Name, four or more cores on this Nexus) When your \"LotusMonarch\"/\"WisdomKing\" with on it attacks, you can send 1-2 cores from this Nexus to that target. When you've done so, you can destroy every opposing Spirit/Ultimate with the lowest cost.",
+      "after": "(Once per Turn: Same Name, four or more cores on this Nexus) When your \"LotusMonarch\"/\"WisdomKing\" with [Soul Core] on it attacks, you can send 1-2 cores from this Nexus to that target. When you've done so, you can destroy every opposing Spirit/Ultimate with the lowest cost."
+    },
+    {
+      "cardId": "cb02-bs31-112",
+      "cardNumber": "BS31-112",
+      "name": "Mantra Draw",
+      "effectIndex": 0,
+      "before": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "after": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "cb03-bs31-112",
+      "cardNumber": "BS31-112",
+      "name": "Mantra Draw",
+      "effectIndex": 0,
+      "before": "Draw three cards, then discard two cards from your Hand. If there is on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card.",
+      "after": "Draw three cards, then discard two cards from your Hand. If there is [Soul Core] on any of your \"WisdomKing\"/\"Douji\" Spirits, this effect discards -1 card."
+    },
+    {
+      "cardId": "cb19-cb19-037",
+      "cardNumber": "CB19-037",
+      "name": "50th Kamen Rider Kabuto Rider Form",
+      "effectIndex": 1,
+      "before": "Besides , you can put up to two cores from the Trash each to every \"50th\"-named Spirit you control.",
+      "after": "Besides [Soul Core], you can put up to two cores from the Trash each to every \"50th\"-named Spirit you control."
+    },
+    {
+      "cardId": "cb19-cb19-037",
+      "cardNumber": "CB19-037",
+      "name": "50th Kamen Rider Kabuto Rider Form",
+      "effectIndex": 2,
+      "before": "Draw a card. Then, by sending from this Spirit to the Trash, during this battle, this Spirit can't be blocked.",
+      "after": "Draw a card. Then, by sending [Soul Core] from this Spirit to the Trash, during this battle, this Spirit can't be blocked."
+    },
+    {
+      "cardId": "cb22-cb22-031",
+      "cardNumber": "CB22-031",
+      "name": "The KaijuChief Geronimon［First Generation Ultra Kaiju］",
+      "effectIndex": 0,
+      "before": "[During Set] Flash - (Either Attack Step) Once per turn, summon an \"Ultra Kaiju\"-named card from your Trash by using as part of its summon cost.",
+      "after": "[During Set] Flash - (Either Attack Step) Once per turn, summon an \"Ultra Kaiju\"-named card from your Trash by using [Soul Core] as part of its summon cost."
+    },
+    {
+      "cardId": "cb23-cb23-033",
+      "cardNumber": "CB23-033",
+      "name": "Shikinami Asuka Langley -Apostle's Power-",
+      "effectIndex": 2,
+      "before": "You can destroy this Brave and an opposing Spirit with on it.",
+      "after": "You can destroy this Brave and an opposing Spirit with [Soul Core] on it."
+    },
+    {
+      "cardId": "cb24-cb24-076",
+      "cardNumber": "CB24-076",
+      "name": "Revice Driver",
+      "effectIndex": 1,
+      "before": "[During Set] (Your Turn) (Once per Turn: Same Name) When your \"Vice\" [Contract Advent], if you control any Blue \"Revi\" Spirit, send the from your Trash to any Spirit you control.",
+      "after": "[During Set] (Your Turn) (Once per Turn: Same Name) When your \"Vice\" [Contract Advent], if you control any Blue \"Revi\" Spirit, send the [Soul Core] from your Trash to any Spirit you control."
+    },
+    {
+      "cardId": "cb25-cb25-005",
+      "cardNumber": "CB25-005",
+      "name": "Re-GZ",
+      "effectIndex": 1,
+      "before": "You can summon one of your \"Nu Gundam\" that is in Soul State/pre-advent condition. Then, if it's the Attack Step, draw a card, and (Once per Turn: Same Name), you can send the from your Trash to another \"LB\" family Spirit/Nexus you control.",
+      "after": "You can summon one of your \"Nu Gundam\" that is in Soul State/pre-advent condition. Then, if it's the Attack Step, draw a card, and (Once per Turn: Same Name), you can send the [Soul Core] from your Trash to another \"LB\" family Spirit/Nexus you control."
+    },
+    {
+      "cardId": "cb25-cb25-056",
+      "cardNumber": "CB25-056",
+      "name": "Suletta Mercury",
+      "effectIndex": 2,
+      "before": "When opposing Spirits would leave the Field due to your \"School\" family Spirits, you can draw a card from the deckbottom. Also, (Once per Turn: Same Name), while braved to \"Aerial\", if it is your Attack Step, you can send your to the Reserve.",
+      "after": "When opposing Spirits would leave the Field due to your \"School\" family Spirits, you can draw a card from the deckbottom. Also, (Once per Turn: Same Name), while braved to \"Aerial\", if it is your Attack Step, you can send your [Soul Core] to the Reserve."
+    },
+    {
+      "cardId": "cb25-cb25-073",
+      "cardNumber": "CB25-073",
+      "name": "Embrace",
+      "effectIndex": 1,
+      "before": "(Once per turn: Same Name) Discard a card from your decktop. If that card is a \"Tekkadan\" family card, send the from your Trash to any of your Spirits, and you can return this card to the deckbottom.",
+      "after": "(Once per turn: Same Name) Discard a card from your decktop. If that card is a \"Tekkadan\" family card, send the [Soul Core] from your Trash to any of your Spirits, and you can return this card to the deckbottom."
+    },
+    {
+      "cardId": "cb26-cb26-073",
+      "cardNumber": "CB26-073",
+      "name": "HERO TV",
+      "effectIndex": 0,
+      "before": "[During Set] Once per turn, when opposing Spirits would leave the Field due to your “NEXT” family effects, or your \"NEXT\" family Spirits, you can send the from your Trash to any of your Spirits.",
+      "after": "[During Set] Once per turn, when opposing Spirits would leave the Field due to your “NEXT” family effects, or your \"NEXT\" family Spirits, you can send the [Soul Core] from your Trash to any of your Spirits."
+    },
+    {
+      "cardId": "cb26-cb26-074",
+      "cardNumber": "CB26-074",
+      "name": "Bonjour! Hero",
+      "effectIndex": 0,
+      "before": "[During Set] (Your End Step) If your “NEXT” family Spirit has advented during this turn, you can send the from your Trash to the Reserve.",
+      "after": "[During Set] (Your End Step) If your “NEXT” family Spirit has advented during this turn, you can send the [Soul Core] from your Trash to the Reserve."
+    },
+    {
+      "cardId": "sd29-sd29-001",
+      "cardNumber": "SD29-001",
+      "name": "War Lizard",
+      "effectIndex": 0,
+      "before": "While is on this Spirit, this Spirit gains +6000 BP.",
+      "after": "While [Soul Core] is on this Spirit, this Spirit gains +6000 BP."
+    },
+    {
+      "cardId": "sd30-sd29-001",
+      "cardNumber": "SD29-001",
+      "name": "War Lizard",
+      "effectIndex": 0,
+      "before": "While is on this Spirit, this Spirit gains +6000 BP.",
+      "after": "While [Soul Core] is on this Spirit, this Spirit gains +6000 BP."
+    },
+    {
+      "cardId": "sd31-sd31-010",
+      "cardNumber": "SD31-010",
+      "name": "The ShinobiCommander Kurohagane",
+      "effectIndex": 1,
+      "before": "When the attack of your \"Ninja Gale\" family Spirit with on it reduces the opposing life, send an opposing Life to their Reserve.",
+      "after": "When the attack of your \"Ninja Gale\" family Spirit with [Soul Core] on it reduces the opposing life, send an opposing Life to their Reserve."
+    },
+    {
+      "cardId": "sd40-bs31-030",
+      "cardNumber": "BS31-030",
+      "name": "The StrangeFangShinobi Rappanther",
+      "effectIndex": 1,
+      "before": "While is in your Reserve, this Spirit gains +4000 BP.",
+      "after": "While [Soul Core] is in your Reserve, this Spirit gains +4000 BP."
+    },
+    {
+      "cardId": "sd40-px15-03",
+      "cardNumber": "PX15-03",
+      "name": "The CancerNinja Cancerd",
+      "effectIndex": 0,
+      "before": "When this Spirit, or your Spirit with on it attacks, the opponent can only block if they block with two Spirits or two Ultimates. When that Spirit is blocked, choose one of them to battle against.",
+      "after": "When this Spirit, or your Spirit with [Soul Core] on it attacks, the opponent can only block if they block with two Spirits or two Ultimates. When that Spirit is blocked, choose one of them to battle against."
+    },
+    {
+      "cardId": "sd40-sd31-010",
+      "cardNumber": "SD31-010",
+      "name": "The ShinobiCommander Kurohagane",
+      "effectIndex": 1,
+      "before": "When the attack of your \"Ninja Gale\" family Spirit with on it reduces the opposing life, send an opposing Life to their Reserve.",
+      "after": "When the attack of your \"Ninja Gale\" family Spirit with [Soul Core] on it reduces the opposing life, send an opposing Life to their Reserve."
+    }
+  ]
+}

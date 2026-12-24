@@ -22,6 +22,7 @@ import {
 } from '../src/utils/cardCompletion.ts';
 import { scoreCardSearchMatch } from '../src/utils/cardSearch.ts';
 import { buildCompositeCardIdentityKey } from '../src/utils/cardIdentity.ts';
+import { expandConfirmedArmorWikiTemplate } from '../src/utils/effectFormatting.ts';
 import { WIKI_SET_METADATA } from './setMetadata.ts';
 import {
   findManualCardMapping,
@@ -1281,7 +1282,10 @@ export function cleanWikitextInline(raw: string): string {
     .replace(/\{\{!\}\}/g, '|')
     .replace(/\{\{Nihongo\|([^|}]+)\|[^}]*\}\}/gi, '$1')
     .replace(/\{\{ruby\|([^|}]+)\|[^}]*\}\}/gi, '$1')
-    .replace(/\[\[(?:File|Image):Soul[\s_]+Core\.png[^\]]*\]\]/gi, '[Soul Core]')
+    .replace(
+      /\[\[(?:File|Image)\s*:\s*(?:Stan[\s_]+)?Soul[\s_]+Core\.png\s*(?:\|[^\]]*)?\]\]/gi,
+      '[Soul Core]'
+    )
     .replace(
       /\[\[(?:File|Image):God[\s_]+(?:EX[\s_]+)?(?:symbol|core|gem)\.png[^\]]*\]\]/gi,
       '[God]'
@@ -1362,13 +1366,15 @@ export function cleanWikitextInline(raw: string): string {
     .replace(/'''?/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/\{\{([^}]+)\}\}/g, (_m, inner: string) =>
-      inner
+    .replace(/\{\{([^}]+)\}\}/g, (_m, inner: string) => {
+      const parts = inner
         .split('|')
         .map((s) => s.trim())
-        .filter(Boolean)
-        .join(' ')
-    );
+        .filter(Boolean);
+      const armorExpanded = expandConfirmedArmorWikiTemplate(parts);
+      if (armorExpanded !== null) return armorExpanded;
+      return parts.join(' ');
+    });
 
   out = out
     .replace(/[ \t]+/g, ' ')

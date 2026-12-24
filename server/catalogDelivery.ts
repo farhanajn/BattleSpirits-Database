@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import type { Express, Request, Response } from 'express';
 
 export const APPROVED_CATALOG_SHA256 =
-  '573ce2810fab9231b96e6062d9f9a29c33f5c383301395b1445c971980feffca';
+  '8c82ddc01e7143c6849829d2880edac05b38f9688c2429f43f2c1c655576f451';
 export const REVERTED_BASELINE_SHA256 =
   '139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249';
 export const CATALOG_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';

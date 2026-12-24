@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "approvedSourceSha256": "e0b886268e5816dc57dce06ca40b9b26851662aa1182f4a8adf0501cc46f416e",
+  "gzipSha256": "16a6fd269768e5c6dd94eefda6e268671e925f4d61c5738d45e1e0d334462447",
+  "compressedBytes": 4485573,
+  "decompressedSha256": "e0b886268e5816dc57dce06ca40b9b26851662aa1182f4a8adf0501cc46f416e",
+  "decompressedBytes": 35233262,
+  "cardCount": 15360,
+  "uniqueIdCount": 15360,
+  "setCount": 329
+}
