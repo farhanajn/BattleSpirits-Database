@@ -231,3 +231,120 @@ test('Legacy URL deep links fold setq cleanly into unified search without losing
     }
   );
 });
+
+test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately and display offline counts instead of Wiki Live', () => {
+  const expectedTokenCount = catalogData.cards.filter((c) => c.isToken === true).length;
+  const expectedRevivalCount = catalogData.cards.filter((c) => c.isRevival === true).length;
+
+  assert.equal(expectedTokenCount, 4);
+  assert.equal(expectedRevivalCount, 833);
+  assert.equal(cardCountsBySetCode.get('TOKENS'), expectedTokenCount);
+  assert.equal(cardCountsBySetCode.get('REVIVAL'), expectedRevivalCount);
+
+  // Ordinary set counts remain unchanged
+  assert.equal(cardCountsBySetCode.get('BS77'), 118);
+  assert.equal(cardCountsBySetCode.get('26RBS03'), 117);
+  assert.equal(cardCountsBySetCode.get('26RSD11') || 0, 0);
+
+  // Unified search matches and panel rendering for TOKENS
+  const tokenSets = searchSets('TOKENS');
+  const tokenEntry = tokenSets.find((s) => s.set.setCode === 'TOKENS');
+  assert.ok(tokenEntry, 'TOKENS virtual hub must match search query "TOKENS"');
+  assert.equal(tokenEntry.cardCount, 4);
+  assert.equal(tokenEntry.hasStaticCards, true);
+  const tokenHtml = renderToStaticMarkup(
+    React.createElement(UnifiedSetMatchesPanel, {
+      query: 'TOKENS',
+      matchedSets: [tokenEntry],
+      onSelectSet: () => {},
+    })
+  );
+  assert.ok(tokenHtml.includes('4 cards'));
+  assert.equal(tokenHtml.includes('0 offline · Wiki Live'), false);
+
+  // Unified search matches and panel rendering for REVIVAL
+  const revivalSets = searchSets('REVIVAL');
+  const revivalEntry = revivalSets.find((s) => s.set.setCode === 'REVIVAL');
+  assert.ok(revivalEntry, 'REVIVAL virtual hub must match search query "REVIVAL"');
+  assert.equal(revivalEntry.cardCount, 833);
+  assert.equal(revivalEntry.hasStaticCards, true);
+  const revivalHtml = renderToStaticMarkup(
+    React.createElement(UnifiedSetMatchesPanel, {
+      query: 'REVIVAL',
+      matchedSets: [revivalEntry],
+      onSelectSet: () => {},
+    })
+  );
+  assert.ok(revivalHtml.includes('833 cards'));
+  assert.equal(revivalHtml.includes('0 offline · Wiki Live'), false);
+
+  // Genuine metadata-only sets remain flagged for Wiki Live
+  const rsd11Sets = searchSets('26RSD11');
+  assert.equal(rsd11Sets[0].cardCount, 0);
+  assert.equal(rsd11Sets[0].hasStaticCards, false);
+  const rsd11Html = renderToStaticMarkup(
+    React.createElement(UnifiedSetMatchesPanel, {
+      query: '26RSD11',
+      matchedSets: rsd11Sets,
+      onSelectSet: () => {},
+    })
+  );
+  assert.ok(rsd11Html.includes('0 offline · Wiki Live'));
+});
+
+test('Phase E.6-P5.4: computeCardCountsBySetCode handles empty catalogs, dual-flagged cards, and strict boolean checks', () => {
+  // Empty catalog
+  const emptyCounts = computeCardCountsBySetCode([]);
+  assert.equal(emptyCounts.get('TOKENS'), 0);
+  assert.equal(emptyCounts.get('REVIVAL'), 0);
+  assert.equal(emptyCounts.size, 2);
+
+  // Synthetic edge cases (dual flags, literal setCode without flags, BSS01/empty setCode with flags)
+  const makeSyntheticCard = (overrides: Record<string, unknown>) =>
+    ({
+      id: String(overrides.id || 'syn'),
+      cardNumber: String(overrides.cardNumber || 'SYN-001'),
+      setCode: String(overrides.setCode ?? 'SYN01'),
+      name: 'Synthetic Card',
+      color: 'Red',
+      type: 'Spirit',
+      rarity: 'C',
+      formats: ['Eternal'],
+      cost: 1,
+      reduction: {},
+      symbols: {},
+      families: [],
+      effects: [],
+      keywords: [],
+      ...overrides,
+    }) as unknown as (typeof catalogData.cards)[number];
+
+  const syntheticCounts = computeCardCountsBySetCode([
+    makeSyntheticCard({ id: '1', setCode: 'SET-A', isToken: true, isRevival: true }),
+    makeSyntheticCard({ id: '2', setCode: 'SET-A', isToken: true, isRevival: false }),
+    makeSyntheticCard({ id: '3', setCode: 'SET-B', isToken: false, isRevival: true }),
+    makeSyntheticCard({ id: '4', setCode: 'SET-B' }),
+    makeSyntheticCard({ id: '5', setCode: 'TOKENS', isToken: false, isRevival: false }),
+    makeSyntheticCard({ id: '6', setCode: 'REVIVAL', isToken: false, isRevival: false }),
+    makeSyntheticCard({ id: '7', setCode: 'BSS01', isToken: true }),
+    makeSyntheticCard({ id: '8', setCode: '', isRevival: true }),
+  ]);
+
+  assert.equal(syntheticCounts.get('SET-A'), 2);
+  assert.equal(syntheticCounts.get('SET-B'), 2);
+  assert.equal(syntheticCounts.has('BSS01'), false);
+  assert.equal(syntheticCounts.get('TOKENS'), 3, 'Dual-flagged + token + BSS01-token cards counted');
+  assert.equal(syntheticCounts.get('REVIVAL'), 3, 'Dual-flagged + revival + empty-setCode revival cards counted');
+
+  // Verify panel renders 0 offline for a synthetic metadata-only TOKENS hub when catalog is empty
+  const tokensSetMeta = catalogSets.find((s) => s.setCode === 'TOKENS')!;
+  const emptyTokenMatch = matchSetsForUnifiedQuery('TOKENS', indexedSetDirectory, {
+    format: 'All',
+    knownSetCodes,
+    cardCountsBySetCode: emptyCounts,
+  }).find((s) => s.set.setCode === tokensSetMeta.setCode);
+  assert.ok(emptyTokenMatch);
+  assert.equal(emptyTokenMatch.cardCount, 0);
+  assert.equal(emptyTokenMatch.hasStaticCards, false);
+});
+

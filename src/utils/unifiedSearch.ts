@@ -58,17 +58,27 @@ export function parseUnifiedSearchUrlParams(params: URLSearchParams): {
 }
 
 /**
- * Counts offline/static catalog cards per normalized set code.
+ * Counts offline/static catalog cards per normalized set code, including the
+ * TOKENS and REVIVAL virtual hubs (matching CatalogMenuView aggregation).
  */
 export function computeCardCountsBySetCode(
   cards: readonly BattleSpiritsCard[]
 ): Map<string, number> {
   const counts = new Map<string, number>();
+  let tokenCount = 0;
+  let revivalCount = 0;
+
   for (const card of cards) {
+    if (card.isToken === true) tokenCount++;
+    if (card.isRevival === true) revivalCount++;
+
     const code = normalizeSetIdentifier(card.setCode || '');
     if (!code || code === 'BSS01') continue;
     counts.set(code, (counts.get(code) || 0) + 1);
   }
+
+  counts.set('TOKENS', tokenCount);
+  counts.set('REVIVAL', revivalCount);
   return counts;
 }
 

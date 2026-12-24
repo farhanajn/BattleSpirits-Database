@@ -670,3 +670,194 @@ export function compareCardPrintingChronology(
 
   return (a.cardNumber || '').localeCompare(b.cardNumber || '') || (a.id || '').localeCompare(b.id || '');
 }
+
+/**
+ * Converts a Date, timestamp (ms), or YYYY-MM-DD / parseable string into a numeric YYYYMMDD
+ * local calendar key. Date-only ISO strings (YYYY-MM-DD) are parsed directly without timezone shift.
+ */
+function toReferenceCalendarDateKey(referenceDate?: Date | number | string): number {
+  if (typeof referenceDate === 'string') {
+    const trimmed = referenceDate.trim();
+    const isoOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoOnly) {
+      const year = Number(isoOnly[1]);
+      const month = Number(isoOnly[2]);
+      const day = Number(isoOnly[3]);
+      if (isValidYearMonthDay(year, month, day)) {
+        return year * 10000 + month * 100 + day;
+      }
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isFinite(parsed.getTime())) {
+      return parsed.getFullYear() * 10000 + (parsed.getMonth() + 1) * 100 + parsed.getDate();
+    }
+  }
+  const d =
+    referenceDate instanceof Date
+      ? referenceDate
+      : typeof referenceDate === 'number' && Number.isFinite(referenceDate)
+      ? new Date(referenceDate)
+      : new Date();
+  const safe = Number.isFinite(d.getTime()) ? d : new Date();
+  return safe.getFullYear() * 10000 + (safe.getMonth() + 1) * 100 + safe.getDate();
+}
+
+function isValidYearMonthDay(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  );
+}
+
+/**
+ * Validates that raw explicit date strings (e.g. "2026-13-45" or "2026-02-30") are rejected
+ * instead of silently clamped when ranking homepage latest releases.
+ */
+function hasInvalidExplicitDateLiteral(rawDate?: string | null): boolean {
+  const raw = (rawDate || '').trim();
+  if (!raw) return false;
+
+  const isoMatch = raw.match(/\b((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (isoMatch) {
+    return !isValidYearMonthDay(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+  }
+
+  const mdyMatch = raw.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+((?:19|20)\d{2})\b/i
+  );
+  if (mdyMatch) {
+    const month = MONTH_NAME_MAP[mdyMatch[1].toLowerCase()];
+    if (!month) return true;
+    return !isValidYearMonthDay(Number(mdyMatch[3]), month, Number(mdyMatch[2]));
+  }
+
+  const dmyMatch = raw.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?),?\s+((?:19|20)\d{2})\b/i
+  );
+  if (dmyMatch) {
+    const month = MONTH_NAME_MAP[dmyMatch[2].toLowerCase()];
+    if (!month) return true;
+    return !isValidYearMonthDay(Number(dmyMatch[3]), month, Number(dmyMatch[1]));
+  }
+
+  return false;
+}
+
+export interface SelectLatestReleasedSetOptions {
+  format: 'All' | 'Standard' | 'Eternal';
+  /** Injectable reference date (YYYY-MM-DD, Date, or epoch ms). Defaults to current local date. */
+  referenceDate?: Date | number | string;
+}
+
+function isSetEligibleForLatestRelease(
+  set: ProductSet,
+  format: 'All' | 'Standard' | 'Eternal'
+): boolean {
+  if (!set || typeof set.setCode !== 'string') return false;
+  const code = normalizeSetIdentifier(set.setCode) || set.setCode.trim().toUpperCase();
+  if (!code || code === 'UNKNOWN' || code === 'BSS01') return false;
+
+  const formats = Array.isArray(set.formats) ? set.formats : [];
+  if (format === 'Standard') {
+    if (!formats.includes('Standard')) return false;
+    return set.category === 'Standard Booster' || set.category === 'Booster';
+  }
+  if (format === 'Eternal') {
+    return !formats.includes('Standard') && formats.includes('Eternal');
+  }
+  return true;
+}
+
+/**
+ * Selects the newest eligible released ProductSet on or before the reference calendar date
+ * using resolveSetReleaseInfo() and the project's canonical chronology metadata.
+ *
+ * Rules:
+ * - Excludes future releases (sortKey > referenceDateKey).
+ * - Uses only grounded release dates ('official_date' or valid 'product_set_date').
+ * - Standard format selects only released Standard-format boosters (never starters or promos).
+ * - All Formats selects the newest released product across all eligible categories.
+ * - Eternal format selects the newest released Eternal-only product.
+ * - Equal release dates break ties deterministically: explicit-day precision first, then canonical setCode ascending.
+ * - Returns null when no eligible dated released set exists so callers can apply a documented fallback.
+ */
+export function selectLatestReleasedProductSet(
+  productSets: ProductSet[],
+  options: SelectLatestReleasedSetOptions
+): ProductSet | null {
+  if (!Array.isArray(productSets) || productSets.length === 0) return null;
+
+  const referenceKey = toReferenceCalendarDateKey(options.referenceDate);
+
+  type Candidate = {
+    set: ProductSet;
+    canonicalCode: string;
+    sortKey: number;
+    hasExplicitDay: boolean;
+  };
+
+  let best: Candidate | null = null;
+
+  for (const set of productSets) {
+    if (!isSetEligibleForLatestRelease(set, options.format)) continue;
+
+    // If product metadata carries a malformed explicit calendar date (e.g. 2026-13-45 or 2026-02-30),
+    // ignore that malformed literal safely rather than clamping it to a fake valid date.
+    const sanitizedSet = hasInvalidExplicitDateLiteral(set.releaseDate)
+      ? { ...set, releaseDate: '' }
+      : set;
+
+    const info = resolveSetReleaseInfo(sanitizedSet.setCode, sanitizedSet);
+    if (info.source === 'series_estimate') continue;
+
+    const year = Math.floor(info.sortKey / 10000);
+    const month = Math.floor((info.sortKey % 10000) / 100);
+    const day = info.sortKey % 100;
+    if (!isValidYearMonthDay(year, month, day)) continue;
+
+    // Exclude future releases strictly against the reference calendar date (date-only YYYYMMDD comparison).
+    if (info.sortKey > referenceKey) continue;
+
+    const hasExplicitDay =
+      info.source === 'official_date'
+        ? true
+        : Boolean(parseReleaseDateToSortKey(sanitizedSet.releaseDate)?.hasExplicitDay);
+
+    const candidate: Candidate = {
+      set,
+      canonicalCode: info.setCode,
+      sortKey: info.sortKey,
+      hasExplicitDay,
+    };
+
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+
+    if (candidate.sortKey !== best.sortKey) {
+      if (candidate.sortKey > best.sortKey) {
+        best = candidate;
+      }
+      continue;
+    }
+
+    if (candidate.hasExplicitDay !== best.hasExplicitDay) {
+      if (candidate.hasExplicitDay) {
+        best = candidate;
+      }
+      continue;
+    }
+
+    if (candidate.canonicalCode.localeCompare(best.canonicalCode) < 0) {
+      best = candidate;
+    }
+  }
+
+  return best ? best.set : null;
+}
+

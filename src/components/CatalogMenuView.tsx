@@ -4,6 +4,7 @@ import {
   Calendar,
   Clock,
   ExternalLink,
+  Layers,
   LayoutGrid,
   LayoutList,
   Search,
@@ -40,7 +41,11 @@ import {
   readCachedSharedFeaturedConfig,
   subscribeToLocalSharedFeaturedConfig,
 } from '../utils/featuredConfigCache';
-import { resolveSetReleaseInfo } from '../utils/setChronology';
+import {
+  resolveSetReleaseInfo,
+  selectLatestReleasedProductSet,
+} from '../utils/setChronology';
+import { isPlaceholderArtworkUrl } from '../utils/cardCompletion';
 
 const DISPLAY_MONTH_ABBR = [
   'Jan',
@@ -88,6 +93,129 @@ export function resolveCatalogDisplayReleaseDate(
 
   return raw;
 }
+
+function isUsableHeroArtworkUrl(rawUrl?: string | null): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return false;
+  if (isPlaceholderArtworkUrl(trimmed)) return false;
+  if (/^\/(?!\/)/.test(trimmed)) return true;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true only when a card carries usable, non-placeholder, non-broken artwork
+ * suitable for the homepage latest-release hero slot.
+ */
+export function hasEligibleHeroArtwork(
+  card?: BattleSpiritsCard | null
+): card is BattleSpiritsCard {
+  if (!card) return false;
+  if (
+    card.artworkStatus === 'missing' ||
+    card.artworkStatus === 'unavailable' ||
+    card.artworkStatus === 'broken'
+  ) {
+    return false;
+  }
+  if (card.artworkVerified === false) return false;
+  return isUsableHeroArtworkUrl(card.artworkImage);
+}
+
+/**
+ * Resolves the hero featured card strictly within latestSet.
+ * Never falls back to a card from another set; returns null when the selected set
+ * has no eligible local card artwork so the UI renders a set-specific placeholder.
+ */
+export function resolveLatestSetFeaturedCard(
+  latestSet: Pick<ProductSet, 'setCode' | 'featuredCardId'> | null | undefined,
+  cards: BattleSpiritsCard[],
+  cardsById: Record<string, BattleSpiritsCard>
+): BattleSpiritsCard | null {
+  if (!latestSet || !latestSet.setCode) return null;
+  const targetCode =
+    normalizeSetIdentifier(latestSet.setCode) || latestSet.setCode.trim().toUpperCase();
+  if (!targetCode) return null;
+
+  const belongsToSet = (card: BattleSpiritsCard | undefined): card is BattleSpiritsCard => {
+    if (!card || !card.setCode) return false;
+    const cardCode = normalizeSetIdentifier(card.setCode) || card.setCode.trim().toUpperCase();
+    return cardCode === targetCode;
+  };
+
+  const featuredCandidate = latestSet.featuredCardId
+    ? cardsById[latestSet.featuredCardId]
+    : undefined;
+  if (belongsToSet(featuredCandidate) && hasEligibleHeroArtwork(featuredCandidate)) {
+    return featuredCandidate;
+  }
+
+  return cards.find((c) => belongsToSet(c) && hasEligibleHeroArtwork(c)) || null;
+}
+
+interface SetHeroPlaceholderProps {
+  release: ProductSet;
+  releaseDateLabel: string;
+  onOpenSet: (setCode: string) => void;
+}
+
+const SetHeroPlaceholder: React.FC<SetHeroPlaceholderProps> = ({
+  release,
+  releaseDateLabel,
+  onOpenSet,
+}) => {
+  const isStandard = release.formats.includes('Standard');
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenSet(release.setCode)}
+      data-testid="latest-set-hero-placeholder"
+      aria-label={`Browse ${release.setCode}: ${release.name}`}
+      className="lg:col-span-6 relative min-h-[220px] sm:min-h-[280px] lg:h-full w-full text-left group overflow-hidden cursor-pointer bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+    >
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 pointer-events-none ${
+          isStandard
+            ? 'bg-[radial-gradient(circle_at_top_right,rgba(14,165,233,0.22),transparent_60%)]'
+            : 'bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.22),transparent_60%)]'
+        }`}
+      />
+      <div className="relative h-full min-h-[220px] sm:min-h-[280px] p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-mono text-xs font-semibold tracking-wide text-slate-200 bg-white/10 border border-white/15 px-2.5 py-1 rounded-lg">
+            {release.setCode}
+          </span>
+          <span className="text-[11px] font-medium text-slate-300">
+            {release.productType}
+          </span>
+        </div>
+
+        <div className="flex flex-col items-start gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-slate-200 group-hover:bg-white/15 transition-colors">
+            <Layers className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1 max-w-md">
+            <div className="font-display text-lg sm:text-xl font-bold leading-snug text-white">
+              {release.name}
+            </div>
+            <div className="text-xs text-slate-300">
+              {releaseDateLabel ? `${releaseDateLabel} · ` : ''}
+              No offline card artwork available yet
+            </div>
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+};
 
 type SetCategoryTab =
   | 'all'
@@ -226,12 +354,6 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
 
   const dailyWindow = useMemo(() => getDailyRotationWindow(effectiveNowMs), [effectiveNowMs]);
 
-  const matchesFormat = (formats: ('Standard' | 'Eternal')[]) => {
-    if (activeFormat === 'All') return true;
-    if (activeFormat === 'Standard') return formats.includes('Standard');
-    return !formats.includes('Standard') && formats.includes('Eternal');
-  };
-
   const formatFilteredSets = useMemo(() => {
     return productSets.filter((s) => {
       if (activeFormat === 'All') return true;
@@ -240,22 +362,25 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
     });
   }, [productSets, activeFormat]);
 
-  const latestSet =
-    activeFormat === 'Standard'
-      ? productSets.find((s) => s.setCode === '26RBS01') ||
-        productSets.find((s) => s.isLatestStandard) ||
-        formatFilteredSets[0] ||
-        productSets[0]
-      : productSets.find((s) => s.setCode === 'BS77') ||
-        productSets.find((s) => s.isLatestEternal) ||
-        formatFilteredSets[0] ||
-        productSets[0];
+  const referenceReleaseDate = rotationNowMs !== undefined ? rotationNowMs : liveDateKey;
 
-  const latestFeaturedCard =
-    cardsById[latestSet.featuredCardId] ||
-    cards.find((c) => c.setCode === latestSet.setCode) ||
-    cards.find((c) => matchesFormat(c.formats)) ||
-    cards[0];
+  const latestSet = useMemo(() => {
+    const dynamicLatest = selectLatestReleasedProductSet(productSets, {
+      format: activeFormat,
+      referenceDate: referenceReleaseDate,
+    });
+    if (dynamicLatest) return dynamicLatest;
+
+    // Documented fallback if no eligible dated released product set can be determined.
+    return activeFormat === 'Standard'
+      ? productSets.find((s) => s.isLatestStandard) || formatFilteredSets[0] || productSets[0]
+      : productSets.find((s) => s.isLatestEternal) || formatFilteredSets[0] || productSets[0];
+  }, [productSets, activeFormat, referenceReleaseDate, formatFilteredSets]);
+
+  const latestFeaturedCard = useMemo(
+    () => resolveLatestSetFeaturedCard(latestSet, cards, cardsById),
+    [latestSet, cards, cardsById]
+  );
 
   const handleChangeFeaturedMode = async (nextMode: FeaturedCardsMode) => {
     if (!canManageFeaturedMode || updatingFeaturedMode || nextMode === featuredMode) {
@@ -506,21 +631,25 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
                 <span
                   className={`font-semibold ${
-                    latestSet.formats.includes('Standard')
+                    activeFormat === 'Standard'
                       ? 'text-sky-700'
-                      : 'text-amber-700'
+                      : activeFormat === 'Eternal'
+                      ? 'text-amber-700'
+                      : 'text-slate-900'
                   }`}
                 >
-                  {latestSet.formats.includes('Standard')
+                  {activeFormat === 'Standard'
                     ? 'Latest Standard Release'
-                    : 'Latest Eternal Release'}
+                    : activeFormat === 'Eternal'
+                    ? 'Latest Eternal Release'
+                    : 'Latest Release'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono font-semibold text-slate-800">{latestSet.setCode}</span>
                 <span aria-hidden="true">·</span>
                 <span>{latestSet.blockLabel}</span>
                 <span aria-hidden="true">·</span>
-                <span>{latestSet.releaseDate}</span>
+                <span>{resolveCatalogDisplayReleaseDate(latestSet)}</span>
               </div>
 
               <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
@@ -576,7 +705,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
             </div>
           </div>
 
-          {latestFeaturedCard && (
+          {latestFeaturedCard ? (
             <button
               type="button"
               onClick={() => onSelectCard(latestFeaturedCard)}
@@ -593,6 +722,12 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 </div>
               </div>
             </button>
+          ) : (
+            <SetHeroPlaceholder
+              release={latestSet}
+              releaseDateLabel={resolveCatalogDisplayReleaseDate(latestSet)}
+              onOpenSet={onOpenSetInSearch}
+            />
           )}
         </div>
       </section>
