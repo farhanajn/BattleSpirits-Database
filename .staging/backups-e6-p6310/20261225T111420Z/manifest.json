@@ -1,0 +1,30 @@
+{
+  "timestamp": "20261225T111420Z",
+  "backupDir": ".staging/backups-e6-p6310/20261225T111420Z",
+  "files": {
+    "public/cards.json.gz": {
+      "bytes": 4485759,
+      "sha256": "232ea275e8441317dabfc44f61efb66456b0bf56d58e505cd039b0376d174605",
+      "backup": ".staging/backups-e6-p6310/20261225T111420Z/public__cards.json.gz"
+    },
+    "public/cards.json.gz.meta.json": {
+      "bytes": 425,
+      "sha256": "1c82d39862f413e71029532eea49caa6f3b5885c9b44db9523cc3c1e8bc24454",
+      "backup": ".staging/backups-e6-p6310/20261225T111420Z/public__cards.json.gz.meta.json"
+    },
+    "public/cards.json": {
+      "bytes": 6796351,
+      "sha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249",
+      "backup": ".staging/backups-e6-p6310/20261225T111420Z/public__cards.json"
+    }
+  },
+  "canonicalDecompressed": {
+    "bytes": 35151209,
+    "sha256": "e0008c7ab51648c148cbc0506ae1e1a90fb061a7f0a08aac2571ab3313c4e655"
+  },
+  "canonicalCounts": {
+    "cards": 15376,
+    "uniqueIds": 15376,
+    "sets": 329
+  }
+}

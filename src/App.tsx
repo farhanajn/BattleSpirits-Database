@@ -131,6 +131,7 @@ import {
   isSyntheticCardNumber,
 } from './utils/cardIdentity';
 import {
+  isStaleSoulMagicHydration,
   loadOfflineSnapshot,
   saveOfflineCards,
   saveOfflineMeta,
@@ -418,6 +419,15 @@ function sanitizeCardTextTemplates(card: BattleSpiritsCard): BattleSpiritsCard {
   };
 }
 
+export function shouldHydrateCardDetail(card: BattleSpiritsCard): boolean {
+  return (
+    !card.isWikiLoaded ||
+    card.completionStatus === 'incomplete' ||
+    (card.completionStatus === 'partial' && card.effectStatus === 'missing') ||
+    (Boolean(card.isWikiLoaded) && isStaleSoulMagicHydration(card))
+  );
+}
+
 export function mergeCardsIntoMap(
   prev: Record<string, BattleSpiritsCard>,
   incomingCards: BattleSpiritsCard[],
@@ -603,20 +613,32 @@ export function mergeCardsIntoMap(
       c.lastRepairedAt &&
         (!existing?.lastRepairedAt || c.lastRepairedAt > existing.lastRepairedAt)
     );
+    const incomingIsStaleSoulMagic = Boolean(
+      c.isWikiLoaded && isStaleSoulMagicHydration(c)
+    );
+    const existingIsStaleSoulMagic = Boolean(
+      existing?.isWikiLoaded && isStaleSoulMagicHydration(existing)
+    );
     const incomingHydratesExisting = Boolean(
-      existing && !existing.isWikiLoaded && c.isWikiLoaded
+      existing && !existing.isWikiLoaded && c.isWikiLoaded && !incomingIsStaleSoulMagic
+    );
+    const incomingFixesStaleExisting = Boolean(
+      existingIsStaleSoulMagic && c.isWikiLoaded && !incomingIsStaleSoulMagic
     );
     const incomingCompletesExisting = Boolean(
       existing &&
         existing.completionStatus !== 'complete' &&
-        c.completionStatus === 'complete'
+        c.completionStatus === 'complete' &&
+        !incomingIsStaleSoulMagic
     );
     const useExistingAsPrimary = Boolean(
-      options?.preferExisting &&
-        existing &&
+      existing &&
         !incomingRepairedNewer &&
-        !incomingHydratesExisting &&
-        !incomingCompletesExisting
+        !incomingFixesStaleExisting &&
+        (incomingIsStaleSoulMagic ||
+          (options?.preferExisting &&
+            !incomingHydratesExisting &&
+            !incomingCompletesExisting))
     );
     const primary = useExistingAsPrimary ? existing! : c;
     const secondary = useExistingAsPrimary ? c : existing;
@@ -746,7 +768,10 @@ export function mergeCardsIntoMap(
           : undefined,
       rulings: primary.rulings && primary.rulings.length > 0 ? primary.rulings : secondary?.rulings || [],
       wikiTitle: primary.wikiTitle || secondary?.wikiTitle,
-      isWikiLoaded: Boolean(primary.isWikiLoaded || secondary?.isWikiLoaded),
+      isWikiLoaded: Boolean(
+        (primary.isWikiLoaded && !isStaleSoulMagicHydration(primary)) ||
+          (secondary?.isWikiLoaded && !isStaleSoulMagicHydration(secondary))
+      ),
       artworkVerified: pickedSecondaryArt ? secondaryArtVerified : primaryArtVerified,
       artworkStatus: pickedSecondaryArt
         ? secondary?.artworkStatus
@@ -2237,6 +2262,9 @@ export default function App({
         }
         if (snapshot.cards.length > 0) {
           const safeOfflineCards = snapshot.cards.filter((card) => {
+            if (card.isWikiLoaded && isStaleSoulMagicHydration(card)) {
+              return false;
+            }
             const bundled = BUNDLED_CARD_BY_ID.get(card.id);
             if (!bundled) return true;
             return (
@@ -2371,15 +2399,11 @@ export default function App({
     [selectedCard, cardsMap]
   );
 
-  // Non-destructive live hydration when inspecting an unhydrated or incomplete card
+  // Non-destructive live hydration when inspecting an unhydrated, incomplete, or stale card
   const hydratedDetailAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!activeSelectedCard || typeof window === 'undefined' || navigator.onLine === false) return;
-    const needsHydration =
-      !activeSelectedCard.isWikiLoaded ||
-      activeSelectedCard.completionStatus === 'incomplete' ||
-      (activeSelectedCard.completionStatus === 'partial' &&
-        activeSelectedCard.effectStatus === 'missing');
+    const needsHydration = shouldHydrateCardDetail(activeSelectedCard);
     if (!needsHydration) return;
     if (hydratedDetailAttemptedRef.current.has(activeSelectedCard.id)) return;
     hydratedDetailAttemptedRef.current.add(activeSelectedCard.id);
@@ -2427,7 +2451,9 @@ export default function App({
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       const toCache = Object.values(cardsMap).filter(
-        (c) => Boolean(c.isWikiLoaded) || !BUNDLED_CARD_ID_SET.has(c.id)
+        (c) =>
+          (Boolean(c.isWikiLoaded) || !BUNDLED_CARD_ID_SET.has(c.id)) &&
+          !(c.isWikiLoaded && isStaleSoulMagicHydration(c))
       );
       if (toCache.length > 0) {
         void saveOfflineCards(toCache);
