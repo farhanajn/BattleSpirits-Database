@@ -22,7 +22,10 @@ import {
 } from '../src/utils/cardCompletion.ts';
 import { scoreCardSearchMatch } from '../src/utils/cardSearch.ts';
 import { buildCompositeCardIdentityKey } from '../src/utils/cardIdentity.ts';
-import { expandConfirmedArmorWikiTemplate } from '../src/utils/effectFormatting.ts';
+import {
+  expandConfirmedArmorWikiTemplate,
+  expandConfirmedSoulMagicWikiTemplate,
+} from '../src/utils/effectFormatting.ts';
 import { WIKI_SET_METADATA } from './setMetadata.ts';
 import {
   findManualCardMapping,
@@ -1366,13 +1369,14 @@ export function cleanWikitextInline(raw: string): string {
     .replace(/'''?/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/\{\{([^}]+)\}\}/g, (_m, inner: string) => {
-      const parts = inner
-        .split('|')
-        .map((s) => s.trim())
-        .filter(Boolean);
+    .replace(/\{\{([^}]+)\}\}/g, (match, inner: string, offset: number, fullStr: string) => {
+      const rawParts = inner.split('|').map((s) => s.trim());
+      const parts = rawParts.filter(Boolean);
       const armorExpanded = expandConfirmedArmorWikiTemplate(parts);
       if (armorExpanded !== null) return armorExpanded;
+      const afterText = fullStr.slice(offset + match.length);
+      const soulMagicExpanded = expandConfirmedSoulMagicWikiTemplate(rawParts, afterText);
+      if (soulMagicExpanded !== null) return soulMagicExpanded;
       return parts.join(' ');
     });
 

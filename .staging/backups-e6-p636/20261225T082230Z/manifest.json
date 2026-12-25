@@ -1,0 +1,30 @@
+{
+  "createdAt": "2026-12-25T08:22:30.945Z",
+  "backupDir": ".staging/backups-e6-p636/20261225T082230Z",
+  "files": {
+    "public/cards.json.gz": {
+      "backupFile": "public__cards.json.gz",
+      "bytes": 4485320,
+      "sha256": "6fd2b42b182d907a9f5a90d28dc32889247f6cd96c9000a15313efaba2cf8537"
+    },
+    "public/cards.json.gz.meta.json": {
+      "backupFile": "public__cards.json.gz.meta.json",
+      "bytes": 425,
+      "sha256": "0b420d7275cd5f69373685a73210f9acab0652b410c84a6f21e15dacf9cb75c5"
+    },
+    "scripts/build-compressed-catalog.mjs": {
+      "backupFile": "scripts__build-compressed-catalog.mjs",
+      "bytes": 9426,
+      "sha256": "376091745e2d5cfbe087a5ec52530abcb6564bf0531a1e2f9496dfb89ab79006"
+    },
+    "server/catalogDelivery.ts": {
+      "backupFile": "server__catalogDelivery.ts",
+      "bytes": 11313,
+      "sha256": "3e6dbaa016fb9f74e45fd16e395cf21087512af57caa4b7ebb0781dafa60a4fe"
+    }
+  },
+  "decompressedBaseline": {
+    "bytes": 35147966,
+    "sha256": "4c9b20e7c5253090fa841f03f62ee060d9820a104f38cd1b9c4d9b1dc7061c18"
+  }
+}

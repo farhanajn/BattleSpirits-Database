@@ -134,25 +134,45 @@ test('Set code searches: BS77 and 26RBS03 match exact expansion and static catal
   assert.equal(rbs03Cards.cards.length, 117);
 });
 
-test('Empty-set Wiki Live fallback: 26RSD11 resolves as metadata-only set with 0 offline cards', () => {
-  const sets = searchSets('26RSD11');
-  const cards = searchCards('26RSD11');
+test('26RSD11 resolves as offline set with 16 cards; 26RBS04 remains metadata-only Wiki Live fallback', () => {
+  const rsd11Sets = searchSets('26RSD11');
+  const rsd11Cards = searchCards('26RSD11');
 
-  assert.equal(sets.length, 1, '26RSD11 must match set metadata');
-  assert.equal(sets[0].set.setCode, '26RSD11');
-  assert.equal(sets[0].cardCount, 0);
-  assert.equal(sets[0].hasStaticCards, false, '26RSD11 must be flagged for Wiki Live fallback');
-  assert.equal(cards.cards.length, 0, '26RSD11 has 0 static catalog cards (must not auto-import)');
+  assert.equal(rsd11Sets.length, 1, '26RSD11 must match set metadata');
+  assert.equal(rsd11Sets[0].set.setCode, '26RSD11');
+  assert.equal(rsd11Sets[0].cardCount, 16);
+  assert.equal(rsd11Sets[0].hasStaticCards, true, '26RSD11 now has 16 staged offline records');
+  assert.equal(rsd11Cards.cards.length, 16, '26RSD11 must return all 16 staged cards');
 
-  const html = renderToStaticMarkup(
+  const rsd11Html = renderToStaticMarkup(
     React.createElement(UnifiedSetMatchesPanel, {
       query: '26RSD11',
-      matchedSets: sets,
+      matchedSets: rsd11Sets,
       onSelectSet: () => {},
     })
   );
-  assert.ok(html.includes('26RSD11'));
-  assert.ok(html.includes('0 offline · Wiki Live'));
+  assert.ok(rsd11Html.includes('26RSD11'));
+  assert.ok(rsd11Html.includes('16 cards'));
+  assert.equal(rsd11Html.includes('0 offline · Wiki Live'), false);
+
+  const rbs04Sets = searchSets('26RBS04');
+  const rbs04Cards = searchCards('26RBS04');
+
+  assert.equal(rbs04Sets.length, 1, '26RBS04 must match set metadata');
+  assert.equal(rbs04Sets[0].set.setCode, '26RBS04');
+  assert.equal(rbs04Sets[0].cardCount, 0);
+  assert.equal(rbs04Sets[0].hasStaticCards, false, '26RBS04 must remain flagged for Wiki Live fallback');
+  assert.equal(rbs04Cards.cards.length, 0, '26RBS04 has 0 static catalog cards');
+
+  const rbs04Html = renderToStaticMarkup(
+    React.createElement(UnifiedSetMatchesPanel, {
+      query: '26RBS04',
+      matchedSets: rbs04Sets,
+      onSelectSet: () => {},
+    })
+  );
+  assert.ok(rbs04Html.includes('26RBS04'));
+  assert.ok(rbs04Html.includes('0 offline · Wiki Live'));
 });
 
 test('Set name and dual card+set queries: Contract Saga, Dragon, and Burst return distinct sets and cards', () => {
@@ -241,10 +261,11 @@ test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately
   assert.equal(cardCountsBySetCode.get('TOKENS'), expectedTokenCount);
   assert.equal(cardCountsBySetCode.get('REVIVAL'), expectedRevivalCount);
 
-  // Ordinary set counts remain unchanged
+  // Ordinary set counts reflect P6.2 staging
   assert.equal(cardCountsBySetCode.get('BS77'), 118);
   assert.equal(cardCountsBySetCode.get('26RBS03'), 117);
-  assert.equal(cardCountsBySetCode.get('26RSD11') || 0, 0);
+  assert.equal(cardCountsBySetCode.get('26RSD11'), 16);
+  assert.equal(cardCountsBySetCode.get('26RBS04') || 0, 0);
 
   // Unified search matches and panel rendering for TOKENS
   const tokenSets = searchSets('TOKENS');
@@ -279,17 +300,17 @@ test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately
   assert.equal(revivalHtml.includes('0 offline · Wiki Live'), false);
 
   // Genuine metadata-only sets remain flagged for Wiki Live
-  const rsd11Sets = searchSets('26RSD11');
-  assert.equal(rsd11Sets[0].cardCount, 0);
-  assert.equal(rsd11Sets[0].hasStaticCards, false);
-  const rsd11Html = renderToStaticMarkup(
+  const rbs04Sets = searchSets('26RBS04');
+  assert.equal(rbs04Sets[0].cardCount, 0);
+  assert.equal(rbs04Sets[0].hasStaticCards, false);
+  const rbs04Html = renderToStaticMarkup(
     React.createElement(UnifiedSetMatchesPanel, {
-      query: '26RSD11',
-      matchedSets: rsd11Sets,
+      query: '26RBS04',
+      matchedSets: rbs04Sets,
       onSelectSet: () => {},
     })
   );
-  assert.ok(rsd11Html.includes('0 offline · Wiki Live'));
+  assert.ok(rbs04Html.includes('0 offline · Wiki Live'));
 });
 
 test('Phase E.6-P5.4: computeCardCountsBySetCode handles empty catalogs, dual-flagged cards, and strict boolean checks', () => {

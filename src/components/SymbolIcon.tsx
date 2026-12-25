@@ -5,6 +5,7 @@ import {
   SOUL_CORE_ICON_URL,
   SOUL_CORE_TOKEN_RE,
   expandArmorAbbreviations,
+  expandSoulMagicHeading,
   isSoulCorePluralToken,
 } from '../utils/effectFormatting';
 
@@ -121,7 +122,7 @@ const EFFECT_TOKEN_RE =
 
 export const EffectTextWithSymbols: React.FC<{ text: string }> = ({ text }) => {
   if (!text) return null;
-  const formattedText = expandArmorAbbreviations(text);
+  const formattedText = expandSoulMagicHeading(expandArmorAbbreviations(text));
   const parts = formattedText.split(EFFECT_TOKEN_RE);
 
   return (

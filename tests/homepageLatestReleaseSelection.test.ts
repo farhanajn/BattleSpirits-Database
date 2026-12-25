@@ -431,18 +431,26 @@ function makeCard(
   };
 }
 
-test('Phase E.6-P5.2: 26RSD11 renders set-specific placeholder instead of Petristar or any unrelated card', () => {
+test('Phase E.6-P5.2 / P6.2: 26RSD11 now renders verified 26RSD11-001 hero artwork while metadata-only sets still render placeholder', () => {
   const dec24LocalMs = new Date(2026, 11, 24, 10, 0, 0).getTime();
 
-  // Direct helper check against the full real catalog
+  // Direct helper check against the full real catalog: 26RSD11 now resolves to its own first verified card
   const rsd11Set = REAL_SETS.find((s) => s.setCode === '26RSD11')!;
-  assert.equal(resolveLatestSetFeaturedCard(rsd11Set, REAL_CARDS, REAL_CARDS_BY_ID), null);
+  const rsd11HeroCard = resolveLatestSetFeaturedCard(rsd11Set, REAL_CARDS, REAL_CARDS_BY_ID);
+  assert.ok(rsd11HeroCard, '26RSD11 must resolve to its own verified card');
+  assert.equal(rsd11HeroCard.id, '26rsd11-26rsd11-001');
+  assert.equal(rsd11HeroCard.setCode, '26RSD11');
+  assert.equal(rsd11HeroCard.cardNumber, '26RSD11-001');
+  assert.equal(
+    rsd11HeroCard.artworkImage,
+    'https://www.battlespirits.com/images/cardlist/26RSD11-001.webp?v2'
+  );
 
   // Extract hero section markup when rendering CatalogMenuView for All Formats
   const allHtml = renderToStaticMarkup(
     React.createElement(CatalogMenuView, {
       productSets: REAL_SETS,
-      cards: REAL_CARDS.slice(0, 120),
+      cards: REAL_CARDS,
       cardsById: REAL_CARDS_BY_ID,
       activeDeckQtyMap: {},
       activeFormat: 'All',
@@ -459,15 +467,14 @@ test('Phase E.6-P5.2: 26RSD11 renders set-specific placeholder instead of Petris
   assert.ok(heroMatch, 'Hero section must render');
   const heroHtml = heroMatch[0];
 
-  assert.ok(heroHtml.includes('data-testid="latest-set-hero-placeholder"'), '26RSD11 hero must render placeholder');
+  assert.equal(heroHtml.includes('data-testid="latest-set-hero-placeholder"'), false, '26RSD11 now has verified offline cards so placeholder must not show');
   assert.equal(heroHtml.includes('Petristar'), false, 'Hero must NOT render unrelated Petristar card');
   assert.equal(heroHtml.includes('26RBS01-001'), false, 'Hero must NOT render unrelated 26RBS01-001 card');
-  assert.ok(heroHtml.includes('26RSD11'));
+  assert.ok(heroHtml.includes('26RSD11-001'));
+  assert.ok(heroHtml.includes('https://www.battlespirits.com/images/cardlist/26RSD11-001.webp?v2'));
   assert.ok(heroHtml.includes('Anime Starter: The Great Swordsman of Azure Wind'));
-  assert.ok(heroHtml.includes('Starter Deck'));
+  assert.ok(heroHtml.includes('Standard Format Starter'));
   assert.ok(heroHtml.includes('Dec 19, 2026'));
-  assert.ok(heroHtml.includes('No offline card artwork available yet'));
-  assert.ok(heroHtml.includes('aria-label="Browse 26RSD11: Anime Starter: The Great Swordsman of Azure Wind"'));
 
   // Responsive layout & navigation preserved
   assert.ok(heroHtml.includes('lg:col-span-6'));
@@ -475,7 +482,29 @@ test('Phase E.6-P5.2: 26RSD11 renders set-specific placeholder instead of Petris
   assert.ok(heroHtml.includes('Open 26RSD11 Cards'));
   assert.ok(heroHtml.includes('Search Cards'));
   assert.ok(heroHtml.includes('href="https://battle-spirits.fandom.com/wiki/26RSD11"'));
-  const placeholderMatch = heroHtml.match(/<button[^>]*data-testid="latest-set-hero-placeholder"[\s\S]*?<\/button>/);
+
+  // If no 26RSD11 cards are loaded into the view, placeholder fallback still protects against cross-set artwork
+  const emptyRsd11Html = renderToStaticMarkup(
+    React.createElement(CatalogMenuView, {
+      productSets: REAL_SETS,
+      cards: REAL_CARDS.slice(0, 120),
+      cardsById: {},
+      activeDeckQtyMap: {},
+      activeFormat: 'All',
+      rotationNowMs: dec24LocalMs,
+      onChangeFormat: () => {},
+      onOpenSetInSearch: () => {},
+      onOpenSearch: () => {},
+      onSelectCard: () => {},
+      onAddToDeck: () => {},
+    })
+  );
+  const emptyHero = emptyRsd11Html.match(/<section class="bg-white border border-slate-200 rounded-3xl overflow-hidden">[\s\S]*?<\/section>/)?.[0] || '';
+  assert.ok(emptyHero.includes('data-testid="latest-set-hero-placeholder"'), 'Placeholder must render when set has no available offline cards');
+  assert.equal(emptyHero.includes('Petristar'), false);
+  assert.ok(emptyHero.includes('Starter Deck'));
+  assert.ok(emptyHero.includes('No offline card artwork available yet'));
+  const placeholderMatch = emptyHero.match(/<button[^>]*data-testid="latest-set-hero-placeholder"[\s\S]*?<\/button>/);
   assert.ok(placeholderMatch, 'Placeholder button markup must exist');
   assert.equal(placeholderMatch[0].includes('<img'), false, 'Placeholder must not emit broken/unverified <img> tags');
 });
@@ -685,13 +714,14 @@ test('Phase E.6-P5.4: hero release label follows activeFormat for All, Standard,
       )
     );
 
-  // All Formats -> "Latest Release", 26RSD11, P5.2 placeholder preserved
+  // All Formats -> "Latest Release", 26RSD11, verified 26RSD11-001 artwork (P6.2)
   const allHero = renderFor('All');
   assert.ok(allHero.includes('>Latest Release<'), 'All Formats must display "Latest Release"');
   assert.equal(allHero.includes('Latest Standard Release'), false, 'All Formats must not show Standard label');
   assert.equal(allHero.includes('Latest Eternal Release'), false, 'All Formats must not show Eternal label');
   assert.ok(allHero.includes('Open 26RSD11 Cards'));
-  assert.ok(allHero.includes('data-testid="latest-set-hero-placeholder"'));
+  assert.ok(allHero.includes('26RSD11-001'));
+  assert.equal(allHero.includes('data-testid="latest-set-hero-placeholder"'), false);
 
   // Standard -> "Latest Standard Release", 26RBS03, real card artwork preserved
   const stdHero = renderFor('Standard');

@@ -101,8 +101,8 @@ test('Compression integrity: dist/cards.json.gz matches public/cards.json.gz and
   const decompressed = zlib.gunzipSync(distGz);
   assert.equal(sha256(decompressed), APPROVED_CATALOG_SHA256);
   const parsed = JSON.parse(decompressed.toString('utf8')) as { cards: Array<{ id: string }>; sets: unknown[] };
-  assert.equal(parsed.cards.length, 15_360);
-  assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_360);
+  assert.equal(parsed.cards.length, 15_376);
+  assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_376);
   assert.equal(parsed.sets.length, 329);
 });
 
@@ -134,8 +134,8 @@ test('HTTP GET, HEAD, 304, non-gzip fallback, and Fetch API compatibility on /ca
       const decompressed = zlib.gunzipSync(getRes.body);
       assert.equal(sha256(decompressed), APPROVED_CATALOG_SHA256);
       const parsed = JSON.parse(decompressed.toString('utf8')) as { cards: Array<{ id: string }> };
-      assert.equal(parsed.cards.length, 15_360);
-      assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_360);
+      assert.equal(parsed.cards.length, 15_376);
+      assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_376);
 
       // B. HEAD with Accept-Encoding: gzip
       const headRes = await rawHttpRequest(port, 'HEAD', '/cards.json', {
@@ -170,8 +170,8 @@ test('HTTP GET, HEAD, 304, non-gzip fallback, and Fetch API compatibility on /ca
       const fetchRes = await fetch(`http://127.0.0.1:${port}/cards.json`);
       assert.equal(fetchRes.status, 200);
       const data = (await fetchRes.json()) as { cards: Array<{ id: string }>; sets: unknown[] };
-      assert.equal(data.cards.length, 15_360);
-      assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_360);
+      assert.equal(data.cards.length, 15_376);
+      assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_376);
       assert.equal(data.sets.length, 329);
     }
   );

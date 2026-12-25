@@ -296,9 +296,11 @@ test('real catalog preserves Siegwurm, Flame Tempest, Fruit of Life separately w
   assert.match(sd06016[0].name, /^(?:Burst Wall|Absolute Ice Shield)$/);
 
   // Uncertain groups still surface genuine wording differences cleanly without false merges
-  assert.equal(result.uncertainGroups.length, 20);
+  // (21 includes 26rsd11-26rbs01-107 official JP reprint vs 26rbs01-26rbs01-107 EN original)
+  assert.equal(result.uncertainGroups.length, 21);
   assert.ok(result.uncertainGroups.some((g) => g.name.includes('Haro')));
   assert.ok(result.uncertainGroups.some((g) => g.name.includes('Binding Thorn')));
+  assert.ok(result.uncertainGroups.some((g) => g.name.includes('The Seed-Showering Giant Tree')));
 });
 
 test('filterConsolidatedCatalogCards keeps all printings searchable and auto-selects matching later printings', () => {
