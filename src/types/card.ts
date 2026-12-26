@@ -107,6 +107,7 @@ export interface BattleSpiritsCard {
   }[];
   keywords: string[];
   flavorText: string;
+  jpFlavorText?: string;
   illustrator: string;
   artworkImage: string;
   galleryImages?: CardGalleryImage[];
@@ -129,6 +130,8 @@ export interface BattleSpiritsCard {
     timing: string;
     text: string;
   }[];
+  effectLanguage?: 'en' | 'ja';
+  effectSource?: 'community-wiki' | 'official-bandai-jp' | 'official-en' | 'unknown';
   isWikiLoaded?: boolean;
   createdAt?: string | number;
   importedAt?: string | number;

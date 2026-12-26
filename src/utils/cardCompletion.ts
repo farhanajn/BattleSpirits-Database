@@ -47,6 +47,28 @@ export function hasMeaningfulEffects(
   return sanitizeEffectsArray(effects).length > 0;
 }
 
+const JAPANESE_CHAR_RE = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/;
+
+/**
+ * Returns true when the provided effect entries contain Japanese script and lack
+ * substantive English effect wording (ignoring game tokens like [Soul Core], LV, BP, OC, EX).
+ */
+export function hasJapaneseOnlyEffects(
+  effects?: Array<{ timing?: string; text?: string }> | null
+): boolean {
+  const clean = sanitizeEffectsArray(effects);
+  if (clean.length === 0) return false;
+  const combined = clean.map((e) => `${e.timing} ${e.text}`).join('\n');
+  if (!JAPANESE_CHAR_RE.test(combined)) return false;
+  const stripped = combined
+    .replace(/\[Soul\s*Core\]/gi, '')
+    .replace(/\[(?:Red|Purple|Green|White|Yellow|Blue)\]/gi, '')
+    .replace(/\b(?:Effect|Flash|Main|Burst|Lv|LV|BP|DP|CP|OC|EX|C|SP|SC|BR|RV|BS|SD|CB|BSC|PB|PX|PC|FB)\d*\b/gi, '')
+    .replace(/[^A-Za-z]/g, '');
+  // Require at least 20 ASCII letters outside known tokens to count as substantive English wording
+  return stripped.length < 20;
+}
+
 export function extractArtworkFileParam(artworkImage?: string | null): string {
   const target = parseArtworkTarget(artworkImage);
   return target.kind === 'file' ? target.fileName : '';
@@ -155,17 +177,18 @@ export function evaluateCardCompleteness(
     artworkStatus = card.artworkStatus || 'missing';
   }
 
-  // Effect evaluation
+  // Effect evaluation — Japanese-only fallback text must never be marked verified as English
+  const jpOnlyFallback = hasJapaneseOnlyEffects(cleanEffects);
   let effectStatus: CardEffectStatus;
   let effectVerified = false;
-  if (hasRealEffects) {
+  if (hasRealEffects && !jpOnlyFallback) {
     effectStatus = 'verified';
     effectVerified = true;
+  } else if (jpOnlyFallback || hints?.hasJpEffectOnly || hints?.wikitextEmpty || card.effectStatus === 'unavailable') {
+    effectStatus = 'unavailable';
   } else if (hints?.hasNoPrintedEffectCategory || card.effectStatus === 'no_printed_effect') {
     effectStatus = 'no_printed_effect';
     effectVerified = true;
-  } else if (hints?.hasJpEffectOnly || hints?.wikitextEmpty || card.effectStatus === 'unavailable') {
-    effectStatus = 'unavailable';
   } else if (card.effectStatus === 'failed') {
     effectStatus = 'failed';
   } else {

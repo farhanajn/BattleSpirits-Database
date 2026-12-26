@@ -296,11 +296,21 @@ test('real catalog preserves Siegwurm, Flame Tempest, Fruit of Life separately w
   assert.match(sd06016[0].name, /^(?:Burst Wall|Absolute Ice Shield)$/);
 
   // Uncertain groups still surface genuine wording differences cleanly without false merges
-  // (21 includes 26rsd11-26rbs01-107 official JP reprint vs 26rbs01-26rbs01-107 EN original)
-  assert.equal(result.uncertainGroups.length, 21);
+  // (20 after P6.7.9: 26rsd11-26rbs01-107 now matches 26rbs01-26rbs01-107 in English and consolidates cleanly)
+  assert.equal(result.uncertainGroups.length, 20);
   assert.ok(result.uncertainGroups.some((g) => g.name.includes('Haro')));
   assert.ok(result.uncertainGroups.some((g) => g.name.includes('Binding Thorn')));
-  assert.ok(result.uncertainGroups.some((g) => g.name.includes('The Seed-Showering Giant Tree')));
+  assert.equal(
+    result.uncertainGroups.some((g) => g.name.includes('The Seed-Showering Giant Tree')),
+    false,
+    'The Seed-Showering Giant Tree consolidates cleanly once 26rsd11-26rbs01-107 has recovered English text'
+  );
+  const giantTrees = result.consolidatedCards.filter((c) => c.name === 'The Seed-Showering Giant Tree');
+  assert.equal(giantTrees.length, 1);
+  assert.deepEqual(
+    result.groupByCanonicalId[giantTrees[0].id]?.printings.map((p) => p.setCode),
+    ['26RBS01', '26RSD11']
+  );
 });
 
 test('filterConsolidatedCatalogCards keeps all printings searchable and auto-selects matching later printings', () => {

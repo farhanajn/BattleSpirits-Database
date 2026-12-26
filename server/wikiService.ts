@@ -16,6 +16,7 @@ import type {
 import {
   evaluateCardCompleteness,
   extractArtworkFileParam,
+  hasJapaneseOnlyEffects,
   isLikelyNonCardWikiTitle,
   isPlaceholderArtworkUrl,
   sanitizeEffectsArray,
@@ -1539,9 +1540,15 @@ function parseLevels(raw: string): LevelTier[] | undefined {
   return tiers.length > 0 ? tiers : undefined;
 }
 
-function parseEffects(rawEffect: string): { timing: string; text: string }[] {
+export function parseEffects(rawEffect: string): { timing: string; text: string }[] {
   if (!rawEffect) return [];
-  const normalized = cleanWikitextInline(rawEffect);
+  const normalized = cleanWikitextInline(rawEffect)
+    // Split standalone [Flash] / [Main] (or (Flash) / (Main)) timing headers even when
+    // preceded by a single <br> line break (e.g. Stem Lance: {{Soul Magic|b}}<br>{{tk|Flash}}<br>...).
+    .replace(
+      /\n(?=(?:\[(?:Flash|Main)\]|\((?:Flash|Main)\))\s*(?:\n|$))/gi,
+      '\n\n'
+    );
   const paragraphs = normalized
     .split(/\n{2,}/)
     .map((p) => p.trim())
@@ -1563,6 +1570,45 @@ function parseEffects(rawEffect: string): { timing: string; text: string }[] {
       text: lines[0] || para,
     };
   });
+}
+
+function normalizeSetVariantToken(raw: string): string {
+  return cleanWikitextInline(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Selects a release-specific CardTable field (`artistN` or `enflavorN`) by matching
+ * `fields.setN` against `setCode`. Returns `{ matched: true, value }` when a numbered
+ * set entry matches confidently (even if `value` is empty, so callers do not leak
+ * another release's flavor text onto a reprint), or `{ matched: false, value: '' }`.
+ */
+export function selectVariantFieldBySet(
+  fields: Record<string, string>,
+  setCode: string | undefined,
+  fieldPrefix: 'artist' | 'enflavor'
+): { matched: boolean; value: string; index?: number } {
+  const target = normalizeSetVariantToken(setCode || '');
+  if (!target) return { matched: false, value: '' };
+
+  const setIndices: number[] = [];
+  for (const key of Object.keys(fields)) {
+    const m = key.match(/^set(\d+)$/i);
+    if (m) setIndices.push(Number(m[1]));
+  }
+  setIndices.sort((a, b) => a - b);
+
+  for (const idx of setIndices) {
+    const setRaw = fields[`set${idx}`] || '';
+    if (!setRaw) continue;
+    const setNorm = normalizeSetVariantToken(setRaw);
+    if (setNorm === target) {
+      const value = cleanWikitextInline(fields[`${fieldPrefix}${idx}`] || '').trim();
+      return { matched: true, value, index: idx };
+    }
+  }
+  return { matched: false, value: '' };
 }
 
 // Card artwork filename validation (`isNonCardWikiIcon` & `isCardArtworkFile`) imported from ./wikiCardLookup.ts
@@ -2485,19 +2531,27 @@ export function hydrateCardFromWikitext(
       ? Number(braveBpRaw)
       : undefined;
 
-  const flavorText =
-    cleanWikitextInline(fields.enflavor1 || '') ||
-    cleanWikitextInline(fields.enflavor || '') ||
-    cleanWikitextInline(fields.flavor || '') ||
-    cleanWikitextInline(fields.flavortext || '') ||
-    base.flavorText;
+  const flavorVariant = selectVariantFieldBySet(fields, base.setCode, 'enflavor');
+  const flavorText = flavorVariant.matched
+    ? flavorVariant.value || base.flavorText || ''
+    : cleanWikitextInline(fields.enflavor1 || '') ||
+      cleanWikitextInline(fields.enflavor || '') ||
+      cleanWikitextInline(fields.flavor || '') ||
+      cleanWikitextInline(fields.flavortext || '') ||
+      base.flavorText;
 
-  const illustrator =
-    cleanWikitextInline(fields.artist1 || '') ||
-    cleanWikitextInline(fields.artist || '') ||
-    cleanWikitextInline(fields.illust || '') ||
-    cleanWikitextInline(fields.illustrator || '') ||
-    base.illustrator;
+  const artistVariant = selectVariantFieldBySet(fields, base.setCode, 'artist');
+  const illustrator = artistVariant.matched
+    ? artistVariant.value ||
+      base.illustrator ||
+      cleanWikitextInline(fields.artist || '') ||
+      cleanWikitextInline(fields.illust || '') ||
+      cleanWikitextInline(fields.illustrator || '')
+    : base.illustrator ||
+      cleanWikitextInline(fields.artist1 || '') ||
+      cleanWikitextInline(fields.artist || '') ||
+      cleanWikitextInline(fields.illust || '') ||
+      cleanWikitextInline(fields.illustrator || '');
 
   const blockVal =
     cleanWikitextInline(fields.block1 || '') ||
@@ -2705,6 +2759,17 @@ export function hydrateCardFromWikitext(
     Boolean(jpEffectText) &&
     !hasNoPrintedEffectCategory;
 
+  const hasJpOnlyEffects =
+    effects.length > 0 && hasJapaneseOnlyEffects(effects);
+  const effectLanguage: BattleSpiritsCard['effectLanguage'] =
+    effects.length > 0 ? (hasJpOnlyEffects ? 'ja' : 'en') : base.effectLanguage;
+  const effectSource: BattleSpiritsCard['effectSource'] =
+    effects.length > 0
+      ? hasJpOnlyEffects
+        ? 'official-bandai-jp'
+        : 'community-wiki'
+      : base.effectSource;
+
   const hydratedDraft: BattleSpiritsCard = {
     ...base,
     name: resolvedName,
@@ -2725,6 +2790,9 @@ export function hydrateCardFromWikitext(
     braveCondition: braveCond,
     summonCondition: summonCond,
     effects,
+    jpEffects: base.jpEffects,
+    effectLanguage,
+    effectSource,
     keywords: Array.from(new Set([...keywordsRaw, ...(base.keywords || [])])),
     flavorText,
     illustrator,

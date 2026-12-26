@@ -539,6 +539,7 @@ test('Real catalog SSR regression: all 45 Soul Magic records render cleanly with
     setCode: string;
     color: string;
     effects?: Array<{ timing?: string; text?: string }>;
+    jpEffects?: Array<{ timing?: string; text?: string }>;
   }>();
 
   const repIds = ['26rbs01-26rbs01-124', '26rdb01-26rdb01-062', 'bs75-26rsd06-013'];
@@ -554,7 +555,7 @@ test('Real catalog SSR regression: all 45 Soul Magic records render cleanly with
     assert.equal(/Soul Magic\s+b(?:\b|$)/i.test(html), false, `Raw "Soul Magic b" leaked for ${id}`);
   }
 
-  // All 43 English-source Soul Magic records must use structured headings with zero raw single-letter headings
+  // All 45 English-source Soul Magic records must use structured headings with zero raw single-letter headings
   const colorIcon: Record<string, string> = {
     Red: 'red.png',
     Purple: 'purple.png',
@@ -643,19 +644,19 @@ test('Real catalog SSR regression: all 45 Soul Magic records render cleanly with
   );
   assert.equal(
     checkedEnglish,
-    43,
-    `Expected 43 structured English Soul Magic headings, got ${checkedEnglish}`
+    48,
+    `Expected 48 structured English Soul Magic headings, got ${checkedEnglish}`
   );
 
-  // Two Japanese-source 26RSD11 records preserve their stored JP heading & body Soul Core icon when unhydrated
+  // Two recovered 26RSD11 records preserve their stored JP heading & body Soul Core icon in jpEffects
   for (const jpId of ['26rsd11-26rsd11-012', '26rsd11-26rsd06-013']) {
     const card = cards.find((c) => c.id === jpId);
     assert.ok(card, `Expected ${jpId} in canonical catalog`);
     const headingHtml = renderToStaticMarkup(
-      React.createElement(EffectTextWithSymbols, { text: card.effects?.[0]?.timing || '' })
+      React.createElement(EffectTextWithSymbols, { text: card.jpEffects?.[0]?.timing || '' })
     );
     const bodyHtml = renderToStaticMarkup(
-      React.createElement(EffectTextWithSymbols, { text: card.effects?.[0]?.text || '' })
+      React.createElement(EffectTextWithSymbols, { text: card.jpEffects?.[0]?.text || '' })
     );
     assert.equal(headingHtml, '《ソウルマジック：青》');
     assert.equal(countSoulCoreIcons(headingHtml), 0);

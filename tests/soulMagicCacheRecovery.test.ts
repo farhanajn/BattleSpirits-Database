@@ -196,16 +196,21 @@ test('6, 7 & 8. Recovery replaces stale entries cleanly with no duplicates while
 
 test('9. Stale incoming hydration or failed fetch never destroys bundled Japanese catalog records', () => {
   const cards = loadCanonicalCards();
-  const bundledLeaves = cards.find((c) => c.id === '26rsd11-26rsd11-012')!;
+  const baseLeaves = cards.find((c) => c.id === '26rsd11-26rsd11-012')!;
+  const bundledJpLeaves: BattleSpiritsCard = {
+    ...baseLeaves,
+    isWikiLoaded: false,
+    effects: baseLeaves.jpEffects ? baseLeaves.jpEffects.map((e) => ({ ...e })) : [],
+  };
   const staleLeaves = makeLeavesDaggerStale('effectText');
 
   // Even without preferExisting, stale incoming isWikiLoaded: true must NOT override bundled JP record
   const merged = mergeCardsIntoMap(
-    { [bundledLeaves.id]: bundledLeaves },
+    { [bundledJpLeaves.id]: bundledJpLeaves },
     [staleLeaves],
     { preserveSetCode: true }
   ).next;
-  const result = merged[bundledLeaves.id];
+  const result = merged[bundledJpLeaves.id];
   assert.equal(result.isWikiLoaded, false, 'Must not pin isWikiLoaded=true from stale response');
   assert.equal(result.effects[0].timing, '《ソウルマジック：青》');
   assert.equal(result.effects[0].text, '自分の青シンボルがあれば[Soul Core]だけで使用できる。');
@@ -217,14 +222,19 @@ test('10. Unrelated cached records and saved decks are preserved without databas
   assert.equal(/deleteDatabase|objectStore\.clear|store\.clear/i.test(storeSrc), false);
 
   const cards = loadCanonicalCards();
-  const bundledLeaves = cards.find((c) => c.id === '26rsd11-26rsd11-012')!;
+  const baseLeaves = cards.find((c) => c.id === '26rsd11-26rsd11-012')!;
+  const bundledJpLeaves: BattleSpiritsCard = {
+    ...baseLeaves,
+    isWikiLoaded: false,
+    effects: baseLeaves.jpEffects ? baseLeaves.jpEffects.map((e) => ({ ...e })) : [],
+  };
   const unrelatedCard: BattleSpiritsCard = {
     ...cards.find((c) => c.id === '26rbs01-26rbs01-111')!,
     isWikiLoaded: true,
     flavorText: 'Keep me cached',
   };
   const staleLeaves = makeLeavesDaggerStale('effectText');
-  const prev = { [bundledLeaves.id]: bundledLeaves };
+  const prev = { [bundledJpLeaves.id]: bundledJpLeaves };
   const merged = mergeCardsIntoMap(prev, [staleLeaves, unrelatedCard], {
     preferExisting: true,
   }).next;
@@ -234,10 +244,10 @@ test('10. Unrelated cached records and saved decks are preserved without databas
   assert.equal(merged[unrelatedCard.id].isWikiLoaded, true);
   assert.equal(isStaleSoulMagicHydration(merged[unrelatedCard.id]), false);
   // Stale Leaves Dagger rejected so bundled JP stays intact
-  assert.equal(merged[bundledLeaves.id].effects[0].timing, '《ソウルマジック：青》');
+  assert.equal(merged[bundledJpLeaves.id].effects[0].timing, '《ソウルマジック：青》');
 });
 
-test('11 & 12. All 43 corrected English Soul Magic records and both Japanese 26RSD11 records remain complete and not flagged stale', () => {
+test('11 & 12. All 45 English Soul Magic records (incl. recovered 26RSD11) remain complete and preserve JP originals', () => {
   const cards = loadCanonicalCards();
   let enCount = 0;
   for (const c of cards) {
@@ -250,19 +260,22 @@ test('11 & 12. All 43 corrected English Soul Magic records and both Japanese 26R
       );
     }
   }
-  assert.equal(enCount, 43);
+  assert.equal(enCount, 48);
 
   for (const jpId of ['26rsd11-26rsd11-012', '26rsd11-26rsd06-013']) {
-    const jp = cards.find((c) => c.id === jpId)!;
-    assert.equal(jp.effects[0].timing, '《ソウルマジック：青》');
-    assert.equal(jp.effects[0].text, '自分の青シンボルがあれば[Soul Core]だけで使用できる。');
-    assert.equal(isStaleSoulMagicHydration(jp), false);
+    const recovered = cards.find((c) => c.id === jpId)!;
+    assert.equal(recovered.effects[0].timing, 'Soul Magic: Blue');
+    assert.equal(recovered.effects[0].text, REMINDER_BLUE);
+    assert.equal(recovered.jpEffects?.[0]?.timing, '《ソウルマジック：青》');
+    assert.equal(recovered.jpEffects?.[0]?.text, '自分の青シンボルがあれば[Soul Core]だけで使用できる。');
+    assert.equal(isStaleSoulMagicHydration(recovered), false);
   }
 });
 
-test('Normal and comparison views share the corrected activeSelectedCard / EffectTextWithSymbols path', () => {
+test('Normal and comparison views share the corrected requestCardHydration / EffectTextWithSymbols path', () => {
   const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
-  assert.ok(appSrc.includes('shouldHydrateCardDetail(activeSelectedCard)'));
+  assert.ok(appSrc.includes('requestCardHydration(activeSelectedCard)'));
+  assert.ok(appSrc.includes('shouldHydrateCardDetail(targetCard)'));
   assert.ok(appSrc.includes('isStaleSoulMagicHydration(card)'));
 
   const detailSrc = fs.readFileSync('src/components/CardDetailSheet.tsx', 'utf8');

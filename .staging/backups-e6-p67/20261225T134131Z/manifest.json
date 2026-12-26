@@ -1,0 +1,47 @@
+{
+  "phase": "E.6-P6.7",
+  "timestampUtc": "20261225T134131Z",
+  "baseline": {
+    "recordCount": 15438,
+    "uniqueIds": 15438,
+    "setCount": 329,
+    "decompressedBytes": 35350115,
+    "decompressedSha256": "a755a08d6e171d4ee7cd30db1f3f342d2ebb65e9dbc76521ef87a075bbe1ee4a",
+    "gzipBytes": 4499828,
+    "gzipSha256": "eb3956cea36d2bab14464ff34f41a9621f98e61c53dd9a7304b3a6f1a70ab284",
+    "metaSha256": "3fecec699586425c6eae87e3f16e9cb0c76e9ac71cc44e8b50a041e8bd59dff9",
+    "publicCardsJsonSha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249"
+  },
+  "files": [
+    {
+      "file": "public__cards.json.gz",
+      "bytes": 4499828,
+      "sha256": "eb3956cea36d2bab14464ff34f41a9621f98e61c53dd9a7304b3a6f1a70ab284"
+    },
+    {
+      "file": "public__cards.json.gz.meta.json",
+      "bytes": 425,
+      "sha256": "3fecec699586425c6eae87e3f16e9cb0c76e9ac71cc44e8b50a041e8bd59dff9"
+    },
+    {
+      "file": "scripts__build-compressed-catalog.mjs",
+      "bytes": 9426,
+      "sha256": "7fd4f3bf15cfa457e800206811c290f85b30ca2ea9ffbd69b6473c559d9f7c05"
+    },
+    {
+      "file": "server__catalogDelivery.ts",
+      "bytes": 11313,
+      "sha256": "4f7e3fa3f28f2448badcfec9543eea28d893c2ba50d9c46f5a501c8310b0af4c"
+    },
+    {
+      "file": "tests__compressedCatalogDelivery.test.ts",
+      "bytes": 10500,
+      "sha256": "91ddbb3a48bd5a7b6561e181de35717d42b2771bdf4ddbc7be751019e045278b"
+    },
+    {
+      "file": "tests__unifiedSearch.test.ts",
+      "bytes": 15631,
+      "sha256": "ceae4dcfedf86d5fd5a31dea61f3e62c7f6fe04c55dd9ba02c63440a0f20c977"
+    }
+  ]
+}

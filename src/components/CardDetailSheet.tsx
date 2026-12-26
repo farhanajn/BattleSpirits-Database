@@ -41,7 +41,7 @@ import {
   isTokenCard,
   type TenseiSide,
 } from '../utils/cardRules';
-import { isPlaceholderArtworkUrl } from '../utils/cardCompletion';
+import { hasJapaneseOnlyEffects, isPlaceholderArtworkUrl } from '../utils/cardCompletion';
 import { isNonCardArtworkUrlOrFile } from '../utils/wikiImageClient';
 import {
   CardShareImageResult,
@@ -62,7 +62,20 @@ interface CardDetailSheetProps {
   activeDeckFormat: GameFormat;
   onClose: () => void;
   onSelectCard?: (card: BattleSpiritsCard) => void;
+  onRequestHydrateCard?: (card: BattleSpiritsCard) => void;
   onUpdateDeckQty: (cardId: string, delta: number) => void;
+}
+
+function getEffectsSectionHeading(c: BattleSpiritsCard): string {
+  if (!Array.isArray(c.effects) || c.effects.length === 0) {
+    return 'English Card Effects';
+  }
+  if (hasJapaneseOnlyEffects(c.effects)) {
+    return !c.isWikiLoaded
+      ? 'Card Effects (Japanese Original · English Translation Pending)'
+      : 'Card Effects (Japanese Original)';
+  }
+  return 'English Card Effects';
 }
 
 function getMinCost(c: BattleSpiritsCard): number {
@@ -90,6 +103,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
   activeDeckFormat,
   onClose,
   onSelectCard,
+  onRequestHydrateCard,
   onUpdateDeckQty,
 }) => {
   const [openRulingIdx, setOpenRulingIdx] = useState<number | null>(0);
@@ -221,6 +235,12 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
       (compareAdHocCard?.id === compareCardId ? compareAdHocCard : null)
     );
   }, [allCards, compareCardId, compareAdHocCard]);
+
+  // Trigger deduplicated live Wiki hydration for the right-hand compared card as well
+  useEffect(() => {
+    if (!compareMode || !compareCard || !onRequestHydrateCard) return;
+    onRequestHydrateCard(compareCard);
+  }, [compareMode, compareCard, onRequestHydrateCard]);
 
   const compareCandidates = useMemo(() => {
     if (!card) return [];
@@ -1084,7 +1104,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
         {/* English Card Effects Side-by-Side */}
         <section>
           <h3 className="text-xs font-semibold text-slate-500 mb-2">
-            English Card Effects
+            Card Effects
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {[
@@ -1092,8 +1112,11 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
               { c: right, m: rightMeta },
             ].map(({ c, m }, colIdx) => (
               <div key={`eff-col-${colIdx}-${c.id}`} className="space-y-2">
-                <div className="text-xs font-bold text-slate-800 truncate pb-1 border-b border-slate-200">
-                  {c.name}
+                <div className="flex flex-wrap items-center justify-between gap-1 pb-1 border-b border-slate-200">
+                  <span className="text-xs font-bold text-slate-800 truncate">{c.name}</span>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {getEffectsSectionHeading(c)}
+                  </span>
                 </div>
                 {c.effects.length > 0 ? (
                   c.effects.map((eff, idx) => (
@@ -2119,7 +2142,7 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
 
               <div>
                 <h3 className="text-xs font-semibold text-slate-500 mb-2">
-                  English Card Effects
+                  {getEffectsSectionHeading(card)}
                 </h3>
                 {card.effects.length > 0 ? (
                   <div className="space-y-2.5">
@@ -2155,6 +2178,11 @@ export const CardDetailSheet: React.FC<CardDetailSheetProps> = ({
                   {card.flavorText && (
                     <p className="text-xs italic text-slate-500 leading-relaxed">
                       &ldquo;{card.flavorText}&rdquo;
+                    </p>
+                  )}
+                  {card.jpFlavorText && card.jpFlavorText !== card.flavorText && (
+                    <p className="mt-0.5 text-[11px] text-slate-400 leading-relaxed">
+                      JP: {card.jpFlavorText}
                     </p>
                   )}
                   {card.illustrator && (

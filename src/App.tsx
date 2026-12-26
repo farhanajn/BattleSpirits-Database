@@ -139,6 +139,7 @@ import {
 import {
   evaluateCardCompleteness,
   extractArtworkFileParam,
+  hasJapaneseOnlyEffects,
   isPlaceholderArtworkUrl,
   sanitizeEffectsArray,
 } from './utils/cardCompletion';
@@ -631,11 +632,20 @@ export function mergeCardsIntoMap(
         c.completionStatus === 'complete' &&
         !incomingIsStaleSoulMagic
     );
+    const existingHasEnglishWiki = Boolean(
+      existing?.isWikiLoaded &&
+        !existingIsStaleSoulMagic &&
+        !hasJapaneseOnlyEffects(existing.effects)
+    );
+    const incomingIsUnhydratedJp = Boolean(
+      !c.isWikiLoaded && hasJapaneseOnlyEffects(c.effects)
+    );
     const useExistingAsPrimary = Boolean(
       existing &&
         !incomingRepairedNewer &&
         !incomingFixesStaleExisting &&
         (incomingIsStaleSoulMagic ||
+          (incomingIsUnhydratedJp && existingHasEnglishWiki) ||
           (options?.preferExisting &&
             !incomingHydratesExisting &&
             !incomingCompletesExisting))
@@ -782,13 +792,15 @@ export function mergeCardsIntoMap(
         : primary.artworkStatus ?? secondary?.artworkStatus,
       effectStatus:
         mergedEffects.length > 0
-          ? 'verified'
+          ? hasJapaneseOnlyEffects(mergedEffects)
+            ? 'unavailable'
+            : 'verified'
           : primary.effectStatus === 'no_printed_effect' ||
             secondary?.effectStatus === 'no_printed_effect'
           ? 'no_printed_effect'
           : primary.effectStatus ?? secondary?.effectStatus,
       effectVerified:
-        mergedEffects.length > 0 ||
+        (mergedEffects.length > 0 && !hasJapaneseOnlyEffects(mergedEffects)) ||
         primary.effectStatus === 'no_printed_effect' ||
         secondary?.effectStatus === 'no_printed_effect',
       createdAt: primary.createdAt ?? secondary?.createdAt,
@@ -2399,53 +2411,54 @@ export default function App({
     [selectedCard, cardsMap]
   );
 
-  // Non-destructive live hydration when inspecting an unhydrated, incomplete, or stale card
+  // Non-destructive live hydration shared between primary card detail and compare right-hand card
   const hydratedDetailAttemptedRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!activeSelectedCard || typeof window === 'undefined' || navigator.onLine === false) return;
-    const needsHydration = shouldHydrateCardDetail(activeSelectedCard);
-    if (!needsHydration) return;
-    if (hydratedDetailAttemptedRef.current.has(activeSelectedCard.id)) return;
-    hydratedDetailAttemptedRef.current.add(activeSelectedCard.id);
+  const requestCardHydration = useCallback(
+    (targetCard: BattleSpiritsCard) => {
+      if (typeof window === 'undefined' || navigator.onLine === false) return;
+      if (!shouldHydrateCardDetail(targetCard)) return;
+      if (hydratedDetailAttemptedRef.current.has(targetCard.id)) return;
+      hydratedDetailAttemptedRef.current.add(targetCard.id);
 
-    const targetCard = activeSelectedCard;
-    const lookupTitle = (targetCard.wikiTitle || targetCard.name || '').trim();
-    if (!lookupTitle) return;
+      const lookupTitle = (targetCard.wikiTitle || targetCard.name || '').trim();
+      if (!lookupTitle) return;
 
-    let cancelled = false;
-    const qs = new URLSearchParams({ title: lookupTitle });
-    if (targetCard.name) qs.set('name', targetCard.name);
-    if (targetCard.cardNumber) qs.set('cardNumber', targetCard.cardNumber);
-    if (targetCard.setCode) qs.set('setCode', targetCard.setCode);
-    if (targetCard.setName) qs.set('setName', targetCard.setName);
-    if (targetCard.isRevival !== undefined) {
-      qs.set('isRevival', String(Boolean(targetCard.isRevival)));
-    }
+      const qs = new URLSearchParams({ title: lookupTitle });
+      if (targetCard.name) qs.set('name', targetCard.name);
+      if (targetCard.cardNumber) qs.set('cardNumber', targetCard.cardNumber);
+      if (targetCard.setCode) qs.set('setCode', targetCard.setCode);
+      if (targetCard.setName) qs.set('setName', targetCard.setName);
+      if (targetCard.isRevival !== undefined) {
+        qs.set('isRevival', String(Boolean(targetCard.isRevival)));
+      }
 
-    fetch(`/api/wiki/card?${qs.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { card?: BattleSpiritsCard } | null) => {
-        if (cancelled || !payload?.card || !payload.card.isWikiLoaded) return;
-        const hydratedCard: BattleSpiritsCard = {
-          ...payload.card,
-          id: targetCard.id,
-        };
-        setCardsMap((prev) => {
-          const { next } = mergeCardsIntoMap(prev, [hydratedCard], {
-            banList,
-            preserveSetCode: true,
+      fetch(`/api/wiki/card?${qs.toString()}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { card?: BattleSpiritsCard } | null) => {
+          if (!payload?.card || !payload.card.isWikiLoaded) return;
+          const hydratedCard: BattleSpiritsCard = {
+            ...payload.card,
+            id: targetCard.id,
+          };
+          setCardsMap((prev) => {
+            const { next } = mergeCardsIntoMap(prev, [hydratedCard], {
+              banList,
+              preserveSetCode: true,
+            });
+            return next;
           });
-          return next;
+        })
+        .catch(() => {
+          // Non-fatal on offline / unreachable Wiki
         });
-      })
-      .catch(() => {
-        // Non-fatal on offline / unreachable Wiki
-      });
+    },
+    [banList]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSelectedCard, banList]);
+  useEffect(() => {
+    if (!activeSelectedCard) return;
+    requestCardHydration(activeSelectedCard);
+  }, [activeSelectedCard, requestCardHydration]);
 
   // Persist all hydrated or fetched card metadata into IndexedDB (debounced) so offline browsing & card details stay complete
   useEffect(() => {
@@ -4464,6 +4477,7 @@ export default function App({
             activeDeckFormat={activeDeckFormat}
             onClose={() => setSelectedCard(null)}
             onSelectCard={setSelectedCard}
+            onRequestHydrateCard={requestCardHydration}
             onUpdateDeckQty={handleUpdateDeckQty}
           />
         </Suspense>
