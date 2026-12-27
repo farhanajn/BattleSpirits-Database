@@ -566,9 +566,19 @@ describe('Wiki Catalog Discovery, Comparison, and Safe Import', () => {
 
   it('normalizes PX/promo rarity and sub-series dynamically including future PX27+ and extracts promo hub sections', () => {
     assert.equal(normalizeRarity('PX'), 'P');
+    assert.equal(normalizeRarity('PC'), 'P');
+    assert.equal(normalizeRarity('pc'), 'P');
     assert.equal(normalizeRarity('SJ'), 'P');
     assert.equal(normalizeRarity('LM'), 'P');
     assert.equal(normalizeRarity('GX'), 'P');
+    assert.equal(normalizeRarity('Campaign Promo'), 'P');
+    assert.equal(normalizeRarity('X-Rare'), 'X');
+    assert.equal(normalizeRarity('Contract X-Rare'), 'CX');
+    assert.equal(normalizeRarity('XX'), 'XX');
+    assert.equal(normalizeRarity('Master Rare'), 'M');
+    assert.equal(normalizeRarity('Rare'), 'R');
+    assert.equal(normalizeRarity('Uncommon'), 'U');
+    assert.equal(normalizeRarity('Common'), 'C');
 
     assert.equal(resolvePromoSubSeriesSetCode('PX25-01', '', 'PROMO-PX'), 'PX25');
     assert.equal(resolvePromoSubSeriesSetCode('PX26-01', '', 'PROMO-PX'), 'PX26');

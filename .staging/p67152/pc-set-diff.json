@@ -1,0 +1,638 @@
+[
+  {
+    "setCode": "PC01",
+    "before": {
+      "setCode": "PC01",
+      "wikiTitle": "PC01",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Ian",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Ian (PC01) — Retail Premium Card Set.",
+      "featuredCardId": "pc01-pc01-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC01"
+    },
+    "after": {
+      "setCode": "PC01",
+      "wikiTitle": "PC01",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Ian",
+      "jpName": "バトスピプレミアムカードセット イアン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Jun 25, 2022",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Ian (PC01) — Retail Premium Card Set.",
+      "featuredCardId": "pc01-pc01-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC01"
+    }
+  },
+  {
+    "setCode": "PC02",
+    "before": {
+      "setCode": "PC02",
+      "wikiTitle": "PC02",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Chocola",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Chocola (PC02) — Retail Premium Card Set.",
+      "featuredCardId": "pc02-pc02-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC02"
+    },
+    "after": {
+      "setCode": "PC02",
+      "wikiTitle": "PC02",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Chocola",
+      "jpName": "バトスピプレミアムカードセット ショコラ",
+      "productType": "Premium Card Set",
+      "releaseDate": "Jun 25, 2022",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Chocola (PC02) — Retail Premium Card Set.",
+      "featuredCardId": "pc02-pc02-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC02"
+    }
+  },
+  {
+    "setCode": "PC03",
+    "before": {
+      "setCode": "PC03",
+      "wikiTitle": "PC03",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Shin Ultraman",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Shin Ultraman (PC03) — Retail Premium Card Set.",
+      "featuredCardId": "pc03-pc03-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC03"
+    },
+    "after": {
+      "setCode": "PC03",
+      "wikiTitle": "PC03",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Shin Ultraman",
+      "jpName": "バトスピプレミアムカードセット シン・ウルトラマン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Sep 10, 2022",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Shin Ultraman (PC03) — Retail Premium Card Set.",
+      "featuredCardId": "pc03-pc03-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC03"
+    }
+  },
+  {
+    "setCode": "PC04",
+    "before": {
+      "setCode": "PC04",
+      "wikiTitle": "PC04",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Ultraman: The New Light",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Ultraman: The New Light (PC04) — Retail Premium Card Set.",
+      "featuredCardId": "pc04-pc04-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC04"
+    },
+    "after": {
+      "setCode": "PC04",
+      "wikiTitle": "PC04",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Ultraman: The New Light",
+      "jpName": "バトスピプレミアムカードセット ウルトラマン 新たな光",
+      "productType": "Premium Card Set",
+      "releaseDate": "Jul 15, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Ultraman: The New Light (PC04) — Retail Premium Card Set.",
+      "featuredCardId": "pc04-pc04-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC04"
+    }
+  },
+  {
+    "setCode": "PC05",
+    "before": {
+      "setCode": "PC05",
+      "wikiTitle": "PC05",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Evangelion: The Intertwining Thoughts",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Evangelion: The Intertwining Thoughts (PC05) — Retail Premium Card Set.",
+      "featuredCardId": "pc05-pc05-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC05"
+    },
+    "after": {
+      "setCode": "PC05",
+      "wikiTitle": "PC05",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Evangelion: The Intertwining Thoughts",
+      "jpName": "バトスピプレミアムカードセット エヴァンゲリオン 紡がれる想い",
+      "productType": "Premium Card Set",
+      "releaseDate": "Jul 29, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Evangelion: The Intertwining Thoughts (PC05) — Retail Premium Card Set.",
+      "featuredCardId": "pc05-pc05-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC05"
+    }
+  },
+  {
+    "setCode": "PC06",
+    "before": {
+      "setCode": "PC06",
+      "wikiTitle": "PC06",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Battle Spirits Shounen Toppa Bashin",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Battle Spirits Shounen Toppa Bashin (PC06) — Retail Premium Card Set.",
+      "featuredCardId": "pc06-pc06-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC06"
+    },
+    "after": {
+      "setCode": "PC06",
+      "wikiTitle": "PC06",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Battle Spirits Shounen Toppa Bashin",
+      "jpName": "バトスピプレミアムカードセット バトルスピリッツ 少年突破バシン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Sep 23, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Battle Spirits Shounen Toppa Bashin (PC06) — Retail Premium Card Set.",
+      "featuredCardId": "pc06-pc06-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC06"
+    }
+  },
+  {
+    "setCode": "PC07",
+    "before": {
+      "setCode": "PC07",
+      "wikiTitle": "PC07",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Saikyo Ginga Ultimate ~Battle Spirits~",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Saikyo Ginga Ultimate ~Battle Spirits~ (PC07) — Retail Premium Card Set.",
+      "featuredCardId": "pc07-pc07-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC07"
+    },
+    "after": {
+      "setCode": "PC07",
+      "wikiTitle": "PC07",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Saikyo Ginga Ultimate ~Battle Spirits~",
+      "jpName": "バトスピプレミアムカードセット 最強銀河 究極(アルティメット)ゼロ ～バトルスピリッツ～",
+      "productType": "Premium Card Set",
+      "releaseDate": "Sep 23, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Saikyo Ginga Ultimate ~Battle Spirits~ (PC07) — Retail Premium Card Set.",
+      "featuredCardId": "pc07-pc07-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC07"
+    }
+  },
+  {
+    "setCode": "PC08",
+    "before": {
+      "setCode": "PC08",
+      "wikiTitle": "PC08",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Aikatsu! Soleil & Powapowa-Puririn",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Aikatsu! Soleil & Powapowa-Puririn (PC08) — Retail Premium Card Set.",
+      "featuredCardId": "pc08-pc08-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC08"
+    },
+    "after": {
+      "setCode": "PC08",
+      "wikiTitle": "PC08",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Aikatsu! Soleil & Powapowa-Puririn",
+      "jpName": "バトスピプレミアムカードセット アイカツ！ ソレイユ＆ぽわぽわプリリン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Oct 14, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Aikatsu! Soleil & Powapowa-Puririn (PC08) — Retail Premium Card Set.",
+      "featuredCardId": "pc08-pc08-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC08"
+    }
+  },
+  {
+    "setCode": "PC09",
+    "before": {
+      "setCode": "PC09",
+      "wikiTitle": "PC09",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Aikatsu! Luminas & Tristar",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Aikatsu! Luminas & Tristar (PC09) — Retail Premium Card Set.",
+      "featuredCardId": "pc09-pc09-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC09"
+    },
+    "after": {
+      "setCode": "PC09",
+      "wikiTitle": "PC09",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set Aikatsu! Luminas & Tristar",
+      "jpName": "バトスピプレミアムカードセット アイカツ！ ルミナス＆トライスター",
+      "productType": "Premium Card Set",
+      "releaseDate": "Oct 14, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set Aikatsu! Luminas & Tristar (PC09) — Retail Premium Card Set.",
+      "featuredCardId": "pc09-pc09-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC09"
+    }
+  },
+  {
+    "setCode": "PC10",
+    "before": {
+      "setCode": "PC10",
+      "wikiTitle": "PC10",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set TIGER＆BUNNY: Unstoppable Hero",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set TIGER＆BUNNY: Unstoppable Hero (PC10) — Retail Premium Card Set.",
+      "featuredCardId": "pc10-pc10-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC10"
+    },
+    "after": {
+      "setCode": "PC10",
+      "wikiTitle": "PC10",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set TIGER & BUNNY: Unstoppable Hero",
+      "jpName": "バトスピプレミアムカードセット TIGER & BUNNY UNSTOPPABLE HERO",
+      "productType": "Premium Card Set",
+      "releaseDate": "Oct 14, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set TIGER & BUNNY: Unstoppable Hero (PC10) — Retail Premium Card Set.",
+      "featuredCardId": "pc10-pc10-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC10"
+    }
+  },
+  {
+    "setCode": "PC11",
+    "before": {
+      "setCode": "PC11",
+      "wikiTitle": "PC11",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: GODZILLA V",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: GODZILLA V (PC11) — Retail Premium Card Set.",
+      "featuredCardId": "pc11-pc11-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC11"
+    },
+    "after": {
+      "setCode": "PC11",
+      "wikiTitle": "PC11",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: GODZILLA V.S. EVANGELION",
+      "jpName": "バトスピプレミアムカードセットゴジラ対エヴァンゲリオン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Dec 23, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: GODZILLA V.S. EVANGELION (PC11) — Retail Premium Card Set.",
+      "featuredCardId": "pc11-pc11-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC11"
+    }
+  },
+  {
+    "setCode": "PC12",
+    "before": {
+      "setCode": "PC12",
+      "wikiTitle": "PC12",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Neon Genesis EVANGELION",
+      "jpName": "",
+      "productType": "Premium Card Set",
+      "releaseDate": "Premium Card Set",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Neon Genesis EVANGELION (PC12) — Retail Premium Card Set.",
+      "featuredCardId": "pc12-pc12-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 0,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC12"
+    },
+    "after": {
+      "setCode": "PC12",
+      "wikiTitle": "PC12",
+      "category": "Premium Card Set",
+      "name": "Battle Spirits Premium Card Set: Neon Genesis EVANGELION",
+      "jpName": "バトスピプレミアムカードセット新世紀エヴァンゲリオン",
+      "productType": "Premium Card Set",
+      "releaseDate": "Dec 23, 2023",
+      "formats": [
+        "Eternal"
+      ],
+      "blockLabel": "Premium Card Set (PC01–PC12)",
+      "tagline": "Battle Spirits Premium Card Set: Neon Genesis EVANGELION (PC12) — Retail Premium Card Set.",
+      "featuredCardId": "pc12-pc12-001",
+      "colors": [
+        "Red",
+        "Purple",
+        "White",
+        "Yellow",
+        "Green",
+        "Blue"
+      ],
+      "totalCardsInSet": 8,
+      "wikiUrl": "https://battle-spirits.fandom.com/wiki/PC12"
+    }
+  }
+]

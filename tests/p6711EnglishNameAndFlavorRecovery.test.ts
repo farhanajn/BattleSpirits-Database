@@ -165,13 +165,13 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
 
 test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero unintended changes', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_535);
-  assert.equal(currentById.size, 15_535);
+  assert.equal(currentCatalog.cards.length, 15_615);
+  assert.equal(currentById.size, 15_615);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_631_748);
+  assert.equal(currentLoaded.raw.length, 35_871_898);
   assert.equal(
     sha256(currentLoaded.raw),
-    '9c5520539d40eac572f3bbfa495c352ce55693cf0d18982021d3f9ec6800892c'
+    'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef'
   );
 
   let nameChanged = 0;
@@ -182,7 +182,9 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
     const prev = backupById.get(card.id);
     if (!prev) {
       assert.ok(
-        card.setCode === '26RCB02' || card.setCode === '26RSD12',
+        card.setCode === '26RCB02' ||
+          card.setCode === '26RSD12' ||
+          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode),
         `Unexpected added ID outside P6.7.14.2 scope: ${card.id}`
       );
       continue;
@@ -236,7 +238,7 @@ test('P6.7.11 preserves P6.7.9 106 recovered English-effect cards and P6.3.9 cac
   );
   const baselineRecovered = recovered.filter((c) => backupById.has(c.id));
   assert.equal(baselineRecovered.length, 106);
-  assert.equal(recovered.length, 175);
+  assert.equal(recovered.length, 255);
 
   const storeSrc = fs.readFileSync(path.resolve('src/utils/offlineCardStore.ts'), 'utf8');
   assert.ok(storeSrc.includes('isStaleSoulMagicHydration'));
@@ -269,8 +271,8 @@ test('P6.7.11 updated English names and preserved Japanese names are searchable 
 test('P6.7.11 reprint consolidation preserves group count and separates unrelated cards', () => {
   assert.equal(
     consolidated.consolidatedCards.length,
-    backupConsolidated.consolidatedCards.length + 69,
-    'Consolidated card count must increase by exactly 69 newly imported native cards'
+    backupConsolidated.consolidatedCards.length + 69 + 80,
+    'Consolidated card count must increase by exactly 69 Aikatsu! + 80 PC newly imported native cards'
   );
   assert.equal(
     consolidated.stats.confirmedGroupCount,

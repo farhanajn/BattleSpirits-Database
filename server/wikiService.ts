@@ -1215,6 +1215,7 @@ export function normalizeRarity(raw: string): CardRarity {
   if (
     lower.includes('promo') ||
     lower === 'p' ||
+    lower === 'pc' ||
     lower === 'px' ||
     lower === 'lm' ||
     lower === 'sj' ||

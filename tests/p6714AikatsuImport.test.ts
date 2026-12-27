@@ -62,11 +62,11 @@ test('P6.7.14.2 imports exactly 54 26RCB02 + 15 26RSD12 native cards with zero b
   const cur = loadGz(CATALOG_GZ);
   const old = loadGz(BACKUP_GZ);
 
-  assert.equal(cur.data.cards.length, 15_535);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_535);
+  assert.equal(cur.data.cards.length, 15_615);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_615);
   assert.equal(cur.data.sets.length, 329);
-  assert.equal(cur.raw.length, 35_631_748);
-  assert.equal(sha256(cur.raw), '9c5520539d40eac572f3bbfa495c352ce55693cf0d18982021d3f9ec6800892c');
+  assert.equal(cur.raw.length, 35_871_898);
+  assert.equal(sha256(cur.raw), 'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef');
 
   const oldById = new Map(old.data.cards.map((c) => [c.id, JSON.stringify(c)]));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
@@ -78,7 +78,9 @@ test('P6.7.14.2 imports exactly 54 26RCB02 + 15 26RSD12 native cards with zero b
     assert.equal(JSON.stringify(c), json, `Baseline card mutated: ${id}`);
   }
 
-  const added = cur.data.cards.filter((c) => !oldById.has(c.id));
+  const added = cur.data.cards.filter(
+    (c) => !oldById.has(c.id) && !/^PC(?:0[1-9]|1[0-2])$/.test(c.setCode)
+  );
   assert.equal(added.length, 69);
 
   const expectedSet = new Set([...EXPECTED_NEW_RCB02_IDS, ...EXPECTED_NEW_RSD12_IDS]);

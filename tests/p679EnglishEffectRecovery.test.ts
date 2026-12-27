@@ -69,14 +69,14 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
   const backupCatalog = loadCatalogFromGz(BACKUP_GZ).data;
   const backupById = new Map(backupCatalog.cards.map((c) => [c.id, c]));
 
-  assert.equal(currentCatalog.cards.length, 15_535);
-  assert.equal(currentById.size, 15_535);
+  assert.equal(currentCatalog.cards.length, 15_615);
+  assert.equal(currentById.size, 15_615);
   assert.equal(currentCatalog.sets.length, 329);
   assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_631_748);
+  assert.equal(currentLoaded.raw.length, 35_871_898);
   assert.equal(
     sha256(currentLoaded.raw),
-    '9c5520539d40eac572f3bbfa495c352ce55693cf0d18982021d3f9ec6800892c'
+    'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef'
   );
 
   const modified: BattleSpiritsCard[] = [];
@@ -86,8 +86,10 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
     const prev = backupById.get(card.id);
     if (!prev) {
       assert.ok(
-        card.setCode === '26RCB02' || card.setCode === '26RSD12',
-        `Unexpected added card ID outside P6.7.14.2 scope: ${card.id}`
+        card.setCode === '26RCB02' ||
+          card.setCode === '26RSD12' ||
+          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode),
+        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 scope: ${card.id}`
       );
       continue;
     }
@@ -167,7 +169,7 @@ test('P6.7.9 set and Revival counts remain exact', () => {
   assert.equal(rawCounts.get('PB41'), 20);
   assert.equal(rawCounts.get('PB46'), 20);
   assert.equal(rawCounts.get('26RSD11'), 16);
-  assert.equal(rawCounts.get('REVIVAL'), 860);
+  assert.equal(rawCounts.get('REVIVAL'), 867);
 
   const consolidatedRevival = filterConsolidatedCatalogCards(
     consolidated,
@@ -182,7 +184,7 @@ test('P6.7.9 set and Revival counts remain exact', () => {
       preserveRequestedSort: true,
     }
   );
-  assert.equal(consolidatedRevival.cards.length, 760, `Expected 760 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
+  assert.equal(consolidatedRevival.cards.length, 767, `Expected 767 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
 });
 
 test('Leaves Dagger & Stem Lance recovered effects, Soul Magic reminder, and set-aware variant selection', () => {
