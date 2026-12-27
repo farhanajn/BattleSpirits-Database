@@ -83,16 +83,31 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
   assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_615);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
-  assert.equal(cur.raw.length, 35_871_898);
-  assert.equal(sha256(cur.raw), 'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef');
+  assert.equal(cur.raw.length, 35_872_541);
+  assert.equal(sha256(cur.raw), '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897');
 
-  // Zero baseline card mutations across all 15,535 P6.7.14.2 records
+  const p67156Manifest = new Map(
+    (
+      JSON.parse(
+        fs.readFileSync(path.join(ROOT, '.staging', 'p67156', 'manifest-master.json'), 'utf8')
+      ) as Array<{ id: string; from: string; to: string }>
+    ).map((m) => [m.id, m])
+  );
+
+  // Zero baseline card mutations across all 15,535 P6.7.14.2 records (outside authorized P6.7.15.6 rarity edits)
   const oldById = new Map(old.data.cards.map((c) => [c.id, JSON.stringify(c)]));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
   for (const [id, json] of oldById.entries()) {
     const c = curById.get(id);
     assert.ok(c, `Missing baseline card ${id}`);
-    assert.equal(JSON.stringify(c), json, `Baseline card mutated: ${id}`);
+    const rarChange = p67156Manifest.get(id);
+    const comparable = rarChange
+      ? (() => {
+          assert.equal(c.rarity, rarChange.to, `Unexpected P6.7.15.6 rarity on ${id}`);
+          return { ...c, rarity: rarChange.from };
+        })()
+      : c;
+    assert.equal(JSON.stringify(comparable), json, `Baseline card mutated: ${id}`);
   }
 
   // Zero non-PC ProductSet mutations across all 317 non-PC sets

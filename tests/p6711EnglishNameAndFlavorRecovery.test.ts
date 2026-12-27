@@ -168,27 +168,44 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
   assert.equal(currentCatalog.cards.length, 15_615);
   assert.equal(currentById.size, 15_615);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_871_898);
+  assert.equal(currentLoaded.raw.length, 35_872_541);
   assert.equal(
     sha256(currentLoaded.raw),
-    'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef'
+    '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897'
+  );
+
+  const p67156Manifest = new Map(
+    (
+      JSON.parse(
+        fs.readFileSync(path.resolve('.staging/p67156/manifest-master.json'), 'utf8')
+      ) as Array<{ id: string; from: string; to: string }>
+    ).map((m) => [m.id, m])
   );
 
   let nameChanged = 0;
   let flavorChanged = 0;
   let untouched = 0;
 
-  for (const card of currentCatalog.cards) {
-    const prev = backupById.get(card.id);
+  for (const rawCard of currentCatalog.cards) {
+    const prev = backupById.get(rawCard.id);
     if (!prev) {
       assert.ok(
-        card.setCode === '26RCB02' ||
-          card.setCode === '26RSD12' ||
-          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode),
-        `Unexpected added ID outside P6.7.14.2 scope: ${card.id}`
+        rawCard.setCode === '26RCB02' ||
+          rawCard.setCode === '26RSD12' ||
+          /^PC(?:0[1-9]|1[0-2])$/.test(rawCard.setCode),
+        `Unexpected added ID outside P6.7.14.2 scope: ${rawCard.id}`
       );
       continue;
     }
+
+    const rarChange = p67156Manifest.get(rawCard.id);
+    const card = rarChange
+      ? (() => {
+          assert.equal(rawCard.rarity, rarChange.to, `${rawCard.id} unexpected rarity after P6.7.15.6`);
+          assert.equal(prev.rarity, rarChange.from, `${rawCard.id} unexpected baseline rarity`);
+          return { ...rawCard, rarity: rarChange.from };
+        })()
+      : rawCard;
 
     if (JSON.stringify(card) === JSON.stringify(prev)) {
       untouched += 1;
@@ -225,10 +242,12 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
   assert.equal(flavorChanged, 1);
   assert.equal(untouched, 15_376);
 
-  // Excluded PB41-006 must remain completely untouched
+  // Excluded PB41-006 name and non-rarity fields remain completely untouched; P6.7.15.6 updated rarity P -> PB
   const pb41006 = currentById.get('pb41-pb41-006')!;
   const prevPb41006 = backupById.get('pb41-pb41-006')!;
-  assert.deepEqual(pb41006, prevPb41006);
+  assert.equal(pb41006.rarity, 'PB');
+  assert.equal(prevPb41006.rarity, 'P');
+  assert.deepEqual({ ...pb41006, rarity: prevPb41006.rarity }, prevPb41006);
   assert.equal(pb41006.name, '特空機4号ウルトロイドゼロ');
 });
 

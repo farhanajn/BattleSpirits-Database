@@ -73,10 +73,18 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
   assert.equal(currentById.size, 15_615);
   assert.equal(currentCatalog.sets.length, 329);
   assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_871_898);
+  assert.equal(currentLoaded.raw.length, 35_872_541);
   assert.equal(
     sha256(currentLoaded.raw),
-    'da11f9e43275a108f75ff5f63427aa67f53336311d3a409622327999b8a01cef'
+    '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897'
+  );
+
+  const p67156Manifest = new Map(
+    (
+      JSON.parse(
+        fs.readFileSync(path.resolve('.staging/p67156/manifest-master.json'), 'utf8')
+      ) as Array<{ id: string; from: BattleSpiritsCard['rarity']; to: BattleSpiritsCard['rarity'] }>
+    ).map((m) => [m.id, m])
   );
 
   const modified: BattleSpiritsCard[] = [];
@@ -102,10 +110,19 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
     assert.deepEqual(card.rulings, prev.rulings, `${card.id} rulings changed`);
     assert.equal(card.secondaryColor, prev.secondaryColor, `${card.id} secondaryColor changed`);
 
-    if (JSON.stringify(card) === JSON.stringify(prev)) {
+    const rarChange = p67156Manifest.get(card.id);
+    const comparable = rarChange
+      ? (() => {
+          assert.equal(card.rarity, rarChange.to, `${card.id} unexpected rarity after P6.7.15.6`);
+          assert.equal(prev.rarity, rarChange.from, `${card.id} unexpected baseline rarity`);
+          return { ...card, rarity: rarChange.from };
+        })()
+      : card;
+
+    if (JSON.stringify(comparable) === JSON.stringify(prev)) {
       untouched += 1;
     } else {
-      modified.push(card);
+      modified.push(comparable);
     }
   }
 

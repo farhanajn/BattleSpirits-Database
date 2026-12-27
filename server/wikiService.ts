@@ -1202,28 +1202,48 @@ export function normalizeType(raw: string): { type: CardType; subtypeLabel?: str
 export function normalizeRarity(raw: string): CardRarity {
   const cleaned = cleanWikitextInline(stripWikiNoise(raw)).trim();
   const lower = cleaned.toLowerCase();
-  if (lower.includes('contract x') || lower === 'cx' || lower === 'cx-rare') return 'CX';
+  if (lower.includes('contract x') || lower === 'cx' || lower === 'cx-rare' || cleaned.includes('契約X') || cleaned.includes('契約x')) {
+    return 'CX';
+  }
+  if (lower.includes('rebirth x') || lower === 'tx' || lower === 'tx-rare' || cleaned.includes('転醒X') || cleaned.includes('転醒x')) {
+    return 'TX';
+  }
+  if (lower.includes('rebirth rare') || lower === 'tr' || lower === 'tr-rare' || cleaned.includes('転醒R') || cleaned.includes('転醒r')) {
+    return 'TR';
+  }
+  if (lower.includes('rebirth common') || lower === 'tc') {
+    return 'TC';
+  }
+  if (lower.includes('rebirth promo') || lower === 'tp') {
+    return 'TP';
+  }
+  if (lower.includes('mythic x') || lower === 'xx' || lower === 'xx-rare' || lower.includes('xx')) {
+    return 'XX';
+  }
+  if (lower.includes('premium bandai') || lower === 'pb') {
+    return 'PB';
+  }
+  if (lower.includes('campaign promo') || lower.includes('campaign') || lower === 'cp') {
+    return 'CP';
+  }
+  if (lower === 'pc' || lower === 'pc-rare' || lower === 'px' || lower === 'pxv') {
+    return 'P';
+  }
   if (lower.includes('ax')) return 'AX';
   if (lower.includes('nx')) return 'NX';
-  if (lower.includes('tx')) return 'TX';
   if (lower.includes('xv')) return 'XV';
-  if (lower.includes('xx')) return 'XX';
   if (lower === 'x' || lower.includes('x-rare')) return 'X';
   if (lower === 'm' || lower.includes('master')) return 'M';
-  if (lower === 'r' || lower === 'rare' || lower.includes('rebirth rare')) return 'R';
+  if (lower === 'r' || lower === 'rare') return 'R';
   if (lower === 'u' || lower.includes('uncommon')) return 'U';
   if (
     lower.includes('promo') ||
     lower === 'p' ||
-    lower === 'pc' ||
-    lower === 'px' ||
     lower === 'lm' ||
     lower === 'sj' ||
     lower === 'gx' ||
     lower === 'ka' ||
     lower === 'sp' ||
-    lower.includes('campaign') ||
-    lower === 'cp' ||
     lower.includes('limited')
   ) {
     return 'P';

@@ -138,4 +138,22 @@ export const ALL_SYMBOLS: BattleSymbolKind[] = [
   'Ultimate',
 ];
 export const ALL_TYPES: CardType[] = ['Spirit', 'Ultimate', 'Brave', 'Nexus', 'Magic'];
-export const ALL_RARITIES: CardRarity[] = ['C', 'U', 'R', 'M', 'X', 'XX', 'CX', 'NX', 'AX', 'TX', 'XV', 'P'];
+export const ALL_RARITIES: CardRarity[] = [
+  'C',
+  'U',
+  'R',
+  'M',
+  'X',
+  'XX',
+  'CX',
+  'NX',
+  'AX',
+  'TX',
+  'TR',
+  'TC',
+  'TP',
+  'XV',
+  'PB',
+  'CP',
+  'P',
+];

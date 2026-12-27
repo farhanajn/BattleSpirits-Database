@@ -1,0 +1,4461 @@
+[
+  {
+    "id": "bs52-bs52-tx01-a-",
+    "cardNumber": "BS52-TX01(A)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The Red World"
+  },
+  {
+    "id": "bs52-bs52-tx01-b-",
+    "cardNumber": "BS52-TX01(B)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The Red Divine Dragon Emperor"
+  },
+  {
+    "id": "bs52-bs52-tx02-a-",
+    "cardNumber": "BS52-TX02(A)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The White World"
+  },
+  {
+    "id": "bs52-bs52-tx02-b-",
+    "cardNumber": "BS52-TX02(B)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The White Machine Deity"
+  },
+  {
+    "id": "bs52-bs52-tx03-a-",
+    "cardNumber": "BS52-TX03(A)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The Blue World"
+  },
+  {
+    "id": "bs52-bs52-tx03-b-",
+    "cardNumber": "BS52-TX03(B)",
+    "setCode": "BS52",
+    "rarity": "X",
+    "name": "The Blue Abyss Deity"
+  },
+  {
+    "id": "bs73-bs73-tx01-a-",
+    "cardNumber": "BS73-TX01(A)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The SengokuDragon Souldragon X"
+  },
+  {
+    "id": "bs73-bs73-tx01-b-",
+    "cardNumber": "BS73-TX01(B)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The SengokuDragonEmperor Burning-Souldragon X"
+  },
+  {
+    "id": "bs73-bs73-tx02-a-",
+    "cardNumber": "BS73-TX02(A)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The FungalBeastKing Uaxa-Ctuun -Symbiotic Form-"
+  },
+  {
+    "id": "bs73-bs73-tx02-b-",
+    "cardNumber": "BS73-TX02(B)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The FungalBeastKing Uaxa-Ctuun -Battle Form-"
+  },
+  {
+    "id": "bs73-bs73-tx03-a-",
+    "cardNumber": "BS73-TX03(A)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The BirdBeastBushinMachine  Yamato-Orgunar -Bushin Form-"
+  },
+  {
+    "id": "bs73-bs73-tx03-b-",
+    "cardNumber": "BS73-TX03(B)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The BirdBeastBushinMachine  Yamato-Orgunar -Bombardment Form-"
+  },
+  {
+    "id": "bs73-bs73-tx04-a-",
+    "cardNumber": "BS73-TX04(A)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The RoyalJewel Mega-Grandstone"
+  },
+  {
+    "id": "bs73-bs73-tx04-b-",
+    "cardNumber": "BS73-TX04(B)",
+    "setCode": "BS73",
+    "rarity": "X",
+    "name": "The JewelEmpress Bijour-Joyaux"
+  },
+  {
+    "id": "bs53-bs53-tx01-a-2f7cc896",
+    "cardNumber": "BS53-TX01(A)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The DragonKnight Swordius-Dragoon"
+  },
+  {
+    "id": "bs53-bs53-tx01-b-c13b6c35",
+    "cardNumber": "BS53-TX01(B)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The DragonRideEmperor Dragonic-Arthur"
+  },
+  {
+    "id": "bs53-bs53-tx02-a-84449491",
+    "cardNumber": "BS53-TX02(A)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Purple World"
+  },
+  {
+    "id": "bs53-bs53-tx02-b-15df8053",
+    "cardNumber": "BS53-TX02(B)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Purple Evil Deity"
+  },
+  {
+    "id": "bs53-bs53-tx03-a-f94d4cc8",
+    "cardNumber": "BS53-TX03(A)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Green World"
+  },
+  {
+    "id": "bs53-bs53-tx03-b-b2f061b7",
+    "cardNumber": "BS53-TX03(B)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Green Nature Deity"
+  },
+  {
+    "id": "bs53-bs53-tx04-a-1db83812",
+    "cardNumber": "BS53-TX04(A)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Yellow World"
+  },
+  {
+    "id": "bs53-bs53-tx04-b-59d01ab3",
+    "cardNumber": "BS53-TX04(B)",
+    "setCode": "BS53",
+    "rarity": "X",
+    "name": "The Yellow Dream Deity"
+  },
+  {
+    "id": "bs54-bs54-tx01-a-3975d7c2",
+    "cardNumber": "BS54-TX01(A)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The HolyDragonEmperor's Mega-Grandstone"
+  },
+  {
+    "id": "bs54-bs54-tx01-b-b12999ec",
+    "cardNumber": "BS54-TX01(B)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The HolyDragonEmperor Dict-Seelen"
+  },
+  {
+    "id": "bs54-bs54-tx02-a-fb547233",
+    "cardNumber": "BS54-TX02(A)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The MagicianEmperor's Mega-Grandstone"
+  },
+  {
+    "id": "bs54-bs54-tx02-b-1a8cbdf4",
+    "cardNumber": "BS54-TX02(B)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The MagicianEmperor A-Zra"
+  },
+  {
+    "id": "bs54-bs54-tx03-a-f956d616",
+    "cardNumber": "BS54-TX03(A)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The FierceTigerKing's Mega-Grandstone"
+  },
+  {
+    "id": "bs54-bs54-tx03-b-31408baf",
+    "cardNumber": "BS54-TX03(B)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The FierceTigerKing Jade-Gowl"
+  },
+  {
+    "id": "bs54-bs54-tx04-a-a3762b66",
+    "cardNumber": "BS54-TX04(A)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "Seize Glory"
+  },
+  {
+    "id": "bs54-bs54-tx04-b-a861bf58",
+    "cardNumber": "BS54-TX04(B)",
+    "setCode": "BS54",
+    "rarity": "X",
+    "name": "The HeavenRouseSpear Rhongo-Mynias"
+  },
+  {
+    "id": "bs55-bs53-tx01-a-76adef7f",
+    "cardNumber": "BS53-TX01(A)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The DragonKnight Swordius-Dragoon"
+  },
+  {
+    "id": "bs55-bs53-tx01-b-3ec361e6",
+    "cardNumber": "BS53-TX01(B)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The DragonRideEmperor Dragonic-Arthur"
+  },
+  {
+    "id": "bs55-bs55-tx01-a-e04dce46",
+    "cardNumber": "BS55-TX01(A)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The ExplosiveSupremeDragon Explode-Dragon"
+  },
+  {
+    "id": "bs55-bs55-tx01-b-cf0ce261",
+    "cardNumber": "BS55-TX01(B)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The ExplosiveSupremeForgeDeity BigBang-Golem"
+  },
+  {
+    "id": "bs55-bs55-tx02-a-9f566476",
+    "cardNumber": "BS55-TX02(A)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The KamiumiGreatRouseBeast Ooyashima"
+  },
+  {
+    "id": "bs55-bs55-tx02-b-eb601b97",
+    "cardNumber": "BS55-TX02(B)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The YomiRouseBeastEmperor YomotsuOokami"
+  },
+  {
+    "id": "bs55-bs55-tx03-a-52e8f065",
+    "cardNumber": "BS55-TX03(A)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The TimeGuardian Lombardia"
+  },
+  {
+    "id": "bs55-bs55-tx03-b-777162e2",
+    "cardNumber": "BS55-TX03(B)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The TimeDestroyer Lombardia-Omega"
+  },
+  {
+    "id": "bs55-bs55-tx04-a-fb431451",
+    "cardNumber": "BS55-TX04(A)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The Genesis Mega-Grandstone"
+  },
+  {
+    "id": "bs55-bs55-tx04-b-5275869b",
+    "cardNumber": "BS55-TX04(B)",
+    "setCode": "BS55",
+    "rarity": "X",
+    "name": "The EarthDivineChild Vina"
+  },
+  {
+    "id": "bs56-bs56-tx01-a-3a960648",
+    "cardNumber": "BS56-TX01(A)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "The PhantomStarDragon Gai-Asura X"
+  },
+  {
+    "id": "bs56-bs56-tx01-b-eb069e6a",
+    "cardNumber": "BS56-TX01(B)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "The PhantomStarDragon Gai-Asura X -Lucent Rebirth-"
+  },
+  {
+    "id": "bs56-bs56-tx02-a-31044212",
+    "cardNumber": "BS56-TX02(A)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "The DragonKnight Ambrose"
+  },
+  {
+    "id": "bs56-bs56-tx02-b-66b05629",
+    "cardNumber": "BS56-TX02(B)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "Grandwalker Merlin"
+  },
+  {
+    "id": "bs56-bs56-tx03-a-cd0e5e1b",
+    "cardNumber": "BS56-TX03(A)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "The DragonKnight Swordius-Dragoon"
+  },
+  {
+    "id": "bs56-bs56-tx03-b-ebed1d37",
+    "cardNumber": "BS56-TX03(B)",
+    "setCode": "BS56",
+    "rarity": "X",
+    "name": "The DragonKnightEmperor Grand-Dragonic-Arthur"
+  },
+  {
+    "id": "bs57-bs57-tx01-a-2aee859f",
+    "cardNumber": "BS57-TX01(A)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The MachineDragonEmperor Welt-Raum"
+  },
+  {
+    "id": "bs57-bs57-tx01-b-44c009ae",
+    "cardNumber": "BS57-TX01(B)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The MachineDragonEmperor Welt-Raum -G.O.D. Mode-"
+  },
+  {
+    "id": "bs57-bs57-tx02-a-5acdf89a",
+    "cardNumber": "BS57-TX02(A)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The SpacetimePolice InvestigatingOfficer Ricky"
+  },
+  {
+    "id": "bs57-bs57-tx02-b-70488480",
+    "cardNumber": "BS57-TX02(B)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The SpacetimePolice InvestigatingOfficer Ricky -Hercules Form-"
+  },
+  {
+    "id": "bs57-bs57-tx03-a-e6ff4060",
+    "cardNumber": "BS57-TX03(A)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The SpacePirate Gary-Harius"
+  },
+  {
+    "id": "bs57-bs57-tx03-b-fe49837e",
+    "cardNumber": "BS57-TX03(B)",
+    "setCode": "BS57",
+    "rarity": "X",
+    "name": "The SpacePirateGreatCaptain Gary-Harius"
+  },
+  {
+    "id": "bs58-bs58-tx01-a-99501a43",
+    "cardNumber": "BS58-TX01(A)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The Bal-Masque Grand Duke Saegebracht"
+  },
+  {
+    "id": "bs58-bs58-tx01-b-e84573a8",
+    "cardNumber": "BS58-TX01(B)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The Bal-Masque Grand Duke Saegebracht -Holy Devil Form-"
+  },
+  {
+    "id": "bs58-bs58-tx02-a-3e341cd9",
+    "cardNumber": "BS58-TX02(A)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The AncestralMachineBeast Ark-Pteryx"
+  },
+  {
+    "id": "bs58-bs58-tx02-b-54627cf5",
+    "cardNumber": "BS58-TX02(B)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The AncestralMachineBeast Ark-Pteryx -Huma Mode-"
+  },
+  {
+    "id": "bs58-bs58-tx03-a-13c893d3",
+    "cardNumber": "BS58-TX03(A)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The GreatAngeliaOfThrones Tzaphkiel"
+  },
+  {
+    "id": "bs58-bs58-tx03-b-c620db09",
+    "cardNumber": "BS58-TX03(B)",
+    "setCode": "BS58",
+    "rarity": "X",
+    "name": "The GreatAngeliaOfThrones Tzaphkiel -Ophani Wheel-"
+  },
+  {
+    "id": "bs59-bs59-tx01-a-5e328330",
+    "cardNumber": "BS59-TX01(A)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "The HeavenlyKingBird Strelitzia"
+  },
+  {
+    "id": "bs59-bs59-tx01-b-13a0f75c",
+    "cardNumber": "BS59-TX01(B)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "The Providence Hououga X"
+  },
+  {
+    "id": "bs59-bs59-tx02-a-b3b29d03",
+    "cardNumber": "BS59-TX02(A)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "Muscle Doctrine Mirage"
+  },
+  {
+    "id": "bs59-bs59-tx02-b-80bd7944",
+    "cardNumber": "BS59-TX02(B)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "The BeastAngelia Leoniel"
+  },
+  {
+    "id": "bs59-bs59-tx03-a-96bd0d25",
+    "cardNumber": "BS59-TX03(A)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "Steel Moon Mirage"
+  },
+  {
+    "id": "bs59-bs59-tx03-b-e700e325",
+    "cardNumber": "BS59-TX03(B)",
+    "setCode": "BS59",
+    "rarity": "X",
+    "name": "The PowerLionMachineDragonDeity Strikewurm-Leo-Strength"
+  },
+  {
+    "id": "bs61-bs53-tx02-a-312f435e",
+    "cardNumber": "BS53-TX02(A)",
+    "setCode": "BS61",
+    "rarity": "X",
+    "name": "The Purple World"
+  },
+  {
+    "id": "bs61-bs53-tx02-b-10d764a2",
+    "cardNumber": "BS53-TX02(B)",
+    "setCode": "BS61",
+    "rarity": "X",
+    "name": "The Purple Evil Deity"
+  },
+  {
+    "id": "bs61-bs53-tx03-a-7069f6b7",
+    "cardNumber": "BS53-TX03(A)",
+    "setCode": "BS61",
+    "rarity": "X",
+    "name": "The Green World"
+  },
+  {
+    "id": "bs61-bs53-tx03-b-7758b7ae",
+    "cardNumber": "BS53-TX03(B)",
+    "setCode": "BS61",
+    "rarity": "X",
+    "name": "The Green Nature Deity"
+  },
+  {
+    "id": "bsc38-bs52-tx01-a-b7529aa3",
+    "cardNumber": "BS52-TX01(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Red World"
+  },
+  {
+    "id": "bsc38-bs52-tx01-b-f32ae015",
+    "cardNumber": "BS52-TX01(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Red Divine Dragon Emperor"
+  },
+  {
+    "id": "bsc38-bs52-tx02-a-940fe81d",
+    "cardNumber": "BS52-TX02(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The White World"
+  },
+  {
+    "id": "bsc38-bs52-tx02-b-ccac8dc8",
+    "cardNumber": "BS52-TX02(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The White Machine Deity"
+  },
+  {
+    "id": "bsc38-bs52-tx03-a-be0d75f1",
+    "cardNumber": "BS52-TX03(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Blue World"
+  },
+  {
+    "id": "bsc38-bs52-tx03-b-99862915",
+    "cardNumber": "BS52-TX03(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Blue Abyss Deity"
+  },
+  {
+    "id": "bsc38-bs53-tx02-a-a4217eac",
+    "cardNumber": "BS53-TX02(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Purple World"
+  },
+  {
+    "id": "bsc38-bs53-tx02-b-dc15d7b8",
+    "cardNumber": "BS53-TX02(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Purple Evil Deity"
+  },
+  {
+    "id": "bsc38-bs53-tx03-a-9ddbdd03",
+    "cardNumber": "BS53-TX03(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Green World"
+  },
+  {
+    "id": "bsc38-bs53-tx03-b-55233ff9",
+    "cardNumber": "BS53-TX03(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Green Nature Deity"
+  },
+  {
+    "id": "bsc38-bs53-tx04-a-637269fb",
+    "cardNumber": "BS53-TX04(A)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Yellow World"
+  },
+  {
+    "id": "bsc38-bs53-tx04-b-9230957b",
+    "cardNumber": "BS53-TX04(B)",
+    "setCode": "BSC38",
+    "rarity": "X",
+    "name": "The Yellow Dream Deity"
+  },
+  {
+    "id": "bsc41-bs54-tx04-a-dd520904",
+    "cardNumber": "BS54-TX04(A)",
+    "setCode": "BSC41",
+    "rarity": "X",
+    "name": "Seize Glory"
+  },
+  {
+    "id": "bsc41-bs54-tx04-b-ceb11b12",
+    "cardNumber": "BS54-TX04(B)",
+    "setCode": "BSC41",
+    "rarity": "X",
+    "name": "The HeavenRouseSpear Rhongo-Mynias"
+  },
+  {
+    "id": "bsc41-bs59-tx03-a-081c2ffc",
+    "cardNumber": "BS59-TX03(A)",
+    "setCode": "BSC41",
+    "rarity": "X",
+    "name": "Steel Moon Mirage"
+  },
+  {
+    "id": "bsc41-bs59-tx03-b-6b73ea67",
+    "cardNumber": "BS59-TX03(B)",
+    "setCode": "BSC41",
+    "rarity": "X",
+    "name": "The PowerLionMachineDragonDeity Strikewurm-Leo-Strength"
+  },
+  {
+    "id": "bsc47-bs55-tx02-a-af96b5f3",
+    "cardNumber": "BS55-TX02(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "The KamiumiGreatRouseBeast Ooyashima"
+  },
+  {
+    "id": "bsc47-bs55-tx02-b-4d09c449",
+    "cardNumber": "BS55-TX02(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "The YomiRouseBeastEmperor YomotsuOokami"
+  },
+  {
+    "id": "bsc47-bs55-tx03-a-a6edc4a5",
+    "cardNumber": "BS55-TX03(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "The TimeGuardian Lombardia"
+  },
+  {
+    "id": "bsc47-bs55-tx03-b-e2f8317c",
+    "cardNumber": "BS55-TX03(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "The TimeDestroyer Lombardia-Omega"
+  },
+  {
+    "id": "sd55-sd55-tx01-a-18358e18",
+    "cardNumber": "SD55-TX01(A)",
+    "setCode": "SD55",
+    "rarity": "X",
+    "name": "The SpacetimeDragon Chrono-Dragon"
+  },
+  {
+    "id": "sd55-sd55-tx01-b-7c9fa12c",
+    "cardNumber": "SD55-TX01(B)",
+    "setCode": "SD55",
+    "rarity": "X",
+    "name": "The SpacetimeDragonEmperor Chronobirth-Dragoon"
+  },
+  {
+    "id": "sd56-sd56-tx01-a-3260a13b",
+    "cardNumber": "SD56-TX01(A)",
+    "setCode": "SD56",
+    "rarity": "X",
+    "name": "The HeroDragon Lord-Dragon X"
+  },
+  {
+    "id": "sd56-sd56-tx01-b-9fe10958",
+    "cardNumber": "SD56-TX01(B)",
+    "setCode": "SD56",
+    "rarity": "X",
+    "name": "The ExplosionHero Lord-Dragon-Bazzel X"
+  },
+  {
+    "id": "sd57-sd57-tx01-a-1559e6fa",
+    "cardNumber": "SD57-TX01(A)",
+    "setCode": "SD57",
+    "rarity": "X",
+    "name": "The HeavenlyDemonKing God-Sechs -Type Earth-"
+  },
+  {
+    "id": "sd57-sd57-tx01-b-8d60ab26",
+    "cardNumber": "SD57-TX01(B)",
+    "setCode": "SD57",
+    "rarity": "X",
+    "name": "The HeavenlyDemonKing God-Sechs -Type Heaven-"
+  },
+  {
+    "id": "sd59-sd59-tx01-a-aa07bb84",
+    "cardNumber": "SD59-TX01(A)",
+    "setCode": "SD59",
+    "rarity": "X",
+    "name": "The DragonKnight Swordius-Dragoon"
+  },
+  {
+    "id": "sd59-sd59-tx01-b-d2079bb1",
+    "cardNumber": "SD59-TX01(B)",
+    "setCode": "SD59",
+    "rarity": "X",
+    "name": "The DragonKnightKing Swordius-Dragoon-Koenig"
+  },
+  {
+    "id": "sd60-sd60-tx01-a-a0d6a7d7",
+    "cardNumber": "SD60-TX01(A)",
+    "setCode": "SD60",
+    "rarity": "X",
+    "name": "The HellRideEmperor Dragonic-Arthur"
+  },
+  {
+    "id": "sd60-sd60-tx01-b-6d628fca",
+    "cardNumber": "SD60-TX01(B)",
+    "setCode": "SD60",
+    "rarity": "X",
+    "name": "The WingDeity Grand-Woden-Zwei"
+  },
+  {
+    "id": "sd61-sd61-tx01-a-6a09e347",
+    "cardNumber": "SD61-TX01(A)",
+    "setCode": "SD61",
+    "rarity": "X",
+    "name": "The IronKnight Yggdrasill X (SD61-TX01 (A))"
+  },
+  {
+    "id": "sd61-sd61-tx01-b-6eb0a334",
+    "cardNumber": "SD61-TX01(B)",
+    "setCode": "SD61",
+    "rarity": "X",
+    "name": "The DoomKnightLord Ragna-Rock X"
+  },
+  {
+    "id": "sd62-sd62-tx01-a-f9bf8f11",
+    "cardNumber": "SD62-TX01(A)",
+    "setCode": "SD62",
+    "rarity": "X",
+    "name": "Evangelion Test Type Unit-01 -The Determined Sortie-"
+  },
+  {
+    "id": "sd62-sd62-tx01-b-495d5b0a",
+    "cardNumber": "SD62-TX01(B)",
+    "setCode": "SD62",
+    "rarity": "X",
+    "name": "Evangelion Test Type Unit-01 Pseudo-Synthesis First Awakening Form"
+  },
+  {
+    "id": "sd63-bs52-tx01-a-46e088c8",
+    "cardNumber": "BS52-TX01(A)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The Red World"
+  },
+  {
+    "id": "sd63-bs52-tx01-b-ff2044e8",
+    "cardNumber": "BS52-TX01(B)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The Red Divine Dragon Emperor"
+  },
+  {
+    "id": "sd63-bs52-tx02-a-91fec2e1",
+    "cardNumber": "BS52-TX02(A)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The White World"
+  },
+  {
+    "id": "sd63-bs52-tx02-b-11dc6577",
+    "cardNumber": "BS52-TX02(B)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The White Machine Deity"
+  },
+  {
+    "id": "sd63-sd63-tx01-a-c25bfc1a",
+    "cardNumber": "SD63-TX01(A)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The WingDeityCleverMachine Grand-Woden-Zwei"
+  },
+  {
+    "id": "sd63-sd63-tx01-b-b04d339c",
+    "cardNumber": "SD63-TX01(B)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The ShiningHeavenRideEmperor Dragonic-Arthur"
+  },
+  {
+    "id": "bs52-bs52-tcp01-a-",
+    "cardNumber": "BS52-TCP01(A)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Past Dionysus"
+  },
+  {
+    "id": "bs52-bs52-tcp01-b-",
+    "cardNumber": "BS52-TCP01(B)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Future Dionysus"
+  },
+  {
+    "id": "bs52-bs52-tcp02-a-",
+    "cardNumber": "BS52-TCP02(A)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Past Hermes"
+  },
+  {
+    "id": "bs52-bs52-tcp02-b-",
+    "cardNumber": "BS52-TCP02(B)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Future Hermes"
+  },
+  {
+    "id": "bs52-bs52-tcp03-a-",
+    "cardNumber": "BS52-TCP03(A)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Past Aphrodite"
+  },
+  {
+    "id": "bs52-bs52-tcp03-b-",
+    "cardNumber": "BS52-TCP03(B)",
+    "setCode": "BS52",
+    "rarity": "C",
+    "name": "Future Aphrodite"
+  },
+  {
+    "id": "bs73-bs73-tcp01-a--rv",
+    "cardNumber": "BS73-TCP01(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Red World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp01-b--rv",
+    "cardNumber": "BS73-TCP01(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Red Divine Dragon Emperor (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp02-a--rv",
+    "cardNumber": "BS73-TCP02(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Purple World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp02-b--rv",
+    "cardNumber": "BS73-TCP02(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Purple Evil Deity (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp03-a--rv",
+    "cardNumber": "BS73-TCP03(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Green World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp03-b--rv",
+    "cardNumber": "BS73-TCP03(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Green Nature Deity (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp04-a--rv",
+    "cardNumber": "BS73-TCP04(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The White World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp04-b--rv",
+    "cardNumber": "BS73-TCP04(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The White Machine Deity (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp05-a--rv",
+    "cardNumber": "BS73-TCP05(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Yellow World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp05-b--rv",
+    "cardNumber": "BS73-TCP05(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Yellow Dream Deity (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp06-a--rv",
+    "cardNumber": "BS73-TCP06(A)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Blue World (Revival)"
+  },
+  {
+    "id": "bs73-bs73-tcp06-b--rv",
+    "cardNumber": "BS73-TCP06(B)",
+    "setCode": "BS73",
+    "rarity": "P",
+    "name": "The Blue Abyss Deity (Revival)"
+  },
+  {
+    "id": "bs53-bs53-tcp01-a-e912b7f2",
+    "cardNumber": "BS53-TCP01(A)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Past Apollon"
+  },
+  {
+    "id": "bs53-bs53-tcp01-b-915510fe",
+    "cardNumber": "BS53-TCP01(B)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Future Apollon"
+  },
+  {
+    "id": "bs53-bs53-tcp02-a-e8d6098d",
+    "cardNumber": "BS53-TCP02(A)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Past Athena"
+  },
+  {
+    "id": "bs53-bs53-tcp02-b-eb6218fa",
+    "cardNumber": "BS53-TCP02(B)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Future Athena"
+  },
+  {
+    "id": "bs53-bs53-tcp03-a-87109e9d",
+    "cardNumber": "BS53-TCP03(A)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Past Poseidon"
+  },
+  {
+    "id": "bs53-bs53-tcp03-b-ab679782",
+    "cardNumber": "BS53-TCP03(B)",
+    "setCode": "BS53",
+    "rarity": "P",
+    "name": "Future Poseidon"
+  },
+  {
+    "id": "bs54-bs54-tcp01-a-3ccb0f06",
+    "cardNumber": "BS54-TCP01(A)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Past Hera"
+  },
+  {
+    "id": "bs54-bs54-tcp01-b-5ed2bc19",
+    "cardNumber": "BS54-TCP01(B)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Future Hera"
+  },
+  {
+    "id": "bs54-bs54-tcp02-a-0ae9a54f",
+    "cardNumber": "BS54-TCP02(A)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Past Ares"
+  },
+  {
+    "id": "bs54-bs54-tcp02-b-4562a7d4",
+    "cardNumber": "BS54-TCP02(B)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Future Ares"
+  },
+  {
+    "id": "bs54-bs54-tcp03-a-f479ca2d",
+    "cardNumber": "BS54-TCP03(A)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Past Demeter"
+  },
+  {
+    "id": "bs54-bs54-tcp03-b-bdbfeecc",
+    "cardNumber": "BS54-TCP03(B)",
+    "setCode": "BS54",
+    "rarity": "P",
+    "name": "Future Demeter"
+  },
+  {
+    "id": "bs55-bs55-tcp01-a-24a38be4",
+    "cardNumber": "BS55-TCP01(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Past Zeus"
+  },
+  {
+    "id": "bs55-bs55-tcp01-b-5fb148af",
+    "cardNumber": "BS55-TCP01(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Future Zeus"
+  },
+  {
+    "id": "bs55-bs55-tcp02-a-87dbbe38",
+    "cardNumber": "BS55-TCP02(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Past Artemis"
+  },
+  {
+    "id": "bs55-bs55-tcp02-b-d50a5448",
+    "cardNumber": "BS55-TCP02(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Future Artemis"
+  },
+  {
+    "id": "bs55-bs55-tcp03-a-077dcdfd",
+    "cardNumber": "BS55-TCP03(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Past Hephaestus"
+  },
+  {
+    "id": "bs55-bs55-tcp03-b-986da006",
+    "cardNumber": "BS55-TCP03(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Future Hephaestus"
+  },
+  {
+    "id": "bs55-bs55-tcp04-a-70ffc3b4",
+    "cardNumber": "BS55-TCP04(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Flashing Fang"
+  },
+  {
+    "id": "bs55-bs55-tcp04-b-b9c9da55",
+    "cardNumber": "BS55-TCP04(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Musashied-Ashliger-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp05-a-d4c1805a",
+    "cardNumber": "BS55-TCP05(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Chivalry Slash"
+  },
+  {
+    "id": "bs55-bs55-tcp05-b-7a940993",
+    "cardNumber": "BS55-TCP05(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Swordius-Arthur-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp06-a-938f4789",
+    "cardNumber": "BS55-TCP06(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Wind Waltz"
+  },
+  {
+    "id": "bs55-bs55-tcp06-b-396c6d3d",
+    "cardNumber": "BS55-TCP06(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Dorcus-Ushiwaka-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp07-a-b19bf7e4",
+    "cardNumber": "BS55-TCP07(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Bloodshed Blade"
+  },
+  {
+    "id": "bs55-bs55-tcp07-b-5ab4247f",
+    "cardNumber": "BS55-TCP07(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Mibrock-Baragan-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp08-a-6cf08380",
+    "cardNumber": "BS55-TCP08(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Gift of the Nile"
+  },
+  {
+    "id": "bs55-bs55-tcp08-b-69eafa01",
+    "cardNumber": "BS55-TCP08(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Cleopatras-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp09-a-71983eff",
+    "cardNumber": "BS55-TCP09(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Soaring Supremacy"
+  },
+  {
+    "id": "bs55-bs55-tcp09-b-35cc5678",
+    "cardNumber": "BS55-TCP09(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Saigord-Golem-Origin"
+  },
+  {
+    "id": "bs55-bs55-tcp10-a-c8b8b3b8",
+    "cardNumber": "BS55-TCP10(A)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "The NewWorld's Alex"
+  },
+  {
+    "id": "bs55-bs55-tcp10-b-677717fb",
+    "cardNumber": "BS55-TCP10(B)",
+    "setCode": "BS55",
+    "rarity": "P",
+    "name": "Grandwalker of the New World Alex"
+  },
+  {
+    "id": "bs56-bs56-tcp01-a-83697840",
+    "cardNumber": "BS56-TCP01(A)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The ShiningSacredSword Shining-Sword X"
+  },
+  {
+    "id": "bs56-bs56-tcp01-b-d3b18f17",
+    "cardNumber": "BS56-TCP01(B)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The ShiningSacredSword Shining-Sword X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs56-bs56-tcp02-a-a5cd1fe2",
+    "cardNumber": "BS56-TCP02(A)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The BlackInsectDemonBlade Usubakagero X"
+  },
+  {
+    "id": "bs56-bs56-tcp02-b-0a874eae",
+    "cardNumber": "BS56-TCP02(B)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The BlackInsectDemonBlade Usubakagero X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs56-bs56-tcp03-a-0035c89b",
+    "cardNumber": "BS56-TCP03(A)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The AbyssGiantSword Abyss-Apocalypse X"
+  },
+  {
+    "id": "bs56-bs56-tcp03-b-b610d06a",
+    "cardNumber": "BS56-TCP03(B)",
+    "setCode": "BS56",
+    "rarity": "P",
+    "name": "The AbyssGiantSword Abyss-Apocalypse X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs57-bs57-tcp01-a-89ef02e0",
+    "cardNumber": "BS57-TCP01(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The Criminal's SkullBlade Executioners X"
+  },
+  {
+    "id": "bs57-bs57-tcp01-b-eefdc8e9",
+    "cardNumber": "BS57-TCP01(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The Criminal's SkullBlade Executioners X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs57-bs57-tcp02-a-c90f0163",
+    "cardNumber": "BS57-TCP02(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The MidnightSunTreasuredSword Midnight-Sun X"
+  },
+  {
+    "id": "bs57-bs57-tcp02-b-837504d1",
+    "cardNumber": "BS57-TCP02(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The MidnightSunTreasuredSword Midnight-Sun X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs57-bs57-tcp03-a-1ef439e6",
+    "cardNumber": "BS57-TCP03(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The LightWingsDivineBlade Angelicfeather X"
+  },
+  {
+    "id": "bs57-bs57-tcp03-b-5ca47676",
+    "cardNumber": "BS57-TCP03(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "The LightWingsDivineBlade Angelicfeather X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs57-bs57-tcp04-a-f3d3b0d3",
+    "cardNumber": "BS57-TCP04(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Anubis"
+  },
+  {
+    "id": "bs57-bs57-tcp04-b-3b59d8ef",
+    "cardNumber": "BS57-TCP04(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Anubis"
+  },
+  {
+    "id": "bs57-bs57-tcp05-a-e44b810b",
+    "cardNumber": "BS57-TCP05(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Osiris"
+  },
+  {
+    "id": "bs57-bs57-tcp05-b-5624246c",
+    "cardNumber": "BS57-TCP05(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Osiris"
+  },
+  {
+    "id": "bs57-bs57-tcp06-a-6d017d02",
+    "cardNumber": "BS57-TCP06(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Ra"
+  },
+  {
+    "id": "bs57-bs57-tcp06-b-1bba4e30",
+    "cardNumber": "BS57-TCP06(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Ra"
+  },
+  {
+    "id": "bs57-bs57-tcp07-a-65fced0a",
+    "cardNumber": "BS57-TCP07(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Horus"
+  },
+  {
+    "id": "bs57-bs57-tcp07-b-60148513",
+    "cardNumber": "BS57-TCP07(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Horus"
+  },
+  {
+    "id": "bs57-bs57-tcp08-a-27fc6e59",
+    "cardNumber": "BS57-TCP08(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Thoth"
+  },
+  {
+    "id": "bs57-bs57-tcp08-b-71a5a543",
+    "cardNumber": "BS57-TCP08(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Thoth"
+  },
+  {
+    "id": "bs57-bs57-tcp09-a-f8a311a2",
+    "cardNumber": "BS57-TCP09(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Isis"
+  },
+  {
+    "id": "bs57-bs57-tcp09-b-b84bdf13",
+    "cardNumber": "BS57-TCP09(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Isis"
+  },
+  {
+    "id": "bs57-bs57-tcp10-a-d814a629",
+    "cardNumber": "BS57-TCP10(A)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Past Set"
+  },
+  {
+    "id": "bs57-bs57-tcp10-b-fa84d202",
+    "cardNumber": "BS57-TCP10(B)",
+    "setCode": "BS57",
+    "rarity": "P",
+    "name": "Future Set"
+  },
+  {
+    "id": "bs58-bs58-tcp01-a-3d2c0319",
+    "cardNumber": "BS58-TCP01(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The FlashSoulBlade Lightning-Shion X"
+  },
+  {
+    "id": "bs58-bs58-tcp01-b-08f65d3c",
+    "cardNumber": "BS58-TCP01(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The FlashSoulBlade Lightning-Shion X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs58-bs58-tcp02-a-844d40f3",
+    "cardNumber": "BS58-TCP02(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The SkyLightSword Crown-Solar  X"
+  },
+  {
+    "id": "bs58-bs58-tcp02-b-dc8170d4",
+    "cardNumber": "BS58-TCP02(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The SkyLightSword Crown-Solar X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs58-bs58-tcp03-a-54e256eb",
+    "cardNumber": "BS58-TCP03(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The FantasyHeavenBlade Twilight-Fantasia X"
+  },
+  {
+    "id": "bs58-bs58-tcp03-b-857c3bde",
+    "cardNumber": "BS58-TCP03(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The FantasyHeavenBlade Twilight-Fantasia X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs58-bs58-tcp04-a-6cea28c2",
+    "cardNumber": "BS58-TCP04(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The ThunderEmperorDragon Siegwurm X"
+  },
+  {
+    "id": "bs58-bs58-tcp04-b-ca1f75f5",
+    "cardNumber": "BS58-TCP04(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The SupernovaDragon Siegwurm-Nova X (BS58-TCP04 (B))"
+  },
+  {
+    "id": "bs58-bs58-tcp05-a-c909bcb4",
+    "cardNumber": "BS58-TCP05(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The SevenShogun Beelzebeat X"
+  },
+  {
+    "id": "bs58-bs58-tcp05-b-ae87fd9d",
+    "cardNumber": "BS58-TCP05(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The SevenShogun Asmodios X"
+  },
+  {
+    "id": "bs58-bs58-tcp06-a-abb0df4c",
+    "cardNumber": "BS58-TCP06(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The BladeKingBeast Byak-Garo X"
+  },
+  {
+    "id": "bs58-bs58-tcp06-b-41ac8e78",
+    "cardNumber": "BS58-TCP06(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The HundredBeastBladeKing  Byak-Garo-Getsuga X"
+  },
+  {
+    "id": "bs58-bs58-tcp07-a-e83394b1",
+    "cardNumber": "BS58-TCP07(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The IronKnight Yggdrasill X (BS58-TCP07 (A))"
+  },
+  {
+    "id": "bs58-bs58-tcp07-b-0b544ce6",
+    "cardNumber": "BS58-TCP07(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The WingDeity Grand-Woden X"
+  },
+  {
+    "id": "bs58-bs58-tcp08-a-6fd32928",
+    "cardNumber": "BS58-TCP08(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The GreatAngelia Sophia X"
+  },
+  {
+    "id": "bs58-bs58-tcp08-b-1948e8f0",
+    "cardNumber": "BS58-TCP08(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The GreatArcAngelia Sophia X"
+  },
+  {
+    "id": "bs58-bs58-tcp09-a-0479d4ee",
+    "cardNumber": "BS58-TCP09(A)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The GiantEmperor Alexander X"
+  },
+  {
+    "id": "bs58-bs58-tcp09-b-58db08f4",
+    "cardNumber": "BS58-TCP09(B)",
+    "setCode": "BS58",
+    "rarity": "P",
+    "name": "The GiantDeityEmperor Alexander-Basileus X"
+  },
+  {
+    "id": "bs59-bs59-tcp01-a-0c88d661",
+    "cardNumber": "BS59-TCP01(A)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The DarknessDemonSword Dark-Blade X"
+  },
+  {
+    "id": "bs59-bs59-tcp01-b-bb9ecda6",
+    "cardNumber": "BS59-TCP01(B)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The DarknessDemonSword Dark-Blade X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs59-bs59-tcp02-a-fff8ceca",
+    "cardNumber": "BS59-TCP02(A)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The HurricaneTwinBlade Kamui-Hayate X"
+  },
+  {
+    "id": "bs59-bs59-tcp02-b-34c92585",
+    "cardNumber": "BS59-TCP02(B)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The HurricaneTwinBlade Kamui-Hayate X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs59-bs59-tcp03-a-44e30230",
+    "cardNumber": "BS59-TCP03(A)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The AzureOceanGreatSword Maelstrom X"
+  },
+  {
+    "id": "bs59-bs59-tcp03-b-81e105d2",
+    "cardNumber": "BS59-TCP03(B)",
+    "setCode": "BS59",
+    "rarity": "P",
+    "name": "The AzureOceanGreatSword Maelstrom X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bs61-bs55-tcp07-a-75ae9d92",
+    "cardNumber": "BS55-TCP07(A)",
+    "setCode": "BS61",
+    "rarity": "P",
+    "name": "Bloodshed Blade"
+  },
+  {
+    "id": "bs61-bs55-tcp07-b-c3695755",
+    "cardNumber": "BS55-TCP07(B)",
+    "setCode": "BS61",
+    "rarity": "P",
+    "name": "Mibrock-Baragan-Origin"
+  },
+  {
+    "id": "bsc41-bs55-tcp07-a-33686dec",
+    "cardNumber": "BS55-TCP07(A)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "Bloodshed Blade"
+  },
+  {
+    "id": "bsc41-bs55-tcp07-b-ddd4b987",
+    "cardNumber": "BS55-TCP07(B)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "Mibrock-Baragan-Origin"
+  },
+  {
+    "id": "bsc41-bs58-tcp02-a-1e018bf5",
+    "cardNumber": "BS58-TCP02(A)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "The SkyLightSword Crown-Solar X"
+  },
+  {
+    "id": "bsc41-bs58-tcp02-b-95f14945",
+    "cardNumber": "BS58-TCP02(B)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "The SkyLightSword Crown-Solar X -Rebirth Incarnate-"
+  },
+  {
+    "id": "bsc41-bs58-tcp06-a-244de008",
+    "cardNumber": "BS58-TCP06(A)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "The BladeKingBeast Byak-Garo X"
+  },
+  {
+    "id": "bsc41-bs58-tcp06-b-7270eb78",
+    "cardNumber": "BS58-TCP06(B)",
+    "setCode": "BSC41",
+    "rarity": "P",
+    "name": "The HundredBeastBladeKing Byak-Garo-Getsuga X"
+  },
+  {
+    "id": "sd63-sd63-tcp01-a-fbf4e91d",
+    "cardNumber": "SD63-TCP01(A)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The TowerDeityMachineSoldier Solidus-Golem"
+  },
+  {
+    "id": "sd63-sd63-tcp01-b-0d64c881",
+    "cardNumber": "SD63-TCP01(B)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The SovereignMachineDragon Dynasty-Dragon"
+  },
+  {
+    "id": "sd63-sd63-tcp02-a-f66fe52a",
+    "cardNumber": "SD63-TCP02(A)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "World Mirage"
+  },
+  {
+    "id": "sd63-sd63-tcp02-b-ac18ee14",
+    "cardNumber": "SD63-TCP02(B)",
+    "setCode": "SD63",
+    "rarity": "X",
+    "name": "The OracleTwentyOnePillars XXI The World"
+  },
+  {
+    "id": "bs52-bs52-007-a-",
+    "cardNumber": "BS52-007(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "Fighter Dragon"
+  },
+  {
+    "id": "bs52-bs52-007-b-",
+    "cardNumber": "BS52-007(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "Braver Dragon"
+  },
+  {
+    "id": "bs52-bs52-015-a-",
+    "cardNumber": "BS52-015(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The ShadowKnight Durazal"
+  },
+  {
+    "id": "bs52-bs52-015-b-",
+    "cardNumber": "BS52-015(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The DarknessKnight Durazal"
+  },
+  {
+    "id": "bs52-bs52-025-a-",
+    "cardNumber": "BS52-025(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The WolfKing Gowlseed"
+  },
+  {
+    "id": "bs52-bs52-025-b-",
+    "cardNumber": "BS52-025(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The BladeWolfKingBeast Gowlseed"
+  },
+  {
+    "id": "bs52-bs52-034-a-",
+    "cardNumber": "BS52-034(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The RouseEmperorMachine Ragna-Savior -Flying Form-"
+  },
+  {
+    "id": "bs52-bs52-034-b-",
+    "cardNumber": "BS52-034(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The RouseEmperorMachine Ragna-Savior -Fighting Form-"
+  },
+  {
+    "id": "bs52-bs52-046-a-",
+    "cardNumber": "BS52-046(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The DruidApprenticeWitch Elneze"
+  },
+  {
+    "id": "bs52-bs52-046-b-",
+    "cardNumber": "BS52-046(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The EarthWitch Elneze"
+  },
+  {
+    "id": "bs52-bs52-057-a-",
+    "cardNumber": "BS52-057(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The GiantBoy Arva"
+  },
+  {
+    "id": "bs52-bs52-057-b-",
+    "cardNumber": "BS52-057(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The GiantHero Gaia-Titus"
+  },
+  {
+    "id": "bs52-bs52-060-a-",
+    "cardNumber": "BS52-060(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Duelists' Battlefield"
+  },
+  {
+    "id": "bs52-bs52-060-b-",
+    "cardNumber": "BS52-060(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Burning Duelist Dragno"
+  },
+  {
+    "id": "bs52-bs52-061-a-",
+    "cardNumber": "BS52-061(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Decisive Battleground of Makai"
+  },
+  {
+    "id": "bs52-bs52-061-b-",
+    "cardNumber": "BS52-061(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The ThousandSpearShogun Desbazerado"
+  },
+  {
+    "id": "bs52-bs52-062-a-",
+    "cardNumber": "BS52-062(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Fruit of Life -Original Seed-"
+  },
+  {
+    "id": "bs52-bs52-062-b-",
+    "cardNumber": "BS52-062(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The FruitOfLifeSpirit Dryad"
+  },
+  {
+    "id": "bs52-bs52-063-a-",
+    "cardNumber": "BS52-063(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Ripped Eternal Snow"
+  },
+  {
+    "id": "bs52-bs52-063-b-",
+    "cardNumber": "BS52-063(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The SpireGiantTortoise Thousand Hawksbill"
+  },
+  {
+    "id": "bs52-bs52-064-a-",
+    "cardNumber": "BS52-064(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "Demeter's Sorcery Temple"
+  },
+  {
+    "id": "bs52-bs52-064-b-",
+    "cardNumber": "BS52-064(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The DruidPriestess Jennifer"
+  },
+  {
+    "id": "bs52-bs52-065-a-",
+    "cardNumber": "BS52-065(A)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The Great Ocean Gate"
+  },
+  {
+    "id": "bs52-bs52-065-b-",
+    "cardNumber": "BS52-065(B)",
+    "setCode": "BS52",
+    "rarity": "R",
+    "name": "The OceanGateSoldier Oceangate-Golem"
+  },
+  {
+    "id": "bs73-bs73-007-a-",
+    "cardNumber": "BS73-007(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "Sengoku-Gurendragon X"
+  },
+  {
+    "id": "bs73-bs73-007-b-",
+    "cardNumber": "BS73-007(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "Burning-Sengoku-Gurendragon X"
+  },
+  {
+    "id": "bs73-bs73-026-a-",
+    "cardNumber": "BS73-026(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The FungalBeast SheeSheep -Symbiotic Form-"
+  },
+  {
+    "id": "bs73-bs73-026-b-",
+    "cardNumber": "BS73-026(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The FungalBeast SheeSheep -Battle Form-"
+  },
+  {
+    "id": "bs73-bs73-028-a-",
+    "cardNumber": "BS73-028(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The FungalBeast GoriGorilla -Symbiotic Form-"
+  },
+  {
+    "id": "bs73-bs73-028-b-",
+    "cardNumber": "BS73-028(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The FungalBeast GoriGorilla -Battle Form-"
+  },
+  {
+    "id": "bs73-bs73-043-a-",
+    "cardNumber": "BS73-043(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The CitrineJewelFairy Citri"
+  },
+  {
+    "id": "bs73-bs73-043-b-",
+    "cardNumber": "BS73-043(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The CitrineMajewelGirl Citri"
+  },
+  {
+    "id": "bs73-bs73-048-a-",
+    "cardNumber": "BS73-048(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The GarnetWanderwelFairy Garneta"
+  },
+  {
+    "id": "bs73-bs73-048-b-",
+    "cardNumber": "BS73-048(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The GarnetMajewelSwordsman Garneta"
+  },
+  {
+    "id": "bs73-bs73-051-a-",
+    "cardNumber": "BS73-051(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The PearlFairyPriest Pearel"
+  },
+  {
+    "id": "bs73-bs73-051-b-",
+    "cardNumber": "BS73-051(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The PearlHolyFaeKnight Pearel"
+  },
+  {
+    "id": "bs73-bs73-054-a-",
+    "cardNumber": "BS73-054(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "BirdBeastForceFighter NumberThree Fukurock"
+  },
+  {
+    "id": "bs73-bs73-054-b-",
+    "cardNumber": "BS73-054(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The Graveyard of Force Fighters"
+  },
+  {
+    "id": "bs73-bs73-061-a-",
+    "cardNumber": "BS73-061(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The BlazingFlameSpear Oochidori"
+  },
+  {
+    "id": "bs73-bs73-061-b-",
+    "cardNumber": "BS73-061(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The BlazingFlameMusha Senyoku"
+  },
+  {
+    "id": "bs73-bs73-063-a-",
+    "cardNumber": "BS73-063(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The Flame Dragon Castle -Castle Form-"
+  },
+  {
+    "id": "bs73-bs73-063-b-",
+    "cardNumber": "BS73-063(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The Flame Dragon Castle -Dragon Form-"
+  },
+  {
+    "id": "bs73-bs73-067-a-",
+    "cardNumber": "BS73-067(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "Yum-Kaax's Slime Mold Temple"
+  },
+  {
+    "id": "bs73-bs73-067-b-",
+    "cardNumber": "BS73-067(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "The GreatMushroomMan Oninarada"
+  },
+  {
+    "id": "bs73-bs73-068-a-",
+    "cardNumber": "BS73-068(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "Orbital Elevator, Kandata"
+  },
+  {
+    "id": "bs73-bs73-068-b-",
+    "cardNumber": "BS73-068(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "KandataManagingMachine ForceDrivenWeapon Jorogu"
+  },
+  {
+    "id": "bs73-bs73-071-a-",
+    "cardNumber": "BS73-071(A)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "Yamato Takeru's Force Fighter Temple"
+  },
+  {
+    "id": "bs73-bs73-071-b-",
+    "cardNumber": "BS73-071(B)",
+    "setCode": "BS73",
+    "rarity": "R",
+    "name": "BirdBeastForceFighter NumberSix Makami"
+  },
+  {
+    "id": "bs53-bs53-004-a-ca6999a9",
+    "cardNumber": "BS53-004(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The VolcanoDinosaur Vurgannon"
+  },
+  {
+    "id": "bs53-bs53-004-b-f469920b",
+    "cardNumber": "BS53-004(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The VolcanoAzureDragon Vurgannon"
+  },
+  {
+    "id": "bs53-bs53-007-a-597d801f",
+    "cardNumber": "BS53-007(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ImperialRouseWarlord OujinDragon -Type Zhuque-"
+  },
+  {
+    "id": "bs53-bs53-007-b-64051b29",
+    "cardNumber": "BS53-007(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ImperialRouseWarlord OujinDragon -Type Xuanwu-"
+  },
+  {
+    "id": "bs53-bs53-017-a-578a1edc",
+    "cardNumber": "BS53-017(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The DemonDragon Schwarzione"
+  },
+  {
+    "id": "bs53-bs53-017-b-cca406c7",
+    "cardNumber": "BS53-017(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The SteamDemonDragon Schwarzione"
+  },
+  {
+    "id": "bs53-bs53-021-a-54319792",
+    "cardNumber": "BS53-021(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The PurpleSmokeWatchdog Cerberusmog"
+  },
+  {
+    "id": "bs53-bs53-021-b-d1690286",
+    "cardNumber": "BS53-021(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The VisionaryFlameWatchdog Cerberussa"
+  },
+  {
+    "id": "bs53-bs53-028-a-fa2a6fc1",
+    "cardNumber": "BS53-028(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The RouseBeastPrince Leonedge"
+  },
+  {
+    "id": "bs53-bs53-028-b-c62169fb",
+    "cardNumber": "BS53-028(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The FlameBeastPrince Leonedge"
+  },
+  {
+    "id": "bs53-bs53-031-a-33e69187",
+    "cardNumber": "BS53-031(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ShellRouseSwordsman Rhinoceros"
+  },
+  {
+    "id": "bs53-bs53-031-b-a55c9030",
+    "cardNumber": "BS53-031(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The OneFallenIntoDarkness Rhinoceros"
+  },
+  {
+    "id": "bs53-bs53-038-a-cef114eb",
+    "cardNumber": "BS53-038(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The UnicornMachineBeast Amdus-Cias"
+  },
+  {
+    "id": "bs53-bs53-038-b-a5fbc0a6",
+    "cardNumber": "BS53-038(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The UnicornHellMachine Amdus-Cias"
+  },
+  {
+    "id": "bs53-bs53-044-a-cf9a21c9",
+    "cardNumber": "BS53-044(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The MagicianWarMachine Lughaid"
+  },
+  {
+    "id": "bs53-bs53-044-b-15a63e83",
+    "cardNumber": "BS53-044(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The StoutArmWarMachine Lughaid Type-G"
+  },
+  {
+    "id": "bs53-bs53-048-a-c6211be5",
+    "cardNumber": "BS53-048(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ShyDruidMonk Rirura"
+  },
+  {
+    "id": "bs53-bs53-048-b-725b6cec",
+    "cardNumber": "BS53-048(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The JadeBirdWitch Rirura"
+  },
+  {
+    "id": "bs53-bs53-054-a-7afe1b3f",
+    "cardNumber": "BS53-054(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ImaginaryDragonKing Juran"
+  },
+  {
+    "id": "bs53-bs53-054-b-ee80f812",
+    "cardNumber": "BS53-054(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The VolcanoDragonKing Juran"
+  },
+  {
+    "id": "bs53-bs53-063-a-7943ae46",
+    "cardNumber": "BS53-063(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The WBS King Zeophilus"
+  },
+  {
+    "id": "bs53-bs53-063-b-6934e89c",
+    "cardNumber": "BS53-063(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The ShellMaskedKing Zeophirider-WBS"
+  },
+  {
+    "id": "bs53-bs53-066-a-ac6a949e",
+    "cardNumber": "BS53-066(A)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "Lakshmi's Muscle Temple"
+  },
+  {
+    "id": "bs53-bs53-066-b-8f5ac5a7",
+    "cardNumber": "BS53-066(B)",
+    "setCode": "BS53",
+    "rarity": "R",
+    "name": "The WBS Trainer McGard"
+  },
+  {
+    "id": "bs54-bs54-007-a-0db12930",
+    "cardNumber": "BS54-007(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The WindDragon Febranica"
+  },
+  {
+    "id": "bs54-bs54-007-b-c5fa8b62",
+    "cardNumber": "BS54-007(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The HurricaneDragon Febranica"
+  },
+  {
+    "id": "bs54-bs54-016-a-6ef568ed",
+    "cardNumber": "BS54-016(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The DragonKnightChief Jean-Valjean"
+  },
+  {
+    "id": "bs54-bs54-016-b-4b832ffa",
+    "cardNumber": "BS54-016(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The FlashingDragonKnightChief Jean-Valjean"
+  },
+  {
+    "id": "bs54-bs54-024-a-9babf71c",
+    "cardNumber": "BS54-024(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Rafflesian"
+  },
+  {
+    "id": "bs54-bs54-024-b-ce3ab36d",
+    "cardNumber": "BS54-024(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Rafflion"
+  },
+  {
+    "id": "bs54-bs54-032-a-44b8fe27",
+    "cardNumber": "BS54-032(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The ZeroFlowerPrincess Miloslava"
+  },
+  {
+    "id": "bs54-bs54-032-b-c7c6e05d",
+    "cardNumber": "BS54-032(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The IceWingZeroGear Miloslava"
+  },
+  {
+    "id": "bs54-bs54-046-a-4f9cbf67",
+    "cardNumber": "BS54-046(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The Angelia Miniel"
+  },
+  {
+    "id": "bs54-bs54-046-b-8addce77",
+    "cardNumber": "BS54-046(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The DominionAngelia Dominiel"
+  },
+  {
+    "id": "bs54-bs54-055-a-0896b919",
+    "cardNumber": "BS54-055(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The Abyssman Seahorse"
+  },
+  {
+    "id": "bs54-bs54-055-b-24e0f838",
+    "cardNumber": "BS54-055(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The AbyssSuperman Seadragon"
+  },
+  {
+    "id": "bs54-bs54-061-a-99902eeb",
+    "cardNumber": "BS54-061(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Dragon's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-061-b-2bb70cc5",
+    "cardNumber": "BS54-061(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Dragno Demon-God"
+  },
+  {
+    "id": "bs54-bs54-062-a-1a10a8ee",
+    "cardNumber": "BS54-062(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "The DragonKnight's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-062-b-4ed96504",
+    "cardNumber": "BS54-062(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "DragonKnight Demon-God"
+  },
+  {
+    "id": "bs54-bs54-063-a-2023d7df",
+    "cardNumber": "BS54-063(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Plant Spirit's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-063-b-61fd213f",
+    "cardNumber": "BS54-063(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Plant Spirit Demon-God"
+  },
+  {
+    "id": "bs54-bs54-064-a-aee288e0",
+    "cardNumber": "BS54-064(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Ice Princess's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-064-b-0e666654",
+    "cardNumber": "BS54-064(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Ice Demon-God Princess"
+  },
+  {
+    "id": "bs54-bs54-065-a-f4b17fcd",
+    "cardNumber": "BS54-065(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Dark Artes's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-065-b-9d0640cc",
+    "cardNumber": "BS54-065(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Dark Artes Demon-God"
+  },
+  {
+    "id": "bs54-bs54-066-a-ed3251d1",
+    "cardNumber": "BS54-066(A)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Fighting Spirit's Grandstone"
+  },
+  {
+    "id": "bs54-bs54-066-b-76b59db6",
+    "cardNumber": "BS54-066(B)",
+    "setCode": "BS54",
+    "rarity": "R",
+    "name": "Fighting Demon-God"
+  },
+  {
+    "id": "bs55-bs55-002-a-0eff98ec",
+    "cardNumber": "BS55-002(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The VeteranSoldier Dragno Gou-Jida"
+  },
+  {
+    "id": "bs55-bs55-002-b-3b1fdff2",
+    "cardNumber": "BS55-002(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The Nameless Grave Marker"
+  },
+  {
+    "id": "bs55-bs55-004-a-3d10adb1",
+    "cardNumber": "BS55-004(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The BoxingSoldier Dragno"
+  },
+  {
+    "id": "bs55-bs55-004-b-de7a4ef5",
+    "cardNumber": "BS55-004(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The BoxingKing Dragno IronFist Daz-Bats"
+  },
+  {
+    "id": "bs55-bs55-012-a-6aa34a4d",
+    "cardNumber": "BS55-012(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The YomiBeasts RaiunKomainu"
+  },
+  {
+    "id": "bs55-bs55-012-b-326515ac",
+    "cardNumber": "BS55-012(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "Izanami's Yomi Temple"
+  },
+  {
+    "id": "bs55-bs55-021-a-0e070529",
+    "cardNumber": "BS55-021(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The DragonKnightChief Volstin"
+  },
+  {
+    "id": "bs55-bs55-021-b-0c2319af",
+    "cardNumber": "BS55-021(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The ShatteringDragonKnightChief Volstin"
+  },
+  {
+    "id": "bs55-bs55-027-a-9be32b3a",
+    "cardNumber": "BS55-027(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The KamiumiBeast JumokuMashira"
+  },
+  {
+    "id": "bs55-bs55-027-b-ab8f558d",
+    "cardNumber": "BS55-027(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "Izanagi's Kamiumi Temple"
+  },
+  {
+    "id": "bs55-bs55-034-a-67188813",
+    "cardNumber": "BS55-034(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "Martial-Eagle"
+  },
+  {
+    "id": "bs55-bs55-034-b-f3ebb3b8",
+    "cardNumber": "BS55-034(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The GustHunter Martial-Eagle"
+  },
+  {
+    "id": "bs55-bs55-040-a-1f2d07d6",
+    "cardNumber": "BS55-040(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The IceSteward Raisa"
+  },
+  {
+    "id": "bs55-bs55-040-b-4e6a8982",
+    "cardNumber": "BS55-040(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The Ice Palace"
+  },
+  {
+    "id": "bs55-bs55-044-a-f46ed893",
+    "cardNumber": "BS55-044(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The IceBladePrincess Pulkheriya"
+  },
+  {
+    "id": "bs55-bs55-044-b-3fbd83c3",
+    "cardNumber": "BS55-044(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The GiantIceAxePrincess Pulkheriya"
+  },
+  {
+    "id": "bs55-bs55-051-a-21ee1bc0",
+    "cardNumber": "BS55-051(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "ArcanaChevalier-Ogier"
+  },
+  {
+    "id": "bs55-bs55-051-b-29fb613e",
+    "cardNumber": "BS55-051(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The Trump Tower"
+  },
+  {
+    "id": "bs55-bs55-053-a-87611046",
+    "cardNumber": "BS55-053(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The StarDivineBeast Persiphone"
+  },
+  {
+    "id": "bs55-bs55-053-b-2bca970e",
+    "cardNumber": "BS55-053(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The HornedStarDivineBeast Persiphone"
+  },
+  {
+    "id": "bs55-bs55-062-a-7893b43b",
+    "cardNumber": "BS55-062(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The WBS Wrestler Aarush"
+  },
+  {
+    "id": "bs55-bs55-062-b-91abe56c",
+    "cardNumber": "BS55-062(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The WBS GreatRookie Aarush"
+  },
+  {
+    "id": "bs55-bs55-063-a-ce924389",
+    "cardNumber": "BS55-063(A)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The TimeGuardDog Chrono-Beros"
+  },
+  {
+    "id": "bs55-bs55-063-b-43d93925",
+    "cardNumber": "BS55-063(B)",
+    "setCode": "BS55",
+    "rarity": "R",
+    "name": "The Gap of Time"
+  },
+  {
+    "id": "bs56-bs56-003-a-de2f43d9",
+    "cardNumber": "BS56-003(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The MagicSwordsman Dragno"
+  },
+  {
+    "id": "bs56-bs56-003-b-cc7cea43",
+    "cardNumber": "BS56-003(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The MagicSwordMaster Dragno Bud-Jida"
+  },
+  {
+    "id": "bs56-bs56-014-a-f40e5620",
+    "cardNumber": "BS56-014(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The DragonKnight Haizillion"
+  },
+  {
+    "id": "bs56-bs56-014-b-2491f079",
+    "cardNumber": "BS56-014(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The DragonKnight Haizillion -Dragon-Fused Rider-"
+  },
+  {
+    "id": "bs56-bs56-017-a-1e8a0e11",
+    "cardNumber": "BS56-017(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The Bal-Masque Baron Adolf"
+  },
+  {
+    "id": "bs56-bs56-017-b-705ab02b",
+    "cardNumber": "BS56-017(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The Bal-Masque Baron ObsidianDemon Adolf"
+  },
+  {
+    "id": "bs56-bs56-031-a-b1a1491d",
+    "cardNumber": "BS56-031(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The DivineGreenPeacock BotanicalPeacock"
+  },
+  {
+    "id": "bs56-bs56-031-b-004bbf35",
+    "cardNumber": "BS56-031(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The RainbowFlowerDivineBird BotanicalPeacock"
+  },
+  {
+    "id": "bs56-bs56-036-a-820dbe8b",
+    "cardNumber": "BS56-036(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The MagicCreationKnight Olesya"
+  },
+  {
+    "id": "bs56-bs56-036-b-24e9e84c",
+    "cardNumber": "BS56-036(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The IceCreationKnight Olesya"
+  },
+  {
+    "id": "bs56-bs56-038-a-da3d5720",
+    "cardNumber": "BS56-038(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The BeastMobile Wolven-Berger"
+  },
+  {
+    "id": "bs56-bs56-038-b-cc28a704",
+    "cardNumber": "BS56-038(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The BeastArmoredMobile Wolven-Berger -Huma Mode-"
+  },
+  {
+    "id": "bs56-bs56-045-a-8983fd4c",
+    "cardNumber": "BS56-045(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The StarDivineBeast Carvancle"
+  },
+  {
+    "id": "bs56-bs56-045-b-0475e3a7",
+    "cardNumber": "BS56-045(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The StarDivineSacredBeast Carvancle"
+  },
+  {
+    "id": "bs56-bs56-047-a-6b13a569",
+    "cardNumber": "BS56-047(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The Angelia Famuel"
+  },
+  {
+    "id": "bs56-bs56-047-b-c1cd9dba",
+    "cardNumber": "BS56-047(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The SlashAngelia Famuel"
+  },
+  {
+    "id": "bs56-bs56-056-a-82797dc1",
+    "cardNumber": "BS56-056(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The ChrownosMachineSoldier Chrono-Golem"
+  },
+  {
+    "id": "bs56-bs56-056-b-81c2576c",
+    "cardNumber": "BS56-056(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The ChrownosMachineEmperor Kaiser-Chrono-Golem"
+  },
+  {
+    "id": "bs56-bs56-063-a-fd124f73",
+    "cardNumber": "BS56-063(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The CosmicCruisingDragonWarship Drag-Nautilus"
+  },
+  {
+    "id": "bs56-bs56-063-b-01c6337a",
+    "cardNumber": "BS56-063(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The CosmicCruisingDragonMachine Drag-Nautilus-Assault"
+  },
+  {
+    "id": "bs56-bs56-067-a-0be3be0d",
+    "cardNumber": "BS56-067(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The TerrestrialCruiser Ground-Grasshopper"
+  },
+  {
+    "id": "bs56-bs56-067-b-b187bcba",
+    "cardNumber": "BS56-067(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The GreatInsectBlade Big-Grasshopper"
+  },
+  {
+    "id": "bs56-bs56-072-a-593fe47f",
+    "cardNumber": "BS56-072(A)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The SpacePirateShip BoneShark"
+  },
+  {
+    "id": "bs56-bs56-072-b-31ad3a25",
+    "cardNumber": "BS56-072(B)",
+    "setCode": "BS56",
+    "rarity": "R",
+    "name": "The SpacePirateShip BoneShark -Assault Mode-"
+  },
+  {
+    "id": "bs57-bs57-005-a-44fc9311",
+    "cardNumber": "BS57-005(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The DragonStar Asteroidirt"
+  },
+  {
+    "id": "bs57-bs57-005-b-c3ccdef3",
+    "cardNumber": "BS57-005(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The DragonStar Asteroidirt -Drago Form-"
+  },
+  {
+    "id": "bs57-bs57-006-a-fe5d2e99",
+    "cardNumber": "BS57-006(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The MagicSwordCeratops Tricelord"
+  },
+  {
+    "id": "bs57-bs57-006-b-21f2a63d",
+    "cardNumber": "BS57-006(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The MagicSwordEmperor Tricelord"
+  },
+  {
+    "id": "bs57-bs57-015-a-92787bb0",
+    "cardNumber": "BS57-015(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The SorcererGreatSnake Trismegisnake"
+  },
+  {
+    "id": "bs57-bs57-015-b-881616ca",
+    "cardNumber": "BS57-015(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The EvilSage Trismegisnake"
+  },
+  {
+    "id": "bs57-bs57-018-a-ed4df24e",
+    "cardNumber": "BS57-018(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Bal-Masque Viscount Erlenmeyer"
+  },
+  {
+    "id": "bs57-bs57-018-b-210b91a5",
+    "cardNumber": "BS57-018(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Bal-Masque Viscount RoseDemon Erlenmeyer"
+  },
+  {
+    "id": "bs57-bs57-025-a-6608ec67",
+    "cardNumber": "BS57-025(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "Hornworm Gazer"
+  },
+  {
+    "id": "bs57-bs57-025-b-8eca516a",
+    "cardNumber": "BS57-025(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The InvestigatingOfficer Namiagazer"
+  },
+  {
+    "id": "bs57-bs57-034-a-fdc3a6c7",
+    "cardNumber": "BS57-034(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The IceFangMachineBeast Giganodia"
+  },
+  {
+    "id": "bs57-bs57-034-b-0781ffce",
+    "cardNumber": "BS57-034(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The IceFangSoldier Giganodia -Huma Mode-"
+  },
+  {
+    "id": "bs57-bs57-040-a-3047dd2d",
+    "cardNumber": "BS57-040(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The MagicHornRabbit Al-mi'rad"
+  },
+  {
+    "id": "bs57-bs57-040-b-d44677e0",
+    "cardNumber": "BS57-040(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The MagicFistMaster Al-mi'rad"
+  },
+  {
+    "id": "bs57-bs57-043-a-4bcaaf1b",
+    "cardNumber": "BS57-043(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Angelia Milleniel"
+  },
+  {
+    "id": "bs57-bs57-043-b-02eede87",
+    "cardNumber": "BS57-043(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Angelia Milleniel -Phoenix Wing-"
+  },
+  {
+    "id": "bs57-bs57-053-a-9a526d69",
+    "cardNumber": "BS57-053(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The SpacePirate Argyro"
+  },
+  {
+    "id": "bs57-bs57-053-b-a70eb583",
+    "cardNumber": "BS57-053(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The SpacePirate MasterFencer Argyrou"
+  },
+  {
+    "id": "bs57-bs57-064-a-8047fbe8",
+    "cardNumber": "BS57-064(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Bal-Masque Castle Bloodrondo"
+  },
+  {
+    "id": "bs57-bs57-064-b-bf29a209",
+    "cardNumber": "BS57-064(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The Bal-Masque Castle Bloodrondo -Devil Form-"
+  },
+  {
+    "id": "bs57-bs57-068-a-1d8a6576",
+    "cardNumber": "BS57-068(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The GiantBattleship Mammostorm"
+  },
+  {
+    "id": "bs57-bs57-068-b-557bb620",
+    "cardNumber": "BS57-068(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The GiantBattleship Mammostorm -Huma Mode-"
+  },
+  {
+    "id": "bs57-bs57-070-a-f25e77a8",
+    "cardNumber": "BS57-070(A)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The HeavenBattleship Lord of Will"
+  },
+  {
+    "id": "bs57-bs57-070-b-04276c07",
+    "cardNumber": "BS57-070(B)",
+    "setCode": "BS57",
+    "rarity": "R",
+    "name": "The HeavenBattleship Lord of Will -Angel Form-"
+  },
+  {
+    "id": "bs58-bs58-004-a-28a52d2b",
+    "cardNumber": "BS58-004(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Hunter Dragno"
+  },
+  {
+    "id": "bs58-bs58-004-b-9b909096",
+    "cardNumber": "BS58-004(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Hunter Dragno -Providence Equipped-"
+  },
+  {
+    "id": "bs58-bs58-005-a-dcf0af2e",
+    "cardNumber": "BS58-005(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The SunStarDragon Prominence"
+  },
+  {
+    "id": "bs58-bs58-005-b-927c098f",
+    "cardNumber": "BS58-005(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The SunStarDragon Prominence-Handler"
+  },
+  {
+    "id": "bs58-bs58-011-a-b1848021",
+    "cardNumber": "BS58-011(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The SacredHellKnight Charvi"
+  },
+  {
+    "id": "bs58-bs58-011-b-531c4b4e",
+    "cardNumber": "BS58-011(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The SwiftDivineKnight Charvi"
+  },
+  {
+    "id": "bs58-bs58-012-a-bbfae5e3",
+    "cardNumber": "BS58-012(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Hermit-Ritter Eberardo"
+  },
+  {
+    "id": "bs58-bs58-012-b-43ae404b",
+    "cardNumber": "BS58-012(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Hermit-Ritter Eberardo -Chest Burn-"
+  },
+  {
+    "id": "bs58-bs58-023-a-6272e77b",
+    "cardNumber": "BS58-023(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Exorcist Jaguar"
+  },
+  {
+    "id": "bs58-bs58-023-b-78eaa9cf",
+    "cardNumber": "BS58-023(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The FlameDemonExorcist Jaguar"
+  },
+  {
+    "id": "bs58-bs58-033-a-4e9cbe31",
+    "cardNumber": "BS58-033(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Cosmo Saber Tiger"
+  },
+  {
+    "id": "bs58-bs58-033-b-43716808",
+    "cardNumber": "BS58-033(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Cosmo Saber Tiger -Huma Mode-"
+  },
+  {
+    "id": "bs58-bs58-045-a-f22af964",
+    "cardNumber": "BS58-045(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The WaterLilyBird Ambika"
+  },
+  {
+    "id": "bs58-bs58-045-b-672952dc",
+    "cardNumber": "BS58-045(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The WaterLilyGoddess Ambika"
+  },
+  {
+    "id": "bs58-bs58-068-a-45114961",
+    "cardNumber": "BS58-068(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Giant Tower of Hercules"
+  },
+  {
+    "id": "bs58-bs58-068-b-98dbe066",
+    "cardNumber": "BS58-068(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Hercules-Golem"
+  },
+  {
+    "id": "bs58-bs58-069-a-746c1b95",
+    "cardNumber": "BS58-069(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Star and Beast's Grandstone"
+  },
+  {
+    "id": "bs58-bs58-069-b-0d77f77c",
+    "cardNumber": "BS58-069(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Solar Emperor Demon-God"
+  },
+  {
+    "id": "bs58-bs58-070-a-f8b83738",
+    "cardNumber": "BS58-070(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Knight and Machine's Grandstone"
+  },
+  {
+    "id": "bs58-bs58-070-b-f68d2cb8",
+    "cardNumber": "BS58-070(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Stealth Demon-God"
+  },
+  {
+    "id": "bs58-bs58-071-a-3e1919f0",
+    "cardNumber": "BS58-071(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The WaterLily's Grandstone"
+  },
+  {
+    "id": "bs58-bs58-071-b-644a3f9d",
+    "cardNumber": "BS58-071(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Elephant Demon-God Lily"
+  },
+  {
+    "id": "bs58-bs58-072-a-ee500418",
+    "cardNumber": "BS58-072(A)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "The Tower's Grandstone"
+  },
+  {
+    "id": "bs58-bs58-072-b-ea3878fa",
+    "cardNumber": "BS58-072(B)",
+    "setCode": "BS58",
+    "rarity": "R",
+    "name": "Tower Demon-God"
+  },
+  {
+    "id": "bs59-bs59-003-a-5a7dcdba",
+    "cardNumber": "BS59-003(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SunStarDragon Flavern"
+  },
+  {
+    "id": "bs59-bs59-003-b-97b1a001",
+    "cardNumber": "BS59-003(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SunProminenceSword Sol-Flaver"
+  },
+  {
+    "id": "bs59-bs59-005-a-938216d5",
+    "cardNumber": "BS59-005(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The LaserBladeMachineDragon Dancing-Sodar"
+  },
+  {
+    "id": "bs59-bs59-005-b-f7ebfe7f",
+    "cardNumber": "BS59-005(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The AntishipLaserBlade Drag-Zamber"
+  },
+  {
+    "id": "bs59-bs59-012-a-ca64bd8d",
+    "cardNumber": "BS59-012(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The Hermit-Ritter Villarreal"
+  },
+  {
+    "id": "bs59-bs59-012-b-e5faf739",
+    "cardNumber": "BS59-012(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The ConcealSpearStaff Hermit-One"
+  },
+  {
+    "id": "bs59-bs59-014-a-ce50c05e",
+    "cardNumber": "BS59-014(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The Bal-Masque Duchess Siegrune"
+  },
+  {
+    "id": "bs59-bs59-014-b-3ab8973a",
+    "cardNumber": "BS59-014(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The BloodLinkSword Blood-Lady"
+  },
+  {
+    "id": "bs59-bs59-020-a-1291d901",
+    "cardNumber": "BS59-020(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The RoboSheriff Herak-Beetroid"
+  },
+  {
+    "id": "bs59-bs59-020-b-fea89359",
+    "cardNumber": "BS59-020(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SpacetimeTenBlade Extreme-Jitte"
+  },
+  {
+    "id": "bs59-bs59-034-a-673688ba",
+    "cardNumber": "BS59-034(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The CannonBeastWolfMachine Cannon-Wolfeed"
+  },
+  {
+    "id": "bs59-bs59-034-b-74aa468b",
+    "cardNumber": "BS59-034(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The GalaxyCannonSword Galac-Tic"
+  },
+  {
+    "id": "bs59-bs59-053-a-99550719",
+    "cardNumber": "BS59-053(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The TimeTwinDragon Tymra-Dymra"
+  },
+  {
+    "id": "bs59-bs59-053-b-c5689bd7",
+    "cardNumber": "BS59-053(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SpacetimeDragonArmyCaptain Tymra-Dymra"
+  },
+  {
+    "id": "bs59-bs59-054-a-3c58029d",
+    "cardNumber": "BS59-054(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SpacePirate ChainSword So-Gialuca"
+  },
+  {
+    "id": "bs59-bs59-054-b-909f1d3b",
+    "cardNumber": "BS59-054(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The AstralSeaChainSword CrossBoneShark"
+  },
+  {
+    "id": "bs59-bs59-067-a-c1756d82",
+    "cardNumber": "BS59-067(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The Gate of Spacetime"
+  },
+  {
+    "id": "bs59-bs59-067-b-351ded4a",
+    "cardNumber": "BS59-067(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SpacetimeProtectorDragon Giltachyon"
+  },
+  {
+    "id": "bs59-bs59-070-a-1c7c9127",
+    "cardNumber": "BS59-070(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The Nebula's Grandstone"
+  },
+  {
+    "id": "bs59-bs59-070-b-e0e9d86e",
+    "cardNumber": "BS59-070(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "Nebula Demon-God"
+  },
+  {
+    "id": "bs59-bs59-071-a-ac66cc47",
+    "cardNumber": "BS59-071(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "Chrownos' Grandstone"
+  },
+  {
+    "id": "bs59-bs59-071-b-8d539578",
+    "cardNumber": "BS59-071(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "Chrownos Demon-God"
+  },
+  {
+    "id": "bs59-bs59-076-a-85db309e",
+    "cardNumber": "BS59-076(A)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "Bright Hope"
+  },
+  {
+    "id": "bs59-bs59-076-b-d9fb1384",
+    "cardNumber": "BS59-076(B)",
+    "setCode": "BS59",
+    "rarity": "R",
+    "name": "The SkyWingBlade Heaven's Edge"
+  },
+  {
+    "id": "bsc39-bsc39-008-a-24db7fff",
+    "cardNumber": "BSC39-008(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Red Diva Deity］Shinry-Auryu"
+  },
+  {
+    "id": "bsc39-bsc39-008-b-2c17e4d3",
+    "cardNumber": "BSC39-008(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Dragon Emperor Rebirth - Red Diva Deity］Shinry-Auryu"
+  },
+  {
+    "id": "bsc39-bsc39-015-a-0ee01f45",
+    "cardNumber": "BSC39-015(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Blue Diva Deity］Minarea-Aoki"
+  },
+  {
+    "id": "bsc39-bsc39-015-b-32bb4474",
+    "cardNumber": "BSC39-015(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Abyssal Rebirth - Blue Diva Deity］Minarea-Aoki"
+  },
+  {
+    "id": "bsc39-bsc39-024-a-163e66ca",
+    "cardNumber": "BSC39-024(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Purple Diva Deity］Akshera-Mashrun"
+  },
+  {
+    "id": "bsc39-bsc39-024-b-250fa9dd",
+    "cardNumber": "BSC39-024(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Demon Rebirth - Purple Diva Deity］Akshera-Mashrun"
+  },
+  {
+    "id": "bsc39-bsc39-029-a-e3f08081",
+    "cardNumber": "BSC39-029(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Green Diva Deity］Shinra-Shijen"
+  },
+  {
+    "id": "bsc39-bsc39-029-b-1e4b54d0",
+    "cardNumber": "BSC39-029(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Nature Rebirth - Green Diva Deity］Shinra-Shijen"
+  },
+  {
+    "id": "bsc39-bsc39-035-a-21cf83fc",
+    "cardNumber": "BSC39-035(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［White Diva Deity］Silky-Sunset"
+  },
+  {
+    "id": "bsc39-bsc39-035-b-0d182a60",
+    "cardNumber": "BSC39-035(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Machine World Rebirth - White Diva Deity］Silky-Sunset"
+  },
+  {
+    "id": "bsc39-bsc39-041-a-cbae7a80",
+    "cardNumber": "BSC39-041(A)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Yellow Diva Deity］Kirin-Musoshin"
+  },
+  {
+    "id": "bsc39-bsc39-041-b-84c1a8b8",
+    "cardNumber": "BSC39-041(B)",
+    "setCode": "BSC39",
+    "rarity": "R",
+    "name": "［Dream Rebirth - Yellow Diva Deity］Kirin-Musoshin"
+  },
+  {
+    "id": "bsc41-bs52-062-a-f03a5bbf",
+    "cardNumber": "BS52-062(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The Fruit of Life -Original Seed-"
+  },
+  {
+    "id": "bsc41-bs52-062-b-d935b7a3",
+    "cardNumber": "BS52-062(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The FruitOfLifeSpirit Dryad"
+  },
+  {
+    "id": "bsc41-bs52-065-a-2048e34e",
+    "cardNumber": "BS52-065(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The Great Ocean Gate"
+  },
+  {
+    "id": "bsc41-bs52-065-b-cd6e0e8a",
+    "cardNumber": "BS52-065(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The OceanGateSoldier Oceangate-Golem"
+  },
+  {
+    "id": "bsc41-bs55-012-a-9ad1b6dc",
+    "cardNumber": "BS55-012(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The YomiBeasts RaiunKomainu"
+  },
+  {
+    "id": "bsc41-bs55-012-b-a5ff2b8d",
+    "cardNumber": "BS55-012(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "Izanami's Yomi Temple"
+  },
+  {
+    "id": "bsc41-bs55-027-a-d4424b9f",
+    "cardNumber": "BS55-027(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The KamiumiBeast JumokuMashira"
+  },
+  {
+    "id": "bsc41-bs55-027-b-f8decf07",
+    "cardNumber": "BS55-027(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "Izanagi's Kamiumi Temple"
+  },
+  {
+    "id": "bsc41-bs55-040-a-cc3ae840",
+    "cardNumber": "BS55-040(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The IceSteward Raisa"
+  },
+  {
+    "id": "bsc41-bs55-040-b-7d949532",
+    "cardNumber": "BS55-040(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The Ice Palace"
+  },
+  {
+    "id": "bsc41-bs55-044-a-f566e501",
+    "cardNumber": "BS55-044(A)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The IceBladePrincess Pulkheriya"
+  },
+  {
+    "id": "bsc41-bs55-044-b-9cdae062",
+    "cardNumber": "BS55-044(B)",
+    "setCode": "BSC41",
+    "rarity": "R",
+    "name": "The GiantIceAxePrincess Pulkheriya"
+  },
+  {
+    "id": "bsc41-pb09-002-a-c8134e51",
+    "cardNumber": "PB09-002(A)",
+    "setCode": "BSC41",
+    "rarity": "C",
+    "name": "The AntKing Ant-Res-LostSword"
+  },
+  {
+    "id": "bsc41-pb09-002-b-c00122e6",
+    "cardNumber": "PB09-002(B)",
+    "setCode": "BSC41",
+    "rarity": "C",
+    "name": "The FangBeastAntKingBeast Ant-Res"
+  },
+  {
+    "id": "bsc47-bs52-062-a-91e5c334",
+    "cardNumber": "BS52-062(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The Fruit of Life -Original Seed-"
+  },
+  {
+    "id": "bsc47-bs52-062-b-5a5b7017",
+    "cardNumber": "BS52-062(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The FruitOfLifeSpirit Dryad"
+  },
+  {
+    "id": "bsc47-bs52-063-a-f8d2c40c",
+    "cardNumber": "BS52-063(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The Ripped Eternal Snow"
+  },
+  {
+    "id": "bsc47-bs52-063-b-810b0dd5",
+    "cardNumber": "BS52-063(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The SpireGiantTortoise Thousand Hawksbill"
+  },
+  {
+    "id": "bsc47-bs55-012-a-99fab370",
+    "cardNumber": "BS55-012(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The YomiBeasts RaiunKomainu"
+  },
+  {
+    "id": "bsc47-bs55-012-b-f7698121",
+    "cardNumber": "BS55-012(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Izanami's Yomi Temple"
+  },
+  {
+    "id": "bsc47-bs55-027-a-c85db71e",
+    "cardNumber": "BS55-027(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The KamiumiBeast JumokuMashira"
+  },
+  {
+    "id": "bsc47-bs55-027-b-2b8e6259",
+    "cardNumber": "BS55-027(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Izanagi's Kamiumi Temple"
+  },
+  {
+    "id": "bsc47-bs55-040-a-618a362b",
+    "cardNumber": "BS55-040(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The IceSteward Raisa"
+  },
+  {
+    "id": "bsc47-bs55-040-b-98776e21",
+    "cardNumber": "BS55-040(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The Ice Palace"
+  },
+  {
+    "id": "bsc47-bs55-044-a-43891f0f",
+    "cardNumber": "BS55-044(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The IceBladePrincess Pulkheriya"
+  },
+  {
+    "id": "bsc47-bs55-044-b-0a166679",
+    "cardNumber": "BS55-044(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The GiantIceAxePrincess Pulkheriya"
+  },
+  {
+    "id": "bsc47-bs56-031-a-177eae18",
+    "cardNumber": "BS56-031(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The DivineGreenPeacock BotanicalPeacock"
+  },
+  {
+    "id": "bsc47-bs56-031-b-fba1c2b6",
+    "cardNumber": "BS56-031(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The RainbowFlowerDivineBird BotanicalPeacock"
+  },
+  {
+    "id": "bsc47-bs56-036-a-7f01dfd4",
+    "cardNumber": "BS56-036(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The MagicCreationKnight Olesya"
+  },
+  {
+    "id": "bsc47-bs56-036-b-7cd4cead",
+    "cardNumber": "BS56-036(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The IceCreationKnight Olesya"
+  },
+  {
+    "id": "bsc47-bs56-056-a-d6cf6dce",
+    "cardNumber": "BS56-056(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The ChrownosMachineSoldier Chrono-Golem"
+  },
+  {
+    "id": "bsc47-bs56-056-b-04a6f803",
+    "cardNumber": "BS56-056(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The ChrownosMachineEmperor Kaiser-Chrono-Golem"
+  },
+  {
+    "id": "bsc47-bs58-071-a-0b148a03",
+    "cardNumber": "BS58-071(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The WaterLily's Grandstone"
+  },
+  {
+    "id": "bsc47-bs58-071-b-b80a4baf",
+    "cardNumber": "BS58-071(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Elephant Demon-God Lily"
+  },
+  {
+    "id": "bsc47-bsc47-rv003-a--rv",
+    "cardNumber": "BSC47-RV003(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The ZeroFlowerPrincess Miloslava (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv003-b--rv",
+    "cardNumber": "BSC47-RV003(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The IceWingZeroGear Miloslava (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv007-a--rv",
+    "cardNumber": "BSC47-RV007(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The WaterLilyBird Ambika (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv007-b--rv",
+    "cardNumber": "BSC47-RV007(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The WaterLilyGoddess Ambika (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv009-a--rv",
+    "cardNumber": "BSC47-RV009(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The TimeTwinDragon Tymra-Dymra (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv009-b--rv",
+    "cardNumber": "BSC47-RV009(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The SpacetimeDragonArmyCaptain Tymra-Dymra (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv010-a--rv",
+    "cardNumber": "BSC47-RV010(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The TimeGuardDog Chrono-Beros (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv010-b--rv",
+    "cardNumber": "BSC47-RV010(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The Gap of Time (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv012-a--rv",
+    "cardNumber": "BSC47-RV012(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The Gate of Spacetime (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv012-b--rv",
+    "cardNumber": "BSC47-RV012(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The SpacetimeProtectorDragon Giltachyon (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv013-a--rv",
+    "cardNumber": "BSC47-RV013(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Ice Princess's Grandstone (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv013-b--rv",
+    "cardNumber": "BSC47-RV013(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Ice Demon-God Princess (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv014-a--rv",
+    "cardNumber": "BSC47-RV014(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Chrownos' Grandstone (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rv014-b--rv",
+    "cardNumber": "BSC47-RV014(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "Chrownos Demon-God (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx01-a--rv",
+    "cardNumber": "BSC47-RVTX01(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Flashing Fang (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx01-b--rv",
+    "cardNumber": "BSC47-RVTX01(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Musashied-Ashliger-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx02-a--rv",
+    "cardNumber": "BSC47-RVTX02(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Chivalry Slash (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx02-b--rv",
+    "cardNumber": "BSC47-RVTX02(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Swordius-Arthur-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx03-a--rv",
+    "cardNumber": "BSC47-RVTX03(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Wind Waltz (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx03-b--rv",
+    "cardNumber": "BSC47-RVTX03(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Dorcus-Ushiwaka-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx04-a--rv",
+    "cardNumber": "BSC47-RVTX04(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Bloodshed Blade (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx04-b--rv",
+    "cardNumber": "BSC47-RVTX04(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Mibrock-Baragan-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx05-a--rv",
+    "cardNumber": "BSC47-RVTX05(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Seize Glory (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx05-b--rv",
+    "cardNumber": "BSC47-RVTX05(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "The HeavenRouseSpear Rhongo-Mynias (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx06-a--rv",
+    "cardNumber": "BSC47-RVTX06(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Gift of the Nile (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx06-b--rv",
+    "cardNumber": "BSC47-RVTX06(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Cleopatras-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx07-a--rv",
+    "cardNumber": "BSC47-RVTX07(A)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Soaring Supremacy (Revival)"
+  },
+  {
+    "id": "bsc47-bsc47-rvtx07-b--rv",
+    "cardNumber": "BSC47-RVTX07(B)",
+    "setCode": "BSC47",
+    "rarity": "X",
+    "name": "Saigord-Golem-Origin (Revival)"
+  },
+  {
+    "id": "bsc47-sd55-011-a-4957ba09",
+    "cardNumber": "SD55-011(A)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The New World"
+  },
+  {
+    "id": "bsc47-sd55-011-b-85f790e8",
+    "cardNumber": "SD55-011(B)",
+    "setCode": "BSC47",
+    "rarity": "R",
+    "name": "The ElegantDragon Elea-Ragoon"
+  },
+  {
+    "id": "cb13-cb13-004-a-7bac4784",
+    "cardNumber": "CB13-004(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Kshatriya Besserung"
+  },
+  {
+    "id": "cb13-cb13-004-b-d768733a",
+    "cardNumber": "CB13-004(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Kshatriya Repaired"
+  },
+  {
+    "id": "cb13-cb13-010-a-52a0e696",
+    "cardNumber": "CB13-010(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "[Unicorn Gundam ［Unicorn Mode］"
+  },
+  {
+    "id": "cb13-cb13-010-b-e9dbb696",
+    "cardNumber": "CB13-010(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Unicorn Gundam ［Destroy Mode］"
+  },
+  {
+    "id": "cb13-cb13-014-a-62175efc",
+    "cardNumber": "CB13-014(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Delta Plus"
+  },
+  {
+    "id": "cb13-cb13-014-b-b2ccfced",
+    "cardNumber": "CB13-014(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Delta Plus ［Waverider Mode］"
+  },
+  {
+    "id": "cb13-cb13-027-a-afd7cb86",
+    "cardNumber": "CB13-027(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-027-b-a37eda33",
+    "cardNumber": "CB13-027(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Aile Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-028-a-eebbbb8e",
+    "cardNumber": "CB13-028(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Duel Gundam Assault Shroud"
+  },
+  {
+    "id": "cb13-cb13-028-b-86beba0f",
+    "cardNumber": "CB13-028(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Duel Gundam"
+  },
+  {
+    "id": "cb13-cb13-029-a-33b7f50e",
+    "cardNumber": "CB13-029(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Aegis Gundam"
+  },
+  {
+    "id": "cb13-cb13-029-b-8b87cb62",
+    "cardNumber": "CB13-029(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Aegis Gundam ［MA Form］"
+  },
+  {
+    "id": "cb13-cb13-030-a-81eb2d3e",
+    "cardNumber": "CB13-030(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Aile Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-030-b-8a6d9755",
+    "cardNumber": "CB13-030(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Launcher Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-031-a-7361029e",
+    "cardNumber": "CB13-031(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Sword Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-031-b-63ccef5a",
+    "cardNumber": "CB13-031(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Aile Strike Gundam"
+  },
+  {
+    "id": "cb13-cb13-038-a-73bee3bb",
+    "cardNumber": "CB13-038(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Justice Gundam"
+  },
+  {
+    "id": "cb13-cb13-038-b-7c5825cc",
+    "cardNumber": "CB13-038(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Justice Gundam ［Meteor Equipped］"
+  },
+  {
+    "id": "cb13-cb13-039-a-488f82b0",
+    "cardNumber": "CB13-039(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Freedom Gundam"
+  },
+  {
+    "id": "cb13-cb13-039-b-57e258e1",
+    "cardNumber": "CB13-039(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Freedom Gundam［Meteor Equipped］"
+  },
+  {
+    "id": "cb13-cb13-046-a-5bf56ad4",
+    "cardNumber": "CB13-046(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Arios Gundam"
+  },
+  {
+    "id": "cb13-cb13-046-b-448309f7",
+    "cardNumber": "CB13-046(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Arios Gundam［Trans-Am］"
+  },
+  {
+    "id": "cb13-cb13-047-a-f9982caf",
+    "cardNumber": "CB13-047(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Cherudim Gundam"
+  },
+  {
+    "id": "cb13-cb13-047-b-5c2e2100",
+    "cardNumber": "CB13-047(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Cherudim Gundam［Trans-Am］"
+  },
+  {
+    "id": "cb13-cb13-049-a-07b93290",
+    "cardNumber": "CB13-049(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Seravee Gundam"
+  },
+  {
+    "id": "cb13-cb13-049-b-9f38ab4c",
+    "cardNumber": "CB13-049(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Seravee Gundam［Trans-Am］"
+  },
+  {
+    "id": "cb13-cb13-051-a-ec4340eb",
+    "cardNumber": "CB13-051(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Alvatore"
+  },
+  {
+    "id": "cb13-cb13-051-b-fa78ca6f",
+    "cardNumber": "CB13-051(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "Alvaaron"
+  },
+  {
+    "id": "cb13-cb13-052-a-13777381",
+    "cardNumber": "CB13-052(A)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "00 Gundam"
+  },
+  {
+    "id": "cb13-cb13-052-b-11caf5d1",
+    "cardNumber": "CB13-052(B)",
+    "setCode": "CB13",
+    "rarity": "R",
+    "name": "00 Gundam［Trans-Am］"
+  },
+  {
+    "id": "cb15-cb15-004-a-33740de9",
+    "cardNumber": "CB15-004(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Ryuki"
+  },
+  {
+    "id": "cb15-cb15-004-b-3a3ba308",
+    "cardNumber": "CB15-004(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Ryuki Survive"
+  },
+  {
+    "id": "cb15-cb15-019-a-8b69a1ff",
+    "cardNumber": "CB15-019(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Knight"
+  },
+  {
+    "id": "cb15-cb15-019-b-4d8deab2",
+    "cardNumber": "CB15-019(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Knight Survive"
+  },
+  {
+    "id": "cb15-cb15-033-a-b2fe8fd6",
+    "cardNumber": "CB15-033(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Zero-One Rising Hopper"
+  },
+  {
+    "id": "cb15-cb15-033-b-da9a9cb0",
+    "cardNumber": "CB15-033(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Zero-One Shining Hopper"
+  },
+  {
+    "id": "cb15-cb15-034-a-0505b3ef",
+    "cardNumber": "CB15-034(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W CycloneTrigger"
+  },
+  {
+    "id": "cb15-cb15-034-b-ca4b657a",
+    "cardNumber": "CB15-034(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W CycloneJoker"
+  },
+  {
+    "id": "cb15-cb15-039-a-3bf2e241",
+    "cardNumber": "CB15-039(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W HeatJoker"
+  },
+  {
+    "id": "cb15-cb15-039-b-3a894d42",
+    "cardNumber": "CB15-039(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W HeatMetal"
+  },
+  {
+    "id": "cb15-cb15-040-a-0ce291c8",
+    "cardNumber": "CB15-040(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W LunaJoker"
+  },
+  {
+    "id": "cb15-cb15-040-b-53c1c340",
+    "cardNumber": "CB15-040(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W LunaTrigger"
+  },
+  {
+    "id": "cb15-cb15-042-a-b1b09891",
+    "cardNumber": "CB15-042(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Accel"
+  },
+  {
+    "id": "cb15-cb15-042-b-11a85d97",
+    "cardNumber": "CB15-042(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider Accel Bike Form"
+  },
+  {
+    "id": "cb15-cb15-044-a-29c16cd8",
+    "cardNumber": "CB15-044(A)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W CycloneJoker"
+  },
+  {
+    "id": "cb15-cb15-044-b-614399e0",
+    "cardNumber": "CB15-044(B)",
+    "setCode": "CB15",
+    "rarity": "R",
+    "name": "Kamen Rider W CycloneJokerXtreme"
+  },
+  {
+    "id": "cb16-cb16-007-a-4255804d",
+    "cardNumber": "CB16-007(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Sinanju"
+  },
+  {
+    "id": "cb16-cb16-007-b-1b5049c8",
+    "cardNumber": "CB16-007(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Neo Zeong"
+  },
+  {
+    "id": "cb16-cb16-022-a-824b5f4d",
+    "cardNumber": "CB16-022(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Gundam Barbatos ［6th Form］"
+  },
+  {
+    "id": "cb16-cb16-022-b-a0b72437",
+    "cardNumber": "CB16-022(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Gundam Barbatos ［6th Form Long Sword Equipped］"
+  },
+  {
+    "id": "cb16-cb16-023-a-0c148978",
+    "cardNumber": "CB16-023(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Core Splendor"
+  },
+  {
+    "id": "cb16-cb16-023-b-7577facd",
+    "cardNumber": "CB16-023(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Impulse Gundam"
+  },
+  {
+    "id": "cb16-cb16-028-a-99be1e89",
+    "cardNumber": "CB16-028(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Saviour Gundam ［MA Mode］"
+  },
+  {
+    "id": "cb16-cb16-028-b-0df667e6",
+    "cardNumber": "CB16-028(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Saviour Gundam"
+  },
+  {
+    "id": "cb16-cb16-033-a-9d7bbe32",
+    "cardNumber": "CB16-033(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Force Impulse Gundam"
+  },
+  {
+    "id": "cb16-cb16-033-b-7ec1ba00",
+    "cardNumber": "CB16-033(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Sword Impulse Gundam"
+  },
+  {
+    "id": "cb16-cb16-040-a-a7f974bc",
+    "cardNumber": "CB16-040(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Liang"
+  },
+  {
+    "id": "cb16-cb16-040-b-a7d61a8f",
+    "cardNumber": "CB16-040(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Gundam Throne Drei"
+  },
+  {
+    "id": "cb16-cb16-050-a-80b2dcb2",
+    "cardNumber": "CB16-050(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Masurao"
+  },
+  {
+    "id": "cb16-cb16-050-b-c3c13840",
+    "cardNumber": "CB16-050(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Masurao ［Trans-Am］"
+  },
+  {
+    "id": "cb16-cb16-065-a-b4d11009",
+    "cardNumber": "CB16-065(A)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Graham Aker"
+  },
+  {
+    "id": "cb16-cb16-065-b-8ef77cf3",
+    "cardNumber": "CB16-065(B)",
+    "setCode": "CB16",
+    "rarity": "R",
+    "name": "Mister Bushido"
+  },
+  {
+    "id": "cb17-cb17-019-a-0702a441",
+    "cardNumber": "CB17-019(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider Hibiki"
+  },
+  {
+    "id": "cb17-cb17-019-b-1a9b64c8",
+    "cardNumber": "CB17-019(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider Hibiki Kurenai"
+  },
+  {
+    "id": "cb17-cb17-045-a-b96a421d",
+    "cardNumber": "CB17-045(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "White Wizard"
+  },
+  {
+    "id": "cb17-cb17-045-b-c164cd1b",
+    "cardNumber": "CB17-045(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Wiseman"
+  },
+  {
+    "id": "cb17-cb17-057-a-05a2e1eb",
+    "cardNumber": "CB17-057(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider Saikou Kin no Buki Gin no Buki"
+  },
+  {
+    "id": "cb17-cb17-057-b-888171bc",
+    "cardNumber": "CB17-057(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider Saikou X Sword Man"
+  },
+  {
+    "id": "cb17-cb17-066-a-241b7721",
+    "cardNumber": "CB17-066(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kuwagata, Kamakiri, Batta Core Medal"
+  },
+  {
+    "id": "cb17-cb17-066-b-9e12ee6b",
+    "cardNumber": "CB17-066(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider OOO Gatakiriba Combo"
+  },
+  {
+    "id": "cb17-cb17-067-a-7d7453ce",
+    "cardNumber": "CB17-067(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Shachi, Denki Unagi, Tako Core Medal"
+  },
+  {
+    "id": "cb17-cb17-067-b-493469c9",
+    "cardNumber": "CB17-067(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider OOO Shauta Combo"
+  },
+  {
+    "id": "cb17-cb17-068-a-b5ea6896",
+    "cardNumber": "CB17-068(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Taka, Kujaku, Condor Core Medal"
+  },
+  {
+    "id": "cb17-cb17-068-b-e2a36556",
+    "cardNumber": "CB17-068(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider OOO Tajadol Combo"
+  },
+  {
+    "id": "cb17-cb17-069-a-286f1018",
+    "cardNumber": "CB17-069(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Sai, Gorilla, Zou Core Medal"
+  },
+  {
+    "id": "cb17-cb17-069-b-d491c04d",
+    "cardNumber": "CB17-069(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider OOO Sagohzo Combo"
+  },
+  {
+    "id": "cb17-cb17-070-a-c7146587",
+    "cardNumber": "CB17-070(A)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Lion, Tora, Cheetah Core Medal"
+  },
+  {
+    "id": "cb17-cb17-070-b-59e88921",
+    "cardNumber": "CB17-070(B)",
+    "setCode": "CB17",
+    "rarity": "R",
+    "name": "Kamen Rider OOO Latorartar Combo"
+  },
+  {
+    "id": "cb18-cb18-001-a-77107c0d",
+    "cardNumber": "CB18-001(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "The WildFierceMonster Horoboros［Ultra Kaiju 2020］"
+  },
+  {
+    "id": "cb18-cb18-001-b-976459e1",
+    "cardNumber": "CB18-001(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "The ParasiticDevastationMonster Metsuboros［Ultra Kaiju 2020］"
+  },
+  {
+    "id": "cb18-cb18-012-a-73aa2e77",
+    "cardNumber": "CB18-012(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "New Generation Ultraman Taiga"
+  },
+  {
+    "id": "cb18-cb18-012-b-6f319522",
+    "cardNumber": "CB18-012(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "New Generation Ultraman Taiga Tri-Strium"
+  },
+  {
+    "id": "cb18-cb18-013-a-b2896ba5",
+    "cardNumber": "CB18-013(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "New Generation Ultraman Geed Primitive"
+  },
+  {
+    "id": "cb18-cb18-013-b-5dc6f9ef",
+    "cardNumber": "CB18-013(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "New Generation Ultraman Geed Ultimate Final"
+  },
+  {
+    "id": "cb18-cb18-029-a-7f943cd9",
+    "cardNumber": "CB18-029(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Belial"
+  },
+  {
+    "id": "cb18-cb18-029-b-f2994c8d",
+    "cardNumber": "CB18-029(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "The HundredBodyKaiju Belyudra"
+  },
+  {
+    "id": "cb18-cb18-033-a-b058a16d",
+    "cardNumber": "CB18-033(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Zett Alpha Edge"
+  },
+  {
+    "id": "cb18-cb18-033-b-b180c99d",
+    "cardNumber": "CB18-033(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Zett Gamma Future"
+  },
+  {
+    "id": "cb18-cb18-038-a-7fecdf14",
+    "cardNumber": "CB18-038(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Special Aircraft No. 4 Ultroid Zero"
+  },
+  {
+    "id": "cb18-cb18-038-b-fd558825",
+    "cardNumber": "CB18-038(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "The AnnihilationArmorMonster Destrudos［Ultra Kaiju 2020］"
+  },
+  {
+    "id": "cb18-cb18-044-a-aa0a4d7b",
+    "cardNumber": "CB18-044(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Tiga Multi Type"
+  },
+  {
+    "id": "cb18-cb18-044-b-787f2cc6",
+    "cardNumber": "CB18-044(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Tiga Sky Type"
+  },
+  {
+    "id": "cb18-cb18-049-a-90e6e222",
+    "cardNumber": "CB18-049(A)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Tiga Multi Type"
+  },
+  {
+    "id": "cb18-cb18-049-b-aa94e11e",
+    "cardNumber": "CB18-049(B)",
+    "setCode": "CB18",
+    "rarity": "R",
+    "name": "Ultraman Tiga Power Type"
+  },
+  {
+    "id": "cb21-cb21-005-a-ec0cc49e",
+    "cardNumber": "CB21-005(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Production Model Unit-02 -Thunder Spear-"
+  },
+  {
+    "id": "cb21-cb21-005-b-9aa5e920",
+    "cardNumber": "CB21-005(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion  Production Model Unit-02 Beast Form 2nd Phase (Type 1)"
+  },
+  {
+    "id": "cb21-cb21-008-a-0159f242",
+    "cardNumber": "CB21-008(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Production Model Unit-02 Revised Gamma -Wunder Saving-"
+  },
+  {
+    "id": "cb21-cb21-008-b-e61e1dc2",
+    "cardNumber": "CB21-008(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Production Model Unit-02 Revised Gamma -Code 777-"
+  },
+  {
+    "id": "cb21-cb21-013-a-649a36e7",
+    "cardNumber": "CB21-013(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Test Type Unit-01 -First Activation-"
+  },
+  {
+    "id": "cb21-cb21-013-b-da2a7ace",
+    "cardNumber": "CB21-013(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Test Type Unit-01 -Berserk-"
+  },
+  {
+    "id": "cb21-cb21-045-a-4d83d697",
+    "cardNumber": "CB21-045(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Shikinami Asuka Langley -Uniform-"
+  },
+  {
+    "id": "cb21-cb21-045-b-0fa9acdd",
+    "cardNumber": "CB21-045(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Shikinami Asuka Langley -Plugsuit-"
+  },
+  {
+    "id": "cb21-cb21-047-a-37ebb9f5",
+    "cardNumber": "CB21-047(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Nagisa Kaworu"
+  },
+  {
+    "id": "cb21-cb21-047-b-2fd2e969",
+    "cardNumber": "CB21-047(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Nagisa Kaworu -Mark. 06 Plugsuit-"
+  },
+  {
+    "id": "cb21-cb21-049-a-8b9f6ae4",
+    "cardNumber": "CB21-049(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Ikari Shinji -Uniform-"
+  },
+  {
+    "id": "cb21-cb21-049-b-9766941f",
+    "cardNumber": "CB21-049(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Evangelion Unit-01 Pilot Ikari Shinji"
+  },
+  {
+    "id": "cb21-cb21-050-a-e68991fd",
+    "cardNumber": "CB21-050(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Makinami Mari Illustrious -Uniform-"
+  },
+  {
+    "id": "cb21-cb21-050-b-c59978c9",
+    "cardNumber": "CB21-050(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Makinami Mari Illustrious -Plugsuit-"
+  },
+  {
+    "id": "cb21-cb21-051-a-f748e9e0",
+    "cardNumber": "CB21-051(A)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Ayanami Rei -Uniform-"
+  },
+  {
+    "id": "cb21-cb21-051-b-4443eae4",
+    "cardNumber": "CB21-051(B)",
+    "setCode": "CB21",
+    "rarity": "R",
+    "name": "Ayanami Rei -Plugsuit-"
+  },
+  {
+    "id": "sd55-sd55-010-a-3e4d982c",
+    "cardNumber": "SD55-010(A)",
+    "setCode": "SD55",
+    "rarity": "R",
+    "name": "The Bookshelf Canyon Where Sage Lives"
+  },
+  {
+    "id": "sd55-sd55-010-b-fed1fa63",
+    "cardNumber": "SD55-010(B)",
+    "setCode": "SD55",
+    "rarity": "R",
+    "name": "The CanyonLord Wisdomble"
+  },
+  {
+    "id": "sd55-sd55-011-a-1db8f6ce",
+    "cardNumber": "SD55-011(A)",
+    "setCode": "SD55",
+    "rarity": "R",
+    "name": "The New World"
+  },
+  {
+    "id": "sd55-sd55-011-b-cc3e03e1",
+    "cardNumber": "SD55-011(B)",
+    "setCode": "SD55",
+    "rarity": "R",
+    "name": "The ElegantDragon Elea-Ragoon"
+  },
+  {
+    "id": "sd56-sd56-001-a-d3507297",
+    "cardNumber": "SD56-001(A)",
+    "setCode": "SD56",
+    "rarity": "R",
+    "name": "The BuraiMan Oni-Dragon"
+  },
+  {
+    "id": "sd56-sd56-001-b-95f1fb85",
+    "cardNumber": "SD56-001(B)",
+    "setCode": "SD56",
+    "rarity": "R",
+    "name": "The BuraiMusha Oni-Dragon"
+  },
+  {
+    "id": "sd56-sd56-003-a-3d32b7ee",
+    "cardNumber": "SD56-003(A)",
+    "setCode": "SD56",
+    "rarity": "R",
+    "name": "The SeaDragon Cima-Creek II"
+  },
+  {
+    "id": "sd56-sd56-003-b-50205da6",
+    "cardNumber": "SD56-003(B)",
+    "setCode": "SD56",
+    "rarity": "R",
+    "name": "The Dragon Palace"
+  },
+  {
+    "id": "sd57-sd57-006-a-bb1e857f",
+    "cardNumber": "SD57-006(A)",
+    "setCode": "SD57",
+    "rarity": "R",
+    "name": "The Owari World"
+  },
+  {
+    "id": "sd57-sd57-006-b-41e88368",
+    "cardNumber": "SD57-006(B)",
+    "setCode": "SD57",
+    "rarity": "R",
+    "name": "The HeavenlyDemonKing God-Sechs -Type Final-"
+  },
+  {
+    "id": "sd59-sd59-002-a-94da2846",
+    "cardNumber": "SD59-002(A)",
+    "setCode": "SD59",
+    "rarity": "R",
+    "name": "The DragonKnight Halverdice"
+  },
+  {
+    "id": "sd59-sd59-002-b-734f6c55",
+    "cardNumber": "SD59-002(B)",
+    "setCode": "SD59",
+    "rarity": "R",
+    "name": "The DragonKnight Halverdice -Dragonized Crystal-"
+  },
+  {
+    "id": "sd59-sd59-004-a-d20cb104",
+    "cardNumber": "SD59-004(A)",
+    "setCode": "SD59",
+    "rarity": "R",
+    "name": "DragonKnight's Designated Wyvern"
+  },
+  {
+    "id": "sd59-sd59-004-b-4d0c9a3a",
+    "cardNumber": "SD59-004(B)",
+    "setCode": "SD59",
+    "rarity": "R",
+    "name": "The DragonKnight Rivalzeed"
+  },
+  {
+    "id": "bs77-bs77-052",
+    "cardNumber": "BS77-052",
+    "setCode": "BS77",
+    "rarity": "C",
+    "name": "Devil Demon-God"
+  }
+]

@@ -233,7 +233,12 @@ const VALID_RARITIES: CardRarity[] = [
   'NX',
   'AX',
   'TX',
+  'TR',
+  'TC',
+  'TP',
   'XV',
+  'PB',
+  'CP',
   'P',
 ];
 const VALID_COSTS: readonly FilterState['costBracket'][] = COST_BRACKET_OPTIONS;

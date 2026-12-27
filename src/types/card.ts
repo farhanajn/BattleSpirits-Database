@@ -17,7 +17,12 @@ export type CardRarity =
   | 'NX'
   | 'AX'
   | 'TX'
+  | 'TR'
+  | 'TC'
+  | 'TP'
   | 'XV'
+  | 'PB'
+  | 'CP'
   | 'P';
 
 export type GameFormat = 'Standard' | 'Eternal';
