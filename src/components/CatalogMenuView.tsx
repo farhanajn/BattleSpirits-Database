@@ -27,6 +27,7 @@ import {
   buildSetSearchTokens,
   matchesIndexedSetQuery,
   normalizeSetIdentifier,
+  resolveFeaturedCardForSet,
 } from '../utils/setMetadataSync';
 import {
   DEFAULT_FEATURED_MODE,
@@ -139,25 +140,11 @@ export function resolveLatestSetFeaturedCard(
   cards: BattleSpiritsCard[],
   cardsById: Record<string, BattleSpiritsCard>
 ): BattleSpiritsCard | null {
-  if (!latestSet || !latestSet.setCode) return null;
-  const targetCode =
-    normalizeSetIdentifier(latestSet.setCode) || latestSet.setCode.trim().toUpperCase();
-  if (!targetCode) return null;
-
-  const belongsToSet = (card: BattleSpiritsCard | undefined): card is BattleSpiritsCard => {
-    if (!card || !card.setCode) return false;
-    const cardCode = normalizeSetIdentifier(card.setCode) || card.setCode.trim().toUpperCase();
-    return cardCode === targetCode;
-  };
-
-  const featuredCandidate = latestSet.featuredCardId
-    ? cardsById[latestSet.featuredCardId]
-    : undefined;
-  if (belongsToSet(featuredCandidate) && hasEligibleHeroArtwork(featuredCandidate)) {
-    return featuredCandidate;
-  }
-
-  return cards.find((c) => belongsToSet(c) && hasEligibleHeroArtwork(c)) || null;
+  return resolveFeaturedCardForSet(latestSet, {
+    cardsById,
+    cards,
+    isEligible: hasEligibleHeroArtwork,
+  });
 }
 
 interface SetHeroPlaceholderProps {
@@ -377,10 +364,27 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
       : productSets.find((s) => s.isLatestEternal) || formatFilteredSets[0] || productSets[0];
   }, [productSets, activeFormat, referenceReleaseDate, formatFilteredSets]);
 
-  const latestFeaturedCard = useMemo(
-    () => resolveLatestSetFeaturedCard(latestSet, cards, cardsById),
-    [latestSet, cards, cardsById]
-  );
+  const verifiedCardBySetCode = useMemo(() => {
+    const map = new Map<string, BattleSpiritsCard>();
+    for (const card of cards) {
+      if (!card.setCode || !hasEligibleHeroArtwork(card)) continue;
+      const code = normalizeSetIdentifier(card.setCode) || card.setCode.trim().toUpperCase();
+      if (code && !map.has(code)) {
+        map.set(code, card);
+      }
+    }
+    return map;
+  }, [cards]);
+
+  const latestFeaturedCard = useMemo(() => {
+    if (!latestSet) return null;
+    const code = normalizeSetIdentifier(latestSet.setCode) || latestSet.setCode.trim().toUpperCase();
+    return resolveFeaturedCardForSet(latestSet, {
+      cardsById,
+      isEligible: hasEligibleHeroArtwork,
+      fallbackSameSetCard: code ? verifiedCardBySetCode.get(code) || null : null,
+    });
+  }, [latestSet, cardsById, verifiedCardBySetCode]);
 
   const handleChangeFeaturedMode = async (nextMode: FeaturedCardsMode) => {
     if (!canManageFeaturedMode || updatingFeaturedMode || nextMode === featuredMode) {
@@ -606,7 +610,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 type="button"
                 onClick={() => onChangeFormat(fmt)}
                 aria-pressed={active}
-                className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? fmt === 'Standard'
                       ? 'bg-sky-700 text-white shadow-sm'
@@ -776,7 +780,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                   disabled={updatingFeaturedMode}
                   onClick={() => void handleChangeFeaturedMode('random')}
                   aria-pressed={featuredMode === 'random'}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  className={`min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
                     featuredMode === 'random'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -790,7 +794,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                   disabled={updatingFeaturedMode}
                   onClick={() => void handleChangeFeaturedMode('latest')}
                   aria-pressed={featuredMode === 'latest'}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  className={`min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
                     featuredMode === 'latest'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -805,7 +809,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
             <button
               type="button"
               onClick={() => onOpenSetInSearch(latestSet.setCode)}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-red-700 hover:bg-red-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-red-700 hover:bg-red-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Explore {latestSet.setCode}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -882,7 +886,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 type="button"
                 onClick={() => setSetViewMode('list')}
                 aria-pressed={setViewMode === 'list'}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   setViewMode === 'list'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -895,7 +899,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                 type="button"
                 onClick={() => setSetViewMode('grid')}
                 aria-pressed={setViewMode === 'grid'}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   setViewMode === 'grid'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -908,28 +912,34 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          {categoryTabs.map((tab) => {
-            const active = setCategory === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setSetCategory(tab.id);
-                  setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
-                }}
-                aria-pressed={active}
-                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="relative">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 pr-10">
+            {categoryTabs.map((tab) => {
+              const active = setCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSetCategory(tab.id);
+                    setVisibleGridLimit(INITIAL_DIRECTORY_LIMIT);
+                  }}
+                  aria-pressed={active}
+                  className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#F7F8FA] via-[#F7F8FA]/80 to-transparent"
+          />
         </div>
 
         {displayedSets.length === 0 ? (
@@ -976,11 +986,11 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                         <span aria-hidden="true">·</span>
                         <span className="truncate">{set.productType}</span>
                       </div>
-                      <div className="mt-1 font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-red-700 transition-colors truncate">
+                      <div className="mt-1 font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-red-700 transition-colors line-clamp-2 leading-snug">
                         {set.name}
                       </div>
                       {set.jpName && (
-                        <div className="text-[11px] text-slate-400 truncate">
+                        <div className="text-[11px] text-slate-500 line-clamp-2 leading-snug mt-0.5">
                           {set.jpName}
                         </div>
                       )}
@@ -1033,6 +1043,12 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
               const dbCount =
                 cardCountsBySet[set.setCode] || cardCountsBySet[normalizeSetKey(set.setCode)] || 0;
               const hasStandard = set.formats.includes('Standard');
+              const setKey = normalizeSetIdentifier(set.setCode) || set.setCode.trim().toUpperCase();
+              const setArtworkCard = resolveFeaturedCardForSet(set, {
+                cardsById,
+                isEligible: hasEligibleHeroArtwork,
+                fallbackSameSetCard: setKey ? verifiedCardBySetCode.get(setKey) || null : null,
+              });
               return (
                 <button
                   key={set.setCode}
@@ -1040,29 +1056,55 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
                   onClick={() => onOpenSetInSearch(set.setCode)}
                   className="group bg-white border border-slate-200 hover:border-slate-300 rounded-2xl overflow-hidden text-left flex flex-col transition-colors cursor-pointer"
                 >
-                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                        <span className="font-mono font-bold text-slate-900">{set.setCode}</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={
-                            hasStandard
-                              ? 'text-sky-700 font-semibold'
-                              : 'text-amber-700 font-semibold'
-                          }
-                        >
-                          {hasStandard ? 'Standard & Eternal' : 'Eternal Only'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{resolveCatalogDisplayReleaseDate(set)}</span>
+                  <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-[72px] sm:w-20 aspect-[5/7] shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-950">
+                        {setArtworkCard ? (
+                          <CardArtwork
+                            card={setArtworkCard}
+                            fit="contain"
+                            className="w-full h-full bg-slate-950"
+                          />
+                        ) : (
+                          <div
+                            data-testid="set-grid-artwork-placeholder"
+                            aria-hidden="true"
+                            className={`w-full h-full flex flex-col items-center justify-center gap-1 p-1.5 text-center text-white bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 ${
+                              hasStandard ? 'ring-1 ring-inset ring-sky-400/25' : 'ring-1 ring-inset ring-amber-400/25'
+                            }`}
+                          >
+                            <Layers className="w-4 h-4 text-slate-300 shrink-0" />
+                            <span className="font-mono text-[10px] font-bold tracking-tight text-slate-100 leading-tight break-all line-clamp-2">
+                              {set.setCode}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      <h3 className="mt-1 font-display text-base font-bold text-slate-900 group-hover:text-red-700 transition-colors">
-                        {set.name}
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                        {set.tagline}
-                      </p>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-slate-500">
+                          <span className="font-mono font-bold text-slate-900">{set.setCode}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              hasStandard
+                                ? 'text-sky-700 font-semibold'
+                                : 'text-amber-700 font-semibold'
+                            }
+                          >
+                            {hasStandard ? 'Standard & Eternal' : 'Eternal Only'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+                          {resolveCatalogDisplayReleaseDate(set)}
+                        </div>
+                        <h3 className="mt-1 font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-red-700 transition-colors line-clamp-2 leading-snug">
+                          {set.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                          {set.tagline}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">

@@ -47,7 +47,7 @@ export const UnifiedSetMatchesPanel: React.FC<UnifiedSetMatchesPanelProps> = ({
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] px-2 -mr-2 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 hover:underline cursor-pointer"
           >
             <span>
               {expanded

@@ -835,3 +835,95 @@ export function saveFastCachedSets(sets: ProductSet[], syncedAt = Date.now()): v
     // ignore localStorage quota errors
   }
 }
+
+/**
+ * Computes the double-prefixed card ID counterpart (e.g. "bs77-001" -> "bs77-bs77-001")
+ * when a legacy single-prefix featuredCardId is configured for a set.
+ * Returns null if the ID is empty, already double-prefixed, or belongs to a different prefix.
+ */
+export function getDoublePrefixedFeaturedCardId(
+  setCode: string | undefined | null,
+  featuredCardId: string | undefined | null
+): string | null {
+  const targetCode = normalizeSetIdentifier(setCode || '') || (setCode || '').trim().toUpperCase();
+  const rawId = (featuredCardId || '').trim();
+  if (!targetCode || !rawId) return null;
+  const slug = targetCode.toLowerCase();
+  const lowerId = rawId.toLowerCase();
+  if (!lowerId.startsWith(`${slug}-`) || lowerId.startsWith(`${slug}-${slug}-`)) {
+    return null;
+  }
+  return `${slug}-${rawId}`;
+}
+
+export interface ResolveFeaturedCardOptions {
+  /** Exact lookup map of catalog card ID -> BattleSpiritsCard. */
+  cardsById: Record<string, BattleSpiritsCard>;
+  /** Optional eligibility predicate (e.g. verified, non-placeholder artwork). */
+  isEligible?: (card: BattleSpiritsCard) => boolean;
+  /** Optional pre-computed first eligible card belonging to the same set for O(1) resolution. */
+  fallbackSameSetCard?: BattleSpiritsCard | null;
+  /** Optional full catalog list to scan for a same-set eligible fallback when fallbackSameSetCard is omitted. */
+  cards?: BattleSpiritsCard[];
+}
+
+/**
+ * Resolves a ProductSet's featured card strictly within that set without mutating any record:
+ * 1. Exact featuredCardId match in cardsById.
+ * 2. Double-prefixed ID match (e.g. "bs77-001" -> "bs77-bs77-001") in cardsById.
+ * 3. First eligible card belonging to that exact set (fallbackSameSetCard or cards scan).
+ * Never returns a card belonging to a different set.
+ */
+export function resolveFeaturedCardForSet(
+  set: Pick<ProductSet, 'setCode' | 'featuredCardId'> | null | undefined,
+  options: ResolveFeaturedCardOptions
+): BattleSpiritsCard | null {
+  if (!set || !set.setCode) return null;
+  const targetCode = normalizeSetIdentifier(set.setCode) || set.setCode.trim().toUpperCase();
+  if (!targetCode) return null;
+
+  const { cardsById, isEligible, fallbackSameSetCard, cards } = options;
+
+  const belongsToSet = (card: BattleSpiritsCard | undefined | null): card is BattleSpiritsCard => {
+    if (!card || !card.setCode) return false;
+    const cardCode = normalizeSetIdentifier(card.setCode) || card.setCode.trim().toUpperCase();
+    return cardCode === targetCode;
+  };
+
+  const qualifies = (card: BattleSpiritsCard | undefined | null): card is BattleSpiritsCard => {
+    if (!belongsToSet(card)) return false;
+    return isEligible ? isEligible(card) : true;
+  };
+
+  const rawFeatured = (set.featuredCardId || '').trim();
+  if (rawFeatured) {
+    const exactCandidate = cardsById[rawFeatured];
+    if (qualifies(exactCandidate)) {
+      return exactCandidate;
+    }
+
+    const doubleId = getDoublePrefixedFeaturedCardId(targetCode, rawFeatured);
+    if (doubleId) {
+      const doubleCandidate = cardsById[doubleId];
+      if (qualifies(doubleCandidate)) {
+        return doubleCandidate;
+      }
+      const doubleLowerCandidate =
+        doubleId !== doubleId.toLowerCase() ? cardsById[doubleId.toLowerCase()] : undefined;
+      if (qualifies(doubleLowerCandidate)) {
+        return doubleLowerCandidate;
+      }
+    }
+  }
+
+  if (fallbackSameSetCard !== undefined) {
+    return qualifies(fallbackSameSetCard) ? fallbackSameSetCard : null;
+  }
+
+  if (cards && cards.length > 0) {
+    return cards.find((c) => qualifies(c)) || null;
+  }
+
+  return null;
+}
+
