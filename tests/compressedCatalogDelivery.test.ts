@@ -242,13 +242,14 @@ test('Failure handling: missing, corrupt, and baseline-reverted artifacts return
   }
 });
 
-test('Workbox service worker excludes catalog files from precache and uses bs-cards-json-v3', () => {
+test('Workbox service worker excludes catalog files from precache and uses bs-cards-json-v4', () => {
   const swPath = path.resolve(process.cwd(), 'dist', 'sw.js');
   const sw = fs.readFileSync(swPath, 'utf8');
   const precacheMatch = sw.match(/precacheAndRoute\(\[([\s\S]*?)\],/);
   assert.ok(precacheMatch, 'Expected precacheAndRoute manifest in dist/sw.js');
   assert.equal(/cards\.json/i.test(precacheMatch[1]), false, 'cards.json and cards.json.gz must not be precached');
-  assert.match(sw, /bs-cards-json-v3/, 'Expected bumped bs-cards-json-v3 runtime cache name');
+  assert.match(sw, /bs-cards-json-v4/, 'Expected bumped bs-cards-json-v4 runtime cache name');
+  assert.equal(/bs-cards-json-v3/.test(sw), false, 'Old bs-cards-json-v3 cache name must be retired');
   assert.equal(/bs-cards-json-v2/.test(sw), false, 'Old bs-cards-json-v2 cache name must be retired');
   assert.equal(/bs-cards-json-v1/.test(sw), false, 'Old bs-cards-json-v1 cache name must be retired');
   assert.match(sw, /StaleWhileRevalidate/);
