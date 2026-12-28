@@ -69,14 +69,14 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
   const backupCatalog = loadCatalogFromGz(BACKUP_GZ).data;
   const backupById = new Map(backupCatalog.cards.map((c) => [c.id, c]));
 
-  assert.equal(currentCatalog.cards.length, 15_616);
-  assert.equal(currentById.size, 15_616);
+  assert.equal(currentCatalog.cards.length, 15_630);
+  assert.equal(currentById.size, 15_630);
   assert.equal(currentCatalog.sets.length, 329);
   assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_875_642);
+  assert.equal(currentLoaded.raw.length, 35_922_742);
   assert.equal(
     sha256(currentLoaded.raw),
-    '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024'
+    'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937'
   );
 
   const p67156Manifest = new Map(
@@ -97,8 +97,10 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
         card.setCode === '26RCB02' ||
           card.setCode === '26RSD12' ||
           /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode) ||
-          card.id === 'px26-std-rpx26-02',
-        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 scope: ${card.id}`
+          card.id === 'px26-std-rpx26-02' ||
+          (card.setCode === 'BSC37' &&
+            /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(card.id)),
+        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 / P6.7.17.5 scope: ${card.id}`
       );
       continue;
     }
@@ -182,12 +184,12 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
 test('P6.7.9 set and Revival counts remain exact', () => {
   assert.equal(rawCounts.get('PB42'), 19);
   assert.equal(rawCounts.get('PB48'), 8);
-  assert.equal(rawCounts.get('BSC37'), 10);
+  assert.equal(rawCounts.get('BSC37'), 24);
   assert.equal(rawCounts.get('PB44'), 22);
   assert.equal(rawCounts.get('PB41'), 20);
   assert.equal(rawCounts.get('PB46'), 20);
   assert.equal(rawCounts.get('26RSD11'), 16);
-  assert.equal(rawCounts.get('REVIVAL'), 867);
+  assert.equal(rawCounts.get('REVIVAL'), 877);
 
   const consolidatedRevival = filterConsolidatedCatalogCards(
     consolidated,
@@ -202,7 +204,7 @@ test('P6.7.9 set and Revival counts remain exact', () => {
       preserveRequestedSort: true,
     }
   );
-  assert.equal(consolidatedRevival.cards.length, 767, `Expected 767 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
+  assert.equal(consolidatedRevival.cards.length, 777, `Expected 777 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
 });
 
 test('Leaves Dagger & Stem Lance recovered effects, Soul Magic reminder, and set-aware variant selection', () => {

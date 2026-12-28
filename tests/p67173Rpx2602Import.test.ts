@@ -40,8 +40,8 @@ test('P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrela
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
   assert.equal(old.data.cards.length, 15_615);
-  assert.equal(cur.data.cards.length, 15_616);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_616);
+  assert.equal(cur.data.cards.length, 15_630);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_630);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -49,9 +49,26 @@ test('P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrela
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_616);
-  assert.equal(meta.uniqueIdCount, 15_616);
+  assert.equal(meta.cardCount, 15_630);
+  assert.equal(meta.uniqueIdCount, 15_630);
   assert.equal(meta.setCount, 329);
+
+  const P67175_BSC37_IDS = new Set([
+    'bsc37-bsc37-010',
+    'bsc37-bsc37-rv001-rv',
+    'bsc37-bsc37-rv003-rv',
+    'bsc37-bsc37-rv004-rv',
+    'bsc37-bsc37-rv006-rv',
+    'bsc37-bsc37-rv008-rv',
+    'bsc37-bsc37-rv009-rv',
+    'bsc37-bsc37-rv011-rv',
+    'bsc37-bsc37-rvx01-rv',
+    'bsc37-bsc37-rvx02-rv',
+    'bsc37-bsc37-rvx03-rv',
+    'bsc37-bsc37-x01',
+    'bsc37-bsc37-x02',
+    'bsc37-bsc37-x03',
+  ]);
 
   // Every baseline card (including RPX26-01) must remain byte-for-byte identical
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
@@ -62,8 +79,8 @@ test('P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrela
     assert.equal(JSON.stringify(next), JSON.stringify(prev), `Baseline card mutated: ${id}`);
   }
 
-  // Exactly one new card ID added: px26-std-rpx26-02
-  const added = cur.data.cards.filter((c) => !oldById.has(c.id));
+  // Exactly one P6.7.17.3 card ID added: px26-std-rpx26-02 (excluding later P6.7.17.5 BSC37 14-card import)
+  const added = cur.data.cards.filter((c) => !oldById.has(c.id) && !P67175_BSC37_IDS.has(c.id));
   assert.equal(added.length, 1);
   const card = added[0];
   assert.equal(card.id, 'px26-std-rpx26-02');
@@ -82,6 +99,9 @@ test('P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrela
       assert.equal(oldSet.totalCardsInSet, 1);
       assert.equal(curSet.totalCardsInSet, 2);
       assert.deepEqual({ ...curSet, totalCardsInSet: 1 }, oldSet);
+    } else if (oldSet.setCode === 'BSC37') {
+      assert.equal(curSet.totalCardsInSet, 24);
+      assert.deepEqual({ ...curSet, totalCardsInSet: oldSet.totalCardsInSet }, oldSet);
     } else {
       assert.equal(JSON.stringify(curSet), JSON.stringify(oldSet), `Set mutated: ${oldSet.setCode}`);
     }

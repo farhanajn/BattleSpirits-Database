@@ -126,26 +126,26 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
   const old = loadGz(BACKUP_GZ);
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.gz.length, 4_591_525);
+  assert.equal(cur.gz.length, 4_598_216);
   assert.equal(
     sha256(cur.gz),
-    'afcbd85d3ecfdca17c75fc8e556b5e89671a0d3f495c381b0fa962af48a8ac70'
+    '1880cb2aa2e08dff4d742c16f05aa24369f8ade2f8885cd3e445dd236677d195'
   );
-  assert.equal(cur.raw.length, 35_875_642);
+  assert.equal(cur.raw.length, 35_922_742);
   assert.equal(
     sha256(cur.raw),
-    '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024'
+    'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937'
   );
   assert.equal(meta.gzipSha256, sha256(cur.gz));
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_616);
-  assert.equal(meta.uniqueIdCount, 15_616);
+  assert.equal(meta.cardCount, 15_630);
+  assert.equal(meta.uniqueIdCount, 15_630);
   assert.equal(meta.setCount, 329);
 
-  assert.equal(cur.data.cards.length, 15_616);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_616);
+  assert.equal(cur.data.cards.length, 15_630);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_630);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
   for (const oldSet of old.data.sets) {
@@ -153,6 +153,9 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
     assert.ok(curSet, `Missing ProductSet ${oldSet.setCode}`);
     if (oldSet.setCode === 'PX26-STD') {
       assert.equal(curSet.totalCardsInSet, 2);
+      assert.deepEqual({ ...curSet, totalCardsInSet: oldSet.totalCardsInSet }, oldSet);
+    } else if (oldSet.setCode === 'BSC37') {
+      assert.equal(curSet.totalCardsInSet, 24);
       assert.deepEqual({ ...curSet, totalCardsInSet: oldSet.totalCardsInSet }, oldSet);
     } else {
       assert.deepEqual(curSet, oldSet, `ProductSet mutated: ${oldSet.setCode}`);
@@ -191,11 +194,11 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
   const dist: Record<string, number> = {};
   for (const c of cur.data.cards) dist[c.rarity] = (dist[c.rarity] || 0) + 1;
   assert.deepEqual(dist, {
-    C: 7638,
+    C: 7643,
     U: 878,
-    R: 2736,
-    M: 1442,
-    X: 1482,
+    R: 2738,
+    M: 1443,
+    X: 1488,
     XX: 133,
     CX: 136,
     XV: 48,

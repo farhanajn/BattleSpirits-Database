@@ -62,11 +62,11 @@ test('P6.7.14.2 imports exactly 54 26RCB02 + 15 26RSD12 native cards with zero b
   const cur = loadGz(CATALOG_GZ);
   const old = loadGz(BACKUP_GZ);
 
-  assert.equal(cur.data.cards.length, 15_616);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_616);
+  assert.equal(cur.data.cards.length, 15_630);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_630);
   assert.equal(cur.data.sets.length, 329);
-  assert.equal(cur.raw.length, 35_875_642);
-  assert.equal(sha256(cur.raw), '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024');
+  assert.equal(cur.raw.length, 35_922_742);
+  assert.equal(sha256(cur.raw), 'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937');
 
   const p67156Manifest = new Map(
     (
@@ -94,7 +94,11 @@ test('P6.7.14.2 imports exactly 54 26RCB02 + 15 26RSD12 native cards with zero b
   }
 
   const added = cur.data.cards.filter(
-    (c) => !oldById.has(c.id) && !/^PC(?:0[1-9]|1[0-2])$/.test(c.setCode) && c.id !== 'px26-std-rpx26-02'
+    (c) =>
+      !oldById.has(c.id) &&
+      !/^PC(?:0[1-9]|1[0-2])$/.test(c.setCode) &&
+      c.id !== 'px26-std-rpx26-02' &&
+      !(c.setCode === 'BSC37' && /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(c.id))
   );
   assert.equal(added.length, 69);
 
