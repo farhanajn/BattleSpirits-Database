@@ -168,10 +168,10 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
   assert.equal(currentCatalog.cards.length, 15_630);
   assert.equal(currentById.size, 15_630);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_922_742);
+  assert.equal(currentLoaded.raw.length, 35_923_027);
   assert.equal(
     sha256(currentLoaded.raw),
-    'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937'
+    'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c'
   );
 
   const p67156Manifest = new Map(
@@ -181,6 +181,14 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
       ) as Array<{ id: string; from: string; to: string }>
     ).map((m) => [m.id, m])
   );
+
+  const P671756_BSC37_ASSOC_IDS = new Set([
+    'bsc51-bsc37-rv002-rv',
+    'bsc51-bsc37-rv007-rv',
+    'bsc51-bsc37-rv010-rv',
+    'bsc51-bsc37-rv012-rv',
+    'bsc51-bsc37-xx01',
+  ]);
 
   let nameChanged = 0;
   let flavorChanged = 0;
@@ -201,14 +209,24 @@ test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero
       continue;
     }
 
-    const rarChange = p67156Manifest.get(rawCard.id);
+    const normalizedRawCard = (() => {
+      if (!P671756_BSC37_ASSOC_IDS.has(rawCard.id)) return rawCard;
+      assert.equal(rawCard.originalSetCode, 'BSC37', `${rawCard.id} originalSetCode mismatch`);
+      assert.deepEqual(rawCard.associatedSetCodes, ['BSC37'], `${rawCard.id} associatedSetCodes mismatch`);
+      const copy = { ...rawCard };
+      delete copy.originalSetCode;
+      delete copy.associatedSetCodes;
+      return copy;
+    })();
+
+    const rarChange = p67156Manifest.get(normalizedRawCard.id);
     const card = rarChange
       ? (() => {
-          assert.equal(rawCard.rarity, rarChange.to, `${rawCard.id} unexpected rarity after P6.7.15.6`);
-          assert.equal(prev.rarity, rarChange.from, `${rawCard.id} unexpected baseline rarity`);
-          return { ...rawCard, rarity: rarChange.from };
+          assert.equal(normalizedRawCard.rarity, rarChange.to, `${normalizedRawCard.id} unexpected rarity after P6.7.15.6`);
+          assert.equal(prev.rarity, rarChange.from, `${normalizedRawCard.id} unexpected baseline rarity`);
+          return { ...normalizedRawCard, rarity: rarChange.from };
         })()
-      : rawCard;
+      : normalizedRawCard;
 
     if (JSON.stringify(card) === JSON.stringify(prev)) {
       untouched += 1;

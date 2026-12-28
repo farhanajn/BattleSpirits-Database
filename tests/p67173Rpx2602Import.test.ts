@@ -71,11 +71,28 @@ test('P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrela
   ]);
 
   // Every baseline card (including RPX26-01) must remain byte-for-byte identical
+  // (outside the 5 authorized P6.7.17.5.6 BSC37 association metadata additions)
+  const P671756_BSC37_ASSOC_IDS = new Set([
+    'bsc51-bsc37-rv002-rv',
+    'bsc51-bsc37-rv007-rv',
+    'bsc51-bsc37-rv010-rv',
+    'bsc51-bsc37-rv012-rv',
+    'bsc51-bsc37-xx01',
+  ]);
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
   const oldById = new Map(old.data.cards.map((c) => [c.id, c]));
   for (const [id, prev] of oldById.entries()) {
-    const next = curById.get(id);
-    assert.ok(next, `Missing baseline card ${id}`);
+    const rawNext = curById.get(id);
+    assert.ok(rawNext, `Missing baseline card ${id}`);
+    const next = (() => {
+      if (!P671756_BSC37_ASSOC_IDS.has(id)) return rawNext;
+      assert.equal(rawNext.originalSetCode, 'BSC37', `${id} originalSetCode mismatch`);
+      assert.deepEqual(rawNext.associatedSetCodes, ['BSC37'], `${id} associatedSetCodes mismatch`);
+      const copy = { ...rawNext };
+      delete copy.originalSetCode;
+      delete copy.associatedSetCodes;
+      return copy;
+    })();
     assert.equal(JSON.stringify(next), JSON.stringify(prev), `Baseline card mutated: ${id}`);
   }
 

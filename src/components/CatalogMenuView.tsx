@@ -29,6 +29,7 @@ import {
   normalizeSetIdentifier,
   resolveFeaturedCardForSet,
 } from '../utils/setMetadataSync';
+import { getCardMemberSetCodes } from '../utils/cardFilterNormalization';
 import {
   DEFAULT_FEATURED_MODE,
   FeaturedCardsMode,
@@ -496,6 +497,7 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
   // Single O(N) pass to compute available cards per set for the active format
   const cardCountsBySet = useMemo(() => {
     const counts: Record<string, number> = {};
+    const seenIdsBySet = new Map<string, Set<string>>();
     let tokenCount = 0;
     let revivalCount = 0;
 
@@ -511,11 +513,24 @@ const CatalogMenuViewInner: React.FC<CatalogMenuViewProps> = ({
           : !c.formats.includes('Standard') && c.formats.includes('Eternal');
 
       if (!formatMatches) continue;
-      const code = c.setCode;
-      const normCode = normalizeSetKey(code);
-      counts[code] = (counts[code] || 0) + 1;
-      if (normCode && normCode !== code) {
+      const memberCodes = getCardMemberSetCodes(c);
+      const dedupeKey = c.id || '';
+      for (const normCode of memberCodes) {
+        if (dedupeKey) {
+          let seen = seenIdsBySet.get(normCode);
+          if (!seen) {
+            seen = new Set<string>();
+            seenIdsBySet.set(normCode, seen);
+          }
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+        }
         counts[normCode] = (counts[normCode] || 0) + 1;
+      }
+      const rawCode = c.setCode;
+      const rawNorm = normalizeSetKey(rawCode);
+      if (rawCode && rawCode !== rawNorm && counts[rawNorm] !== undefined) {
+        counts[rawCode] = counts[rawNorm];
       }
     }
 

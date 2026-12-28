@@ -79,11 +79,22 @@ test('P6.7.17.5 imports exactly 14 missing native BSC37 cards and sets BSC37.tot
   assert.equal(meta.setCount, 329);
 
   // Every single one of the 15,616 baseline records must remain byte-for-byte unchanged
+  // (outside the 5 authorized P6.7.17.5.6 BSC37 association metadata additions)
+  const P671756_BSC37_ASSOC_IDS = new Set(EXPECTED_BSC51_OVERLAP_IDS);
   const oldById = new Map(old.data.cards.map((c) => [c.id, c]));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
   for (const [id, prev] of oldById.entries()) {
-    const next = curById.get(id);
-    assert.ok(next, `Missing baseline card ${id}`);
+    const rawNext = curById.get(id);
+    assert.ok(rawNext, `Missing baseline card ${id}`);
+    const next = (() => {
+      if (!P671756_BSC37_ASSOC_IDS.has(id)) return rawNext;
+      assert.equal(rawNext.originalSetCode, 'BSC37', `${id} originalSetCode mismatch`);
+      assert.deepEqual(rawNext.associatedSetCodes, ['BSC37'], `${id} associatedSetCodes mismatch`);
+      const copy = { ...rawNext };
+      delete copy.originalSetCode;
+      delete copy.associatedSetCodes;
+      return copy;
+    })();
     assert.equal(JSON.stringify(next), JSON.stringify(prev), `Baseline card mutated: ${id}`);
   }
 

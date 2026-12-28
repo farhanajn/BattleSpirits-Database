@@ -126,15 +126,15 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
   const old = loadGz(BACKUP_GZ);
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.gz.length, 4_598_216);
+  assert.equal(cur.gz.length, 4_598_264);
   assert.equal(
     sha256(cur.gz),
-    '1880cb2aa2e08dff4d742c16f05aa24369f8ade2f8885cd3e445dd236677d195'
+    '6857d8f4f366892210a5709044a0662bc2fd710ef15d8749a415da3288b88b7f'
   );
-  assert.equal(cur.raw.length, 35_922_742);
+  assert.equal(cur.raw.length, 35_923_027);
   assert.equal(
     sha256(cur.raw),
-    'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937'
+    'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c'
   );
   assert.equal(meta.gzipSha256, sha256(cur.gz));
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
@@ -170,10 +170,28 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
   const oldById = new Map(old.data.cards.map((c) => [c.id, c]));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
+  const P671756_BSC37_ASSOC_IDS = new Set([
+    'bsc51-bsc37-rv002-rv',
+    'bsc51-bsc37-rv007-rv',
+    'bsc51-bsc37-rv010-rv',
+    'bsc51-bsc37-rv012-rv',
+    'bsc51-bsc37-xx01',
+  ]);
+  const stripP671756Assoc = (card: BattleSpiritsCard): BattleSpiritsCard => {
+    if (!P671756_BSC37_ASSOC_IDS.has(card.id)) return card;
+    assert.equal(card.originalSetCode, 'BSC37', `${card.id} originalSetCode mismatch`);
+    assert.deepEqual(card.associatedSetCodes, ['BSC37'], `${card.id} associatedSetCodes mismatch`);
+    const copy = { ...card };
+    delete copy.originalSetCode;
+    delete copy.associatedSetCodes;
+    return copy;
+  };
+
   let changedCount = 0;
   for (const [id, prev] of oldById.entries()) {
-    const next = curById.get(id);
-    assert.ok(next, `Missing card ${id}`);
+    const rawNext = curById.get(id);
+    assert.ok(rawNext, `Missing card ${id}`);
+    const next = stripP671756Assoc(rawNext);
     const m = byManifest.get(id);
     if (m) {
       assert.equal(prev.rarity, m.from, `${id} baseline rarity mismatch`);

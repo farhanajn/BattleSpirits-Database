@@ -83,8 +83,8 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
   assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_630);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
-  assert.equal(cur.raw.length, 35_922_742);
-  assert.equal(sha256(cur.raw), 'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937');
+  assert.equal(cur.raw.length, 35_923_027);
+  assert.equal(sha256(cur.raw), 'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c');
 
   const p67156Manifest = new Map(
     (
@@ -94,12 +94,28 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
     ).map((m) => [m.id, m])
   );
 
-  // Zero baseline card mutations across all 15,535 P6.7.14.2 records (outside authorized P6.7.15.6 rarity edits)
+  // Zero baseline card mutations across all 15,535 P6.7.14.2 records (outside authorized P6.7.15.6 rarity & P6.7.17.5.6 BSC37 assoc edits)
+  const P671756_BSC37_ASSOC_IDS = new Set([
+    'bsc51-bsc37-rv002-rv',
+    'bsc51-bsc37-rv007-rv',
+    'bsc51-bsc37-rv010-rv',
+    'bsc51-bsc37-rv012-rv',
+    'bsc51-bsc37-xx01',
+  ]);
   const oldById = new Map(old.data.cards.map((c) => [c.id, JSON.stringify(c)]));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
   for (const [id, json] of oldById.entries()) {
-    const c = curById.get(id);
-    assert.ok(c, `Missing baseline card ${id}`);
+    const rawCard = curById.get(id);
+    assert.ok(rawCard, `Missing baseline card ${id}`);
+    const c = (() => {
+      if (!P671756_BSC37_ASSOC_IDS.has(id)) return rawCard;
+      assert.equal(rawCard.originalSetCode, 'BSC37', `${id} originalSetCode mismatch`);
+      assert.deepEqual(rawCard.associatedSetCodes, ['BSC37'], `${id} associatedSetCodes mismatch`);
+      const copy = { ...rawCard };
+      delete copy.originalSetCode;
+      delete copy.associatedSetCodes;
+      return copy;
+    })();
     const rarChange = p67156Manifest.get(id);
     const comparable = rarChange
       ? (() => {

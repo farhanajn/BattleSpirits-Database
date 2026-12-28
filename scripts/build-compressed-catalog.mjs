@@ -5,10 +5,10 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 export const APPROVED_CATALOG_SHA256 =
-  'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937';
+  'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c';
 export const REVERTED_BASELINE_SHA256 =
   '139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249';
-export const EXPECTED_RAW_BYTES = 35_922_742;
+export const EXPECTED_RAW_BYTES = 35_923_027;
 export const EXPECTED_CARD_COUNT = 15_630;
 export const EXPECTED_SET_COUNT = 329;
 export const EXPECTED_MISSING_ART_COUNT = 12_862;

@@ -6,6 +6,7 @@ import {
   type IndexedSetDirectory,
 } from './setMetadataSync.ts';
 import {
+  getCardMemberSetCodes,
   matchesFormatFilter,
   resolveSearchSetIntent,
 } from './cardFilterNormalization.ts';
@@ -65,6 +66,7 @@ export function computeCardCountsBySetCode(
   cards: readonly BattleSpiritsCard[]
 ): Map<string, number> {
   const counts = new Map<string, number>();
+  const seenIdsBySet = new Map<string, Set<string>>();
   let tokenCount = 0;
   let revivalCount = 0;
 
@@ -72,9 +74,20 @@ export function computeCardCountsBySetCode(
     if (card.isToken === true) tokenCount++;
     if (card.isRevival === true) revivalCount++;
 
-    const code = normalizeSetIdentifier(card.setCode || '');
-    if (!code || code === 'BSS01') continue;
-    counts.set(code, (counts.get(code) || 0) + 1);
+    const memberCodes = getCardMemberSetCodes(card);
+    const dedupeKey = card.id || '';
+    for (const code of memberCodes) {
+      if (dedupeKey) {
+        let seen = seenIdsBySet.get(code);
+        if (!seen) {
+          seen = new Set<string>();
+          seenIdsBySet.set(code, seen);
+        }
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+      }
+      counts.set(code, (counts.get(code) || 0) + 1);
+    }
   }
 
   counts.set('TOKENS', tokenCount);

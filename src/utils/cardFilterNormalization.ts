@@ -693,6 +693,37 @@ export interface CatalogFilterContext {
   precomputedSearchSetPrefixed?: boolean;
 }
 
+export function getCardMemberSetCodes(
+  card: Pick<BattleSpiritsCard, 'setCode' | 'originalSetCode' | 'associatedSetCodes'>
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw?: string) => {
+    if (!raw) return;
+    const norm = normalizeSetIdentifier(raw);
+    if (!norm || norm === 'BSS01' || seen.has(norm)) return;
+    seen.add(norm);
+    result.push(norm);
+  };
+  add(card.setCode);
+  add(card.originalSetCode);
+  if (Array.isArray(card.associatedSetCodes)) {
+    for (const code of card.associatedSetCodes) {
+      add(code);
+    }
+  }
+  return result;
+}
+
+export function matchesCardSetMembership(
+  card: Pick<BattleSpiritsCard, 'setCode' | 'originalSetCode' | 'associatedSetCodes'>,
+  setCode: string
+): boolean {
+  const target = normalizeSetIdentifier(setCode || '');
+  if (!target || target === 'BSS01') return false;
+  return getCardMemberSetCodes(card).includes(target);
+}
+
 function matchesSetIntent(card: BattleSpiritsCard, intent: SearchSetIntent): boolean {
   const cardSetUpper = normalizeSetIdentifier(card.setCode);
   const cardPrefix = getCardNumberPrefix(card.cardNumber);
@@ -700,7 +731,7 @@ function matchesSetIntent(card: BattleSpiritsCard, intent: SearchSetIntent): boo
     const normIntent = normalizeSetIdentifier(intent.exactSetCode);
     if (normIntent === 'TOKENS') return Boolean(card.isToken);
     if (normIntent === 'REVIVAL') return Boolean(card.isRevival);
-    if (cardSetUpper === normIntent || cardPrefix === normIntent) {
+    if (matchesCardSetMembership(card, normIntent)) {
       return true;
     }
   }
@@ -794,7 +825,7 @@ function evaluateCardFiltersAndSearch(
       if (!card.isToken) return { matched: false, searchEval: emptyEval };
     } else if (targetSetNorm === 'REVIVAL') {
       if (!card.isRevival) return { matched: false, searchEval: emptyEval };
-    } else if (normalizeSetIdentifier(card.setCode) !== targetSetNorm) {
+    } else if (!matchesCardSetMembership(card, targetSetNorm)) {
       return { matched: false, searchEval: emptyEval };
     }
   }

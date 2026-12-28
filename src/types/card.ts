@@ -93,6 +93,8 @@ export interface BattleSpiritsCard {
   rarity: CardRarity;
   setCode: string;
   setName: string;
+  originalSetCode?: string;
+  associatedSetCodes?: string[];
   formats: GameFormat[];
   blockIcon: string;
   restriction?: 'Unlimited' | 'Banned' | 'Restricted <1>' | 'Restricted <2>' | 'Restricted <20>';

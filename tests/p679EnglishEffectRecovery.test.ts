@@ -73,10 +73,10 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
   assert.equal(currentById.size, 15_630);
   assert.equal(currentCatalog.sets.length, 329);
   assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_922_742);
+  assert.equal(currentLoaded.raw.length, 35_923_027);
   assert.equal(
     sha256(currentLoaded.raw),
-    'bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937'
+    'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c'
   );
 
   const p67156Manifest = new Map(
@@ -87,23 +87,39 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
     ).map((m) => [m.id, m])
   );
 
+  const P671756_BSC37_ASSOC_IDS = new Set([
+    'bsc51-bsc37-rv002-rv',
+    'bsc51-bsc37-rv007-rv',
+    'bsc51-bsc37-rv010-rv',
+    'bsc51-bsc37-rv012-rv',
+    'bsc51-bsc37-xx01',
+  ]);
   const modified: BattleSpiritsCard[] = [];
   let untouched = 0;
 
-  for (const card of currentCatalog.cards) {
-    const prev = backupById.get(card.id);
+  for (const rawCard of currentCatalog.cards) {
+    const prev = backupById.get(rawCard.id);
     if (!prev) {
       assert.ok(
-        card.setCode === '26RCB02' ||
-          card.setCode === '26RSD12' ||
-          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode) ||
-          card.id === 'px26-std-rpx26-02' ||
-          (card.setCode === 'BSC37' &&
-            /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(card.id)),
-        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 / P6.7.17.5 scope: ${card.id}`
+        rawCard.setCode === '26RCB02' ||
+          rawCard.setCode === '26RSD12' ||
+          /^PC(?:0[1-9]|1[0-2])$/.test(rawCard.setCode) ||
+          rawCard.id === 'px26-std-rpx26-02' ||
+          (rawCard.setCode === 'BSC37' &&
+            /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(rawCard.id)),
+        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 / P6.7.17.5 scope: ${rawCard.id}`
       );
       continue;
     }
+    const card = (() => {
+      if (!P671756_BSC37_ASSOC_IDS.has(rawCard.id)) return rawCard;
+      assert.equal(rawCard.originalSetCode, 'BSC37', `${rawCard.id} originalSetCode mismatch`);
+      assert.deepEqual(rawCard.associatedSetCodes, ['BSC37'], `${rawCard.id} associatedSetCodes mismatch`);
+      const copy = { ...rawCard };
+      delete copy.originalSetCode;
+      delete copy.associatedSetCodes;
+      return copy;
+    })();
     // Official identity, artwork, Japanese originals, and rulings must never change
     assert.equal(card.cardNumber, prev.cardNumber, `${card.id} cardNumber changed`);
     assert.equal(card.setCode, prev.setCode, `${card.id} setCode changed`);
@@ -184,7 +200,7 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
 test('P6.7.9 set and Revival counts remain exact', () => {
   assert.equal(rawCounts.get('PB42'), 19);
   assert.equal(rawCounts.get('PB48'), 8);
-  assert.equal(rawCounts.get('BSC37'), 24);
+  assert.equal(rawCounts.get('BSC37'), 29);
   assert.equal(rawCounts.get('PB44'), 22);
   assert.equal(rawCounts.get('PB41'), 20);
   assert.equal(rawCounts.get('PB46'), 20);

@@ -12,3 +12,10 @@ tests/
 download-data.js
 tmp/
 .runtime/
+.staging/
+public/cards.json
+*.md
+bun.lock
+eslint.config.mjs
+firestore.rules
+firebase-blueprint.json
