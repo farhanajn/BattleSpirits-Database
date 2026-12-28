@@ -126,29 +126,38 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
   const old = loadGz(BACKUP_GZ);
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.gz.length, 4_590_443);
+  assert.equal(cur.gz.length, 4_591_525);
   assert.equal(
     sha256(cur.gz),
-    '6bc931e4c2a8b7d9844739282c168a16e85d417ebe8caa43fb680ea5787e8525'
+    'afcbd85d3ecfdca17c75fc8e556b5e89671a0d3f495c381b0fa962af48a8ac70'
   );
-  assert.equal(cur.raw.length, 35_872_541);
+  assert.equal(cur.raw.length, 35_875_642);
   assert.equal(
     sha256(cur.raw),
-    '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897'
+    '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024'
   );
   assert.equal(meta.gzipSha256, sha256(cur.gz));
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_615);
-  assert.equal(meta.uniqueIdCount, 15_615);
+  assert.equal(meta.cardCount, 15_616);
+  assert.equal(meta.uniqueIdCount, 15_616);
   assert.equal(meta.setCount, 329);
 
-  assert.equal(cur.data.cards.length, 15_615);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_615);
+  assert.equal(cur.data.cards.length, 15_616);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_616);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
-  assert.deepEqual(cur.data.sets, old.data.sets, 'ProductSets must be 100% unchanged');
+  for (const oldSet of old.data.sets) {
+    const curSet = cur.data.sets.find((s) => s.setCode === oldSet.setCode);
+    assert.ok(curSet, `Missing ProductSet ${oldSet.setCode}`);
+    if (oldSet.setCode === 'PX26-STD') {
+      assert.equal(curSet.totalCardsInSet, 2);
+      assert.deepEqual({ ...curSet, totalCardsInSet: oldSet.totalCardsInSet }, oldSet);
+    } else {
+      assert.deepEqual(curSet, oldSet, `ProductSet mutated: ${oldSet.setCode}`);
+    }
+  }
 
   const manifest = JSON.parse(fs.readFileSync(MASTER_MANIFEST, 'utf8')) as ManifestEntry[];
   assert.equal(manifest.length, 649);
@@ -196,7 +205,7 @@ test('P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and pre
     TR: 400,
     PB: 69,
     CP: 47,
-    P: 450,
+    P: 451,
   });
 
   // Verify all 7 pinpoint corrections

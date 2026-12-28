@@ -69,14 +69,14 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
   const backupCatalog = loadCatalogFromGz(BACKUP_GZ).data;
   const backupById = new Map(backupCatalog.cards.map((c) => [c.id, c]));
 
-  assert.equal(currentCatalog.cards.length, 15_615);
-  assert.equal(currentById.size, 15_615);
+  assert.equal(currentCatalog.cards.length, 15_616);
+  assert.equal(currentById.size, 15_616);
   assert.equal(currentCatalog.sets.length, 329);
   assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_872_541);
+  assert.equal(currentLoaded.raw.length, 35_875_642);
   assert.equal(
     sha256(currentLoaded.raw),
-    '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897'
+    '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024'
   );
 
   const p67156Manifest = new Map(
@@ -96,8 +96,9 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
       assert.ok(
         card.setCode === '26RCB02' ||
           card.setCode === '26RSD12' ||
-          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode),
-        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 scope: ${card.id}`
+          /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode) ||
+          card.id === 'px26-std-rpx26-02',
+        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 scope: ${card.id}`
       );
       continue;
     }

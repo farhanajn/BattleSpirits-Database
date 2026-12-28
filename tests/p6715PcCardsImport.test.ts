@@ -79,12 +79,12 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
   const cur = loadGz(CATALOG_GZ);
   const old = loadGz(BACKUP_GZ);
 
-  assert.equal(cur.data.cards.length, 15_615);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_615);
+  assert.equal(cur.data.cards.length, 15_616);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_616);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
-  assert.equal(cur.raw.length, 35_872_541);
-  assert.equal(sha256(cur.raw), '309c39a7f7e5903f45c6105b4a5d7a8fdba0650b969ab37a6d15da2d6b320897');
+  assert.equal(cur.raw.length, 35_875_642);
+  assert.equal(sha256(cur.raw), '2453177d8ca332b1c3a571999320b0cc6ee520459e980a0cf7ab451daf694024');
 
   const p67156Manifest = new Map(
     (
@@ -121,6 +121,9 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
       assert.notEqual(curSet.releaseDate, 'Premium Card Set', `${oldSet.setCode} kept placeholder releaseDate`);
       assert.equal(curSet.totalCardsInSet, 8, `${oldSet.setCode} totalCardsInSet must be 8`);
       updatedSetCount++;
+    } else if (oldSet.setCode === 'PX26-STD') {
+      assert.equal(curSet.totalCardsInSet, 2, 'PX26-STD totalCardsInSet must be 2 after P6.7.17.3');
+      assert.equal(JSON.stringify({ ...curSet, totalCardsInSet: oldSet.totalCardsInSet }), JSON.stringify(oldSet));
     } else {
       assert.equal(JSON.stringify(curSet), JSON.stringify(oldSet), `Non-PC ProductSet mutated: ${oldSet.setCode}`);
     }
@@ -132,8 +135,8 @@ test('P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing P
   assert.equal(pc11?.name, 'Battle Spirits Premium Card Set: GODZILLA V.S. EVANGELION');
   assert.equal(pc11?.jpName, 'バトスピプレミアムカードセットゴジラ対エヴァンゲリオン');
 
-  // Exact 80 added card manifest
-  const added = cur.data.cards.filter((c) => !oldById.has(c.id));
+  // Exact 80 added PC card manifest (excluding later P6.7.17.3 single-card import)
+  const added = cur.data.cards.filter((c) => !oldById.has(c.id) && c.id !== 'px26-std-rpx26-02');
   assert.equal(added.length, 80);
   assert.deepEqual(new Set(added.map((c) => c.id)), new Set(EXPECTED_NEW_PC_IDS));
 
