@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "generatedInPhase": "E.6-P6.7.18.6",
+  "notes": "Verified artifact and transition hashes established on disk in P6.7.18.2–P6.7.18.5. No unrecorded historical backup hashes are included here.",
+  "artifacts": {
+    "reverted-baseline-2353": {
+      "label": "Reverted 2,353-card baseline (public/cards.json)",
+      "path": "public/cards.json",
+      "bytes": 6796351,
+      "sha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249",
+      "cardCount": 2353,
+      "uniqueIdCount": 2353,
+      "setCount": 329,
+      "status": "verified-present",
+      "usedBy": [
+        "tests/compressedCatalogDelivery.test.ts"
+      ]
+    },
+    "pre-p671756": {
+      "label": "Pre-P6.7.17.5.6 raw decompressed catalog",
+      "path": null,
+      "bytes": 35922742,
+      "sha256": "bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937",
+      "cardCount": 15630,
+      "uniqueIdCount": 15630,
+      "setCount": 329,
+      "status": "hash-verified-reconstructible",
+      "usedBy": [
+        "tests/p671756UnifiedSetMembership.test.ts"
+      ]
+    },
+    "current-p671756-gzip": {
+      "label": "Current production gzipped catalog",
+      "path": "public/cards.json.gz",
+      "bytes": 4598264,
+      "sha256": "6857d8f4f366892210a5709044a0662bc2fd710ef15d8749a415da3288b88b7f",
+      "cardCount": 15630,
+      "uniqueIdCount": 15630,
+      "setCount": 329,
+      "status": "verified-present"
+    },
+    "current-p671756-raw": {
+      "label": "Current production decompressed catalog JSON",
+      "path": "public/cards.json.gz (gunzipped)",
+      "bytes": 35923027,
+      "sha256": "bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c",
+      "cardCount": 15630,
+      "uniqueIdCount": 15630,
+      "setCount": 329,
+      "status": "verified-present"
+    },
+    "current-p671756-meta": {
+      "label": "Current production catalog metadata sidecar",
+      "path": "public/cards.json.gz.meta.json",
+      "bytes": 425,
+      "sha256": "10fae48bc183caec8b75467d64c36a49c1a5a79c3e73f18441b4c56ec861c9c6",
+      "cardCount": 15630,
+      "uniqueIdCount": 15630,
+      "setCount": 329,
+      "status": "verified-present"
+    },
+    "protected-offline-card-store": {
+      "label": "Protected P6.3.9 offlineCardStore.ts module",
+      "path": "src/utils/offlineCardStore.ts",
+      "bytes": null,
+      "sha256": "2bc5132b48bc4c08a99b523597ac2e658540b103a26020f38a0e6cd341bf4a82",
+      "status": "verified-present"
+    }
+  }
+}

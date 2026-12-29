@@ -27,18 +27,13 @@ function countImgTags(html: string, srcFragment?: string): number {
 }
 
 function loadCanonicalCatalogCards<T>(): T[] {
-  const stagingPath = '.staging/bsdatabase-e3-s6-c-gallery-opt-candidate.json';
-  const gzPath = 'public/cards.json.gz';
-  let raw: string;
-  if (fs.existsSync(stagingPath)) {
-    raw = fs.readFileSync(stagingPath, 'utf8');
-  } else if (fs.existsSync(gzPath)) {
-    raw = zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8');
-  } else {
-    assert.fail(
-      `Neither canonical catalog source exists: expected ${stagingPath} or ${gzPath}`
-    );
-  }
+  const candidates = ['public/cards.json.gz', 'dist/cards.json.gz'];
+  const gzPath = candidates.find((p) => fs.existsSync(p));
+  assert.ok(
+    gzPath,
+    `No canonical catalog source exists: expected one of ${candidates.join(', ')}`
+  );
+  const raw = zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8');
   const data = JSON.parse(raw) as { cards?: T[] };
   assert.ok(
     Array.isArray(data.cards) && data.cards.length > 0,

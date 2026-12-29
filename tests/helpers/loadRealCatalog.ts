@@ -12,15 +12,14 @@ export interface LoadedCatalogSnapshot {
 }
 
 /**
- * Loads the authoritative 15,359-card catalog for test suites without depending on
- * the volatile uncompressed `public/cards.json` file.
+ * Loads the authoritative compressed catalog artifact for test suites without depending on
+ * the volatile uncompressed `public/cards.json` file or ephemeral `.staging/` artifacts.
  */
 export function loadAuthoritativeCatalogForTests(): LoadedCatalogSnapshot {
   const cwd = process.cwd();
   const candidates = [
     path.resolve(cwd, 'public', 'cards.json.gz'),
     path.resolve(cwd, 'dist', 'cards.json.gz'),
-    path.resolve(cwd, '.staging', 'bsdatabase-e3-s6-c-gallery-opt-candidate.json'),
   ];
 
   for (const candidatePath of candidates) {
@@ -42,6 +41,6 @@ export function loadAuthoritativeCatalogForTests(): LoadedCatalogSnapshot {
   }
 
   throw new Error(
-    'Unable to locate authoritative 15,359-card catalog artifact (checked public/cards.json.gz, dist/cards.json.gz, and .staging/).'
+    'Unable to locate authoritative catalog artifact (checked public/cards.json.gz and dist/cards.json.gz).'
   );
 }

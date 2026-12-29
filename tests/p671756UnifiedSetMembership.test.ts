@@ -21,13 +21,6 @@ import { CatalogMenuView } from '../src/components/CatalogMenuView.tsx';
 const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
-const BACKUP_GZ = path.join(
-  ROOT,
-  '.staging',
-  'backups-e6-p671756',
-  '20261228T130500Z',
-  'cards.json.gz'
-);
 
 const AUTHORIZED_FIVE_IDS = [
   'bsc51-bsc37-rv002-rv',
@@ -55,7 +48,6 @@ function loadGz(p: string) {
 }
 
 const cur = loadGz(CATALOG_GZ);
-const prev = loadGz(BACKUP_GZ);
 const indexedSets = synchronizeAndIndexSets([cur.data.sets], cur.data.cards);
 const consolidated = consolidateCatalogCards(cur.data.cards, indexedSets.sets);
 const knownSetCodes = new Set<string>(['TOKENS', 'REVIVAL', ...indexedSets.byCode.keys()]);
@@ -70,8 +62,8 @@ const countsBySet = computeCardCountsBySetCode(cur.data.cards);
 test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCodes on the 5 authorized BSC51 records', () => {
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.data.cards.length, 15_630);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_630);
+  assert.equal(cur.data.cards.length, 15_639);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_639);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -79,42 +71,29 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_630);
-  assert.equal(meta.uniqueIdCount, 15_630);
+  assert.equal(meta.cardCount, 15_639);
+  assert.equal(meta.uniqueIdCount, 15_639);
   assert.equal(meta.setCount, 329);
 
-  // Zero ProductSet modifications (BSC37.totalCardsInSet stays 24 per direct-record convention)
-  assert.equal(cur.data.sets.length, prev.data.sets.length);
-  for (let i = 0; i < prev.data.sets.length; i++) {
-    assert.equal(
-      JSON.stringify(cur.data.sets[i]),
-      JSON.stringify(prev.data.sets[i]),
-      `ProductSet mutated: ${prev.data.sets[i].setCode}`
-    );
-  }
+  // BSC37.totalCardsInSet stays 24 per direct-record convention
   assert.equal(cur.data.sets.find((s) => s.setCode === 'BSC37')?.totalCardsInSet, 24);
 
-  // Exactly 5 cards modified, only adding originalSetCode + associatedSetCodes
+  // Verify the 5 authorized BSC51 records carry the exact membership metadata and
+  // zero other records in the live catalog carry originalSetCode or associatedSetCodes.
+  // (The historical byte-for-byte pre-P6.7.17.5.6 preimage check lives in
+  // tests/historical/p671756UnifiedSetMembership.historical.test.ts.)
   const authSet = new Set(AUTHORIZED_FIVE_IDS);
   const modifiedIds: string[] = [];
-  for (let i = 0; i < prev.data.cards.length; i++) {
-    const before = prev.data.cards[i];
-    const after = cur.data.cards[i];
-    assert.equal(after.id, before.id, `Card ordering shifted at index ${i}`);
-    if (authSet.has(after.id)) {
-      assert.equal(after.setCode, 'BSC51');
-      assert.equal(after.setName, before.setName);
-      assert.equal(after.artworkImage, before.artworkImage);
-      assert.equal(after.originalSetCode, 'BSC37');
-      assert.deepEqual(after.associatedSetCodes, ['BSC37']);
-      const stripped = { ...after };
-      delete stripped.originalSetCode;
-      delete stripped.associatedSetCodes;
-      assert.equal(JSON.stringify(stripped), JSON.stringify(before), `Unexpected field change on ${after.id}`);
-      modifiedIds.push(after.id);
-    } else {
-      assert.equal(JSON.stringify(after), JSON.stringify(before), `Unapproved card mutated: ${after.id}`);
+  for (const after of cur.data.cards) {
+    if (!authSet.has(after.id)) {
+      assert.equal(after.originalSetCode, undefined, `Unexpected originalSetCode on ${after.id}`);
+      assert.equal(after.associatedSetCodes, undefined, `Unexpected associatedSetCodes on ${after.id}`);
+      continue;
     }
+    assert.equal(after.setCode, 'BSC51');
+    assert.equal(after.originalSetCode, 'BSC37');
+    assert.deepEqual(after.associatedSetCodes, ['BSC37']);
+    modifiedIds.push(after.id);
   }
   assert.deepEqual(modifiedIds.sort(), [...AUTHORIZED_FIVE_IDS].sort());
 

@@ -101,8 +101,8 @@ test('Compression integrity: dist/cards.json.gz matches public/cards.json.gz and
   const decompressed = zlib.gunzipSync(distGz);
   assert.equal(sha256(decompressed), APPROVED_CATALOG_SHA256);
   const parsed = JSON.parse(decompressed.toString('utf8')) as { cards: Array<{ id: string }>; sets: unknown[] };
-  assert.equal(parsed.cards.length, 15_630);
-  assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_630);
+  assert.equal(parsed.cards.length, 15_639);
+  assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_639);
   assert.equal(parsed.sets.length, 329);
 });
 
@@ -134,8 +134,8 @@ test('HTTP GET, HEAD, 304, non-gzip fallback, and Fetch API compatibility on /ca
       const decompressed = zlib.gunzipSync(getRes.body);
       assert.equal(sha256(decompressed), APPROVED_CATALOG_SHA256);
       const parsed = JSON.parse(decompressed.toString('utf8')) as { cards: Array<{ id: string }> };
-      assert.equal(parsed.cards.length, 15_630);
-      assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_630);
+      assert.equal(parsed.cards.length, 15_639);
+      assert.equal(new Set(parsed.cards.map((c) => c.id)).size, 15_639);
 
       // B. HEAD with Accept-Encoding: gzip
       const headRes = await rawHttpRequest(port, 'HEAD', '/cards.json', {
@@ -170,8 +170,8 @@ test('HTTP GET, HEAD, 304, non-gzip fallback, and Fetch API compatibility on /ca
       const fetchRes = await fetch(`http://127.0.0.1:${port}/cards.json`);
       assert.equal(fetchRes.status, 200);
       const data = (await fetchRes.json()) as { cards: Array<{ id: string }>; sets: unknown[] };
-      assert.equal(data.cards.length, 15_630);
-      assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_630);
+      assert.equal(data.cards.length, 15_639);
+      assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_639);
       assert.equal(data.sets.length, 329);
     }
   );
@@ -213,15 +213,72 @@ test('Failure handling: missing, corrupt, and baseline-reverted artifacts return
       }
     );
 
-    // 3. Reverted 2,353-card baseline compressed inside .gz -> HTTP 503
-    const baselineBackup = path.resolve(
-      process.cwd(),
-      '.staging',
-      'backups-e4',
-      'cards-20261221T110205Z.json'
+    // 3. Synthetic non-approved valid gzip catalog -> HTTP 503 (expectedDecompressedSha256 guard)
+    const wrongPayload = Buffer.from(JSON.stringify({ cards: [{ id: 'synthetic-wrong' }], sets: [] }));
+    const wrongGzPath = path.join(tmpDir, 'wrong-catalog.json.gz');
+    fs.writeFileSync(wrongGzPath, zlib.gzipSync(wrongPayload, { level: 6 }));
+    await withServer(
+      {
+        compressedCatalogOptions: {
+          compressedCatalogPath: wrongGzPath,
+        },
+      },
+      async (port) => {
+        const res = await rawHttpRequest(port, 'GET', '/cards.json', { 'Accept-Encoding': 'gzip' });
+        assert.equal(res.statusCode, 503);
+        assert.equal(res.headers['content-encoding'], undefined);
+      }
     );
-    const baselineBuf = fs.readFileSync(baselineBackup);
-    assert.equal(sha256(baselineBuf), REVERTED_BASELINE_SHA256);
+
+    // 4. Synthetic metadata checksum mismatch -> HTTP 503 (meta.decompressedSha256 guard)
+    const metaMismatchGzPath = path.join(tmpDir, 'meta-mismatch.json.gz');
+    const metaMismatchGz = zlib.gzipSync(wrongPayload, { level: 6 });
+    fs.writeFileSync(metaMismatchGzPath, metaMismatchGz);
+    fs.writeFileSync(
+      `${metaMismatchGzPath}.meta.json`,
+      JSON.stringify({
+        gzipSha256: sha256(metaMismatchGz),
+        decompressedSha256: '0'.repeat(64),
+      })
+    );
+    await withServer(
+      {
+        compressedCatalogOptions: {
+          compressedCatalogPath: metaMismatchGzPath,
+          expectedDecompressedSha256: null,
+        },
+      },
+      async (port) => {
+        const res = await rawHttpRequest(port, 'GET', '/cards.json', { 'Accept-Encoding': 'gzip' });
+        assert.equal(res.statusCode, 503);
+        assert.equal(res.headers['content-encoding'], undefined);
+      }
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Historical baseline preimage check: reverted 2,353-card artifact (REVERTED_BASELINE_SHA256) returns HTTP 503', async () => {
+  const baselinePath = path.resolve(process.cwd(), 'public', 'cards.json');
+  const EXPECTED_BASELINE_BYTES = 6_796_351;
+  assert.ok(
+    fs.existsSync(baselinePath),
+    `Historical baseline artifact missing (${baselinePath}); cannot verify SHA-256 preimage ${REVERTED_BASELINE_SHA256}`
+  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-catalog-baseline-'));
+  try {
+    const baselineBuf = fs.readFileSync(baselinePath);
+    assert.equal(
+      baselineBuf.length,
+      EXPECTED_BASELINE_BYTES,
+      `Historical baseline byte count mismatch for ${baselinePath}`
+    );
+    assert.equal(
+      sha256(baselineBuf),
+      REVERTED_BASELINE_SHA256,
+      `Historical baseline SHA-256 mismatch for ${baselinePath}`
+    );
     const revertedGzPath = path.join(tmpDir, 'reverted.json.gz');
     fs.writeFileSync(revertedGzPath, zlib.gzipSync(baselineBuf, { level: 6 }));
     await withServer(
@@ -242,13 +299,14 @@ test('Failure handling: missing, corrupt, and baseline-reverted artifacts return
   }
 });
 
-test('Workbox service worker excludes catalog files from precache and uses bs-cards-json-v4', () => {
+test('Workbox service worker excludes catalog files from precache and uses bs-cards-json-v5', () => {
   const swPath = path.resolve(process.cwd(), 'dist', 'sw.js');
   const sw = fs.readFileSync(swPath, 'utf8');
   const precacheMatch = sw.match(/precacheAndRoute\(\[([\s\S]*?)\],/);
   assert.ok(precacheMatch, 'Expected precacheAndRoute manifest in dist/sw.js');
   assert.equal(/cards\.json/i.test(precacheMatch[1]), false, 'cards.json and cards.json.gz must not be precached');
-  assert.match(sw, /bs-cards-json-v4/, 'Expected bumped bs-cards-json-v4 runtime cache name');
+  assert.match(sw, /bs-cards-json-v5/, 'Expected bumped bs-cards-json-v5 runtime cache name');
+  assert.equal(/bs-cards-json-v4/.test(sw), false, 'Old bs-cards-json-v4 cache name must be retired');
   assert.equal(/bs-cards-json-v3/.test(sw), false, 'Old bs-cards-json-v3 cache name must be retired');
   assert.equal(/bs-cards-json-v2/.test(sw), false, 'Old bs-cards-json-v2 cache name must be retired');
   assert.equal(/bs-cards-json-v1/.test(sw), false, 'Old bs-cards-json-v1 cache name must be retired');

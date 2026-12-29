@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "generatedInPhase": "E.6-P6.7.18.6",
+  "archiveRootEnvVar": "BSDB_HISTORICAL_ARCHIVE_DIR",
+  "defaultRelativeRoot": ".staging",
+  "provenanceNote": "None of the 7 deleted historical backup gzips or 3 p67156 JSON manifests have recorded byte sizes or SHA-256 digests in the workspace. expectedBytes and expectedSha256 are intentionally null and must never be fabricated. The recovered public/cards.json baseline (REVERTED_BASELINE_SHA256) is tracked separately in catalog-chain.json and remains in the default suite.",
+  "recoveredBaselinesInDefaultSuite": [
+    {
+      "testFile": "tests/compressedCatalogDelivery.test.ts",
+      "recoveredPath": "public/cards.json",
+      "expectedBytes": 6796351,
+      "expectedSha256": "139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249",
+      "recoveredInPhase": "E.6-P6.7.18.4"
+    }
+  ],
+  "archives": {
+    "p679-backup-gz": {
+      "relativePath": "backups-e6-p679/20261226T103246Z/public__cards.json.gz",
+      "phase": "P6.7.9",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "cards": 15466
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p6711-backup-gz": {
+      "relativePath": "backups-e6-p6711/20261226T112746Z/public__cards.json.gz",
+      "phase": "P6.7.11",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {},
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67142-backup-gz": {
+      "relativePath": "backups-e6-p67142/20261226T151451Z/public__cards.json.gz",
+      "phase": "P6.7.14.2",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "cards": 15466
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67152-backup-gz": {
+      "relativePath": "backups-e6-p67152/20261227T114447Z/public__cards.json.gz",
+      "phase": "P6.7.15.2-R1",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "cards": 15535,
+        "nonPcSets": 317
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67156-backup-gz": {
+      "relativePath": "backups-e6-p67156/20261227T125506Z/public__cards.json.gz",
+      "phase": "P6.7.15.6",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {},
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67173-backup-gz": {
+      "relativePath": "backups-e6-p67173/20261227T171600Z/cards.json.gz",
+      "phase": "P6.7.17.3",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "cards": 15615
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67175-backup-gz": {
+      "relativePath": "backups-e6-p67175/20261228T115000Z/cards.json.gz",
+      "phase": "P6.7.17.5",
+      "kind": "catalog-backup-gz",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "cards": 15616
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67156-manifest-master": {
+      "relativePath": "p67156/manifest-master.json",
+      "phase": "P6.7.15.6",
+      "kind": "manifest-json",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "entries": 649
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67156-deferred-rebirth-conflicts": {
+      "relativePath": "p67156/deferred-rebirth-conflicts.json",
+      "phase": "P6.7.15.6",
+      "kind": "manifest-json",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "entries": 111
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    },
+    "p67156-preserved-pb": {
+      "relativePath": "p67156/preserved-pb.json",
+      "phase": "P6.7.15.6",
+      "kind": "manifest-json",
+      "expectedBytes": null,
+      "expectedSha256": null,
+      "knownCounts": {
+        "entries": 20
+      },
+      "provenanceStatus": "unrecorded-digest",
+      "availability": "unavailable-in-workspace"
+    }
+  },
+  "comparisons": [
+    {
+      "id": "p679-baseline-diff",
+      "phase": "P6.7.9",
+      "testFile": "tests/historical/p679EnglishEffectRecovery.historical.test.ts",
+      "testName": "P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preserves all invariants",
+      "requiredArchives": [
+        "p679-backup-gz",
+        "p67156-manifest-master"
+      ]
+    },
+    {
+      "id": "p6711-name-flavor-diff",
+      "phase": "P6.7.11",
+      "testFile": "tests/historical/p6711EnglishNameAndFlavorRecovery.historical.test.ts",
+      "testName": "P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero unintended changes",
+      "requiredArchives": [
+        "p6711-backup-gz",
+        "p67156-manifest-master"
+      ]
+    },
+    {
+      "id": "p6711-consolidation-delta",
+      "phase": "P6.7.11",
+      "testFile": "tests/historical/p6711EnglishNameAndFlavorRecovery.historical.test.ts",
+      "testName": "P6.7.11 reprint consolidation preserves group count and separates unrelated cards",
+      "requiredArchives": [
+        "p6711-backup-gz"
+      ]
+    },
+    {
+      "id": "p67142-aikatsu-diff",
+      "phase": "P6.7.14.2",
+      "testFile": "tests/historical/p6714AikatsuImport.historical.test.ts",
+      "testName": "P6.7.14.2 imports exactly 54 26RCB02 + 15 26RSD12 native cards with zero baseline mutations",
+      "requiredArchives": [
+        "p67142-backup-gz",
+        "p67156-manifest-master"
+      ]
+    },
+    {
+      "id": "p67152-pc-diff",
+      "phase": "P6.7.15.2-R1",
+      "testFile": "tests/historical/p6715PcCardsImport.historical.test.ts",
+      "testName": "P6.7.15.2-R1 imports exactly 80 native PC cards and enriches 12 existing PC ProductSets in place",
+      "requiredArchives": [
+        "p67152-backup-gz",
+        "p67156-manifest-master"
+      ]
+    },
+    {
+      "id": "p67156-rarity-diff",
+      "phase": "P6.7.15.6",
+      "testFile": "tests/historical/p67156RaritySupportAndCorrections.historical.test.ts",
+      "testName": "P6.7.15.6 catalog diff modifies exactly 649 verified rarity fields and preserves all protected data",
+      "requiredArchives": [
+        "p67156-backup-gz",
+        "p67156-manifest-master",
+        "p67156-deferred-rebirth-conflicts",
+        "p67156-preserved-pb"
+      ]
+    },
+    {
+      "id": "p67173-rpx2602-diff",
+      "phase": "P6.7.17.3",
+      "testFile": "tests/historical/p67173Rpx2602Import.historical.test.ts",
+      "testName": "P6.7.17.3 imports exactly one RPX26-02 card into PX26-STD with zero unrelated mutations",
+      "requiredArchives": [
+        "p67173-backup-gz"
+      ]
+    },
+    {
+      "id": "p67175-bsc37-diff",
+      "phase": "P6.7.17.5",
+      "testFile": "tests/historical/p67175Bsc37Import.historical.test.ts",
+      "testName": "P6.7.17.5 imports exactly 14 missing native BSC37 cards and sets BSC37.totalCardsInSet to 24",
+      "requiredArchives": [
+        "p67175-backup-gz"
+      ]
+    },
+    {
+      "id": "p671756-preimage-diff",
+      "phase": "P6.7.17.5.6",
+      "testFile": "tests/historical/p671756UnifiedSetMembership.historical.test.ts",
+      "testName": "P6.7.17.5.6 historical preimage check reproduces exact pre-P6.7.17.5.6 raw JSON byte-for-byte",
+      "requiredArchives": [],
+      "externalArchiveLabel": "p671756-post-catalog",
+      "candidateRelativePaths": [
+        "backups/p671756-after-cards.json.gz",
+        "backups/cards-15630-bbfe0eed.json.gz",
+        "cards.json.gz"
+      ],
+      "historicalAnchor": {
+        "rawBytes": 35923027,
+        "rawSha256": "bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c",
+        "cards": 15630,
+        "sets": 329
+      },
+      "preimage": {
+        "rawBytes": 35922742,
+        "rawSha256": "bd0fe460033cb1dbd1aa9ca0aa98556ad768aff084f0ce0e4ce073cebe3ce937",
+        "cards": 15630,
+        "sets": 329
+      },
+      "availability": "unavailable-in-workspace",
+      "resolutionNote": "Resolved directly by resolvePostP671756Archive() inside the historical test against BSDB_HISTORICAL_ARCHIVE_DIR (or default .staging/) using the candidate relative paths above; not added to manifest.archives because those 10 entries track only the pre-deletion unhashed backups and p67156 JSON manifests."
+    }
+  ]
+}

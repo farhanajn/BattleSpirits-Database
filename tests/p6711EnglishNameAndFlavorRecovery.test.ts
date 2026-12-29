@@ -17,13 +17,6 @@ interface CatalogPayload {
   sets: ProductSet[];
 }
 
-const BACKUP_GZ = path.resolve(
-  process.cwd(),
-  '.staging',
-  'backups-e6-p6711',
-  '20261226T112746Z',
-  'public__cards.json.gz'
-);
 const CURRENT_GZ = path.resolve(process.cwd(), 'public', 'cards.json.gz');
 
 const APPROVED_NAMES: Record<string, string> = {
@@ -135,15 +128,22 @@ function loadGz(gzPath: string): { raw: Buffer; data: CatalogPayload } {
 
 const currentLoaded = loadGz(CURRENT_GZ);
 const currentCatalog = currentLoaded.data;
-const backupCatalog = loadGz(BACKUP_GZ).data;
 const currentById = new Map(currentCatalog.cards.map((c) => [c.id, c]));
-const backupById = new Map(backupCatalog.cards.map((c) => [c.id, c]));
 
 const indexedSets = synchronizeAndIndexSets([currentCatalog.sets], currentCatalog.cards);
 const consolidated = consolidateCatalogCards(currentCatalog.cards, indexedSets.sets);
-const backupIndexed = synchronizeAndIndexSets([backupCatalog.sets], backupCatalog.cards);
-const backupConsolidated = consolidateCatalogCards(backupCatalog.cards, backupIndexed.sets);
 const knownSetCodes = new Set<string>(['TOKENS', 'REVIVAL', ...indexedSets.byCode.keys()]);
+
+function isPostP6711AddedCard(card: BattleSpiritsCard): boolean {
+  return (
+    card.setCode === '26RCB02' ||
+    card.setCode === '26RSD12' ||
+    /^PC(?:0[1-9]|1[0-2])$/.test(card.setCode) ||
+    card.id === 'px26-std-rpx26-02' ||
+    (card.setCode === 'BSC37' &&
+      /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(card.id))
+  );
+}
 
 function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {}) {
   return filterConsolidatedCatalogCards(
@@ -163,112 +163,32 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
   );
 }
 
-test('P6.7.11 updates exactly 89 approved card names and 1 flavor text with zero unintended changes', () => {
+test('P6.7.11 self-contained approved English names, flavor text, and excluded PB41-006 remain exact', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_630);
-  assert.equal(currentById.size, 15_630);
+  assert.equal(currentCatalog.cards.length, 15_639);
+  assert.equal(currentById.size, 15_639);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_923_027);
+  assert.equal(currentLoaded.raw.length, 35_945_842);
   assert.equal(
     sha256(currentLoaded.raw),
-    'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c'
+    'd4adf0e2a857d6133d2195fcff10cb7ba6d67e926f906073448f3e35a7940013'
   );
 
-  const p67156Manifest = new Map(
-    (
-      JSON.parse(
-        fs.readFileSync(path.resolve('.staging/p67156/manifest-master.json'), 'utf8')
-      ) as Array<{ id: string; from: string; to: string }>
-    ).map((m) => [m.id, m])
-  );
-
-  const P671756_BSC37_ASSOC_IDS = new Set([
-    'bsc51-bsc37-rv002-rv',
-    'bsc51-bsc37-rv007-rv',
-    'bsc51-bsc37-rv010-rv',
-    'bsc51-bsc37-rv012-rv',
-    'bsc51-bsc37-xx01',
-  ]);
-
-  let nameChanged = 0;
-  let flavorChanged = 0;
-  let untouched = 0;
-
-  for (const rawCard of currentCatalog.cards) {
-    const prev = backupById.get(rawCard.id);
-    if (!prev) {
-      assert.ok(
-        rawCard.setCode === '26RCB02' ||
-          rawCard.setCode === '26RSD12' ||
-          /^PC(?:0[1-9]|1[0-2])$/.test(rawCard.setCode) ||
-          rawCard.id === 'px26-std-rpx26-02' ||
-          (rawCard.setCode === 'BSC37' &&
-            /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(rawCard.id)),
-        `Unexpected added ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 / P6.7.17.5 scope: ${rawCard.id}`
-      );
-      continue;
-    }
-
-    const normalizedRawCard = (() => {
-      if (!P671756_BSC37_ASSOC_IDS.has(rawCard.id)) return rawCard;
-      assert.equal(rawCard.originalSetCode, 'BSC37', `${rawCard.id} originalSetCode mismatch`);
-      assert.deepEqual(rawCard.associatedSetCodes, ['BSC37'], `${rawCard.id} associatedSetCodes mismatch`);
-      const copy = { ...rawCard };
-      delete copy.originalSetCode;
-      delete copy.associatedSetCodes;
-      return copy;
-    })();
-
-    const rarChange = p67156Manifest.get(normalizedRawCard.id);
-    const card = rarChange
-      ? (() => {
-          assert.equal(normalizedRawCard.rarity, rarChange.to, `${normalizedRawCard.id} unexpected rarity after P6.7.15.6`);
-          assert.equal(prev.rarity, rarChange.from, `${normalizedRawCard.id} unexpected baseline rarity`);
-          return { ...normalizedRawCard, rarity: rarChange.from };
-        })()
-      : normalizedRawCard;
-
-    if (JSON.stringify(card) === JSON.stringify(prev)) {
-      untouched += 1;
-      continue;
-    }
-
-    if (Object.prototype.hasOwnProperty.call(APPROVED_NAMES, card.id)) {
-      assert.equal(card.name, APPROVED_NAMES[card.id], `${card.id} name mismatch`);
-      assert.equal(card.jpName, prev.jpName, `${card.id} jpName must remain byte-identical`);
-      assert.equal(card.wikiTitle, prev.wikiTitle, `${card.id} wikiTitle must remain byte-identical`);
-      assert.equal(card.flavorText, prev.flavorText, `${card.id} flavorText must not change`);
-      assert.equal(card.artworkImage, prev.artworkImage, `${card.id} artworkImage must not change`);
-      const restored = { ...card, name: prev.name };
-      assert.deepEqual(restored, prev, `${card.id} had unexpected non-name field changes`);
-      nameChanged += 1;
-    } else if (card.id === '26rsd11-26rbs01-107') {
-      assert.equal(card.flavorText, 'Eh?!');
-      assert.equal(card.jpFlavorText, '「えっ!?」');
-      assert.equal(prev.flavorText, '「えっ!?」');
-      const restored = { ...card, flavorText: prev.flavorText };
-      delete restored.jpFlavorText;
-      assert.deepEqual(restored, prev, '26rsd11-26rbs01-107 had unexpected field changes');
-      flavorChanged += 1;
-    } else {
-      assert.fail(`Unexpected modified card: ${card.id}`);
-    }
+  for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {
+    const card = currentById.get(id);
+    assert.ok(card, `Missing approved P6.7.11 card ${id}`);
+    assert.equal(card.name, expectedName, `${id} name mismatch`);
+    assert.ok(card.jpName.length > 0, `${id} jpName must remain populated`);
   }
 
-  for (const prev of backupCatalog.cards) {
-    assert.ok(currentById.has(prev.id), `Unexpected removed ID: ${prev.id}`);
-  }
+  const flavorCard = currentById.get('26rsd11-26rbs01-107');
+  assert.ok(flavorCard, 'Missing 26rsd11-26rbs01-107');
+  assert.equal(flavorCard.flavorText, 'Eh?!');
+  assert.equal(flavorCard.jpFlavorText, '「えっ!?」');
 
-  assert.equal(nameChanged, 89);
-  assert.equal(flavorChanged, 1);
-  assert.equal(untouched, 15_376);
-
-  // Excluded PB41-006 name and non-rarity fields remain completely untouched; P6.7.15.6 updated rarity P -> PB
-  const pb41006 = currentById.get('pb41-pb41-006')!;
-  const prevPb41006 = backupById.get('pb41-pb41-006')!;
+  const pb41006 = currentById.get('pb41-pb41-006');
+  assert.ok(pb41006, 'Missing pb41-pb41-006');
   assert.equal(pb41006.rarity, 'PB');
-  assert.equal(prevPb41006.rarity, 'P');
-  assert.deepEqual({ ...pb41006, rarity: prevPb41006.rarity }, prevPb41006);
   assert.equal(pb41006.name, '特空機4号ウルトロイドゼロ');
 });
 
@@ -276,9 +196,25 @@ test('P6.7.11 preserves P6.7.9 106 recovered English-effect cards and P6.3.9 cac
   const recovered = currentCatalog.cards.filter(
     (c) => c.effectLanguage === 'en' && c.effectSource === 'community-wiki'
   );
-  const baselineRecovered = recovered.filter((c) => backupById.has(c.id));
-  assert.equal(baselineRecovered.length, 106);
-  assert.equal(recovered.length, 270);
+  // Exclude the 173 records imported after P6.7.11 (69 Aikatsu! + 80 PC + 1 RPX26-02 + 14 BSC37 + 9 PB29),
+  // noting 26RCB02/26RSD12 already had 30 pre-existing records inside the P6.7.11 baseline.
+  const postP6711AddedExact = recovered.filter(
+    (c) =>
+      (/^PC(?:0[1-9]|1[0-2])$/.test(c.setCode) ||
+        c.id === 'px26-std-rpx26-02' ||
+        c.setCode === 'PB29' ||
+        (c.setCode === 'BSC37' &&
+          /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(c.id)) ||
+        (isPostP6711AddedCard(c) && (c.setCode === '26RCB02' || c.setCode === '26RSD12')))
+  );
+  assert.equal(recovered.length, 279);
+  // The 106 P6.7.9 recovered records live strictly inside 26RSD11/PB41/PB42/PB44/PB46/PB48 + bsc37-bsc37-rv005-rv
+  const p679Sets = new Set(['26RSD11', 'PB41', 'PB42', 'PB44', 'PB46', 'PB48']);
+  const p679Recovered = recovered.filter(
+    (c) => p679Sets.has(c.setCode) || c.id === 'bsc37-bsc37-rv005-rv'
+  );
+  assert.equal(p679Recovered.length, 106);
+  assert.ok(postP6711AddedExact.length >= 173);
 
   const storeSrc = fs.readFileSync(path.resolve('src/utils/offlineCardStore.ts'), 'utf8');
   assert.ok(storeSrc.includes('isStaleSoulMagicHydration'));
@@ -306,19 +242,6 @@ test('P6.7.11 updated English names and preserved Japanese names are searchable 
       `Expected alphabetical order at index ${i}: ${pb42Alpha[i - 1].name} vs ${pb42Alpha[i].name}`
     );
   }
-});
-
-test('P6.7.11 reprint consolidation preserves group count and separates unrelated cards', () => {
-  assert.equal(
-    consolidated.consolidatedCards.length,
-    backupConsolidated.consolidatedCards.length + 69 + 80 + 1 + 14,
-    'Consolidated card count must increase by exactly 69 Aikatsu! + 80 PC + 1 RPX26-02 + 14 BSC37 newly imported native cards'
-  );
-  assert.equal(
-    consolidated.stats.confirmedGroupCount,
-    backupConsolidated.stats.confirmedGroupCount,
-    'Confirmed reprint group count must remain stable'
-  );
 });
 
 test('P6.7.11 CardDetailSheet displays English primary name, jpName, English flavorText, and secondary jpFlavorText', () => {

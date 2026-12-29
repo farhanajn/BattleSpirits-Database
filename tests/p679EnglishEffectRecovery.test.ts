@@ -23,8 +23,6 @@ interface CatalogPayload {
   sets: ProductSet[];
 }
 
-const BACKUP_DIR = path.resolve(process.cwd(), '.staging', 'backups-e6-p679', '20261226T103246Z');
-const BACKUP_GZ = path.join(BACKUP_DIR, 'public__cards.json.gz');
 const CURRENT_GZ = path.resolve(process.cwd(), 'public', 'cards.json.gz');
 
 function sha256(buf: Buffer): string {
@@ -64,96 +62,25 @@ function searchCards(query: string) {
   );
 }
 
-test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preserves all invariants', () => {
-  assert.ok(fs.existsSync(BACKUP_GZ), 'P6.7.9 backup gzip must exist');
-  const backupCatalog = loadCatalogFromGz(BACKUP_GZ).data;
-  const backupById = new Map(backupCatalog.cards.map((c) => [c.id, c]));
-
-  assert.equal(currentCatalog.cards.length, 15_630);
-  assert.equal(currentById.size, 15_630);
+test('P6.7.9 self-contained current-catalog invariants hold without .staging backup', () => {
+  assert.equal(currentCatalog.cards.length, 15_639);
+  assert.equal(currentById.size, 15_639);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(backupCatalog.cards.length, 15_466);
-  assert.equal(currentLoaded.raw.length, 35_923_027);
+  assert.equal(currentLoaded.raw.length, 35_945_842);
   assert.equal(
     sha256(currentLoaded.raw),
-    'bbfe0eed4e72a09248cf2d27171ad51b4c106b8ba03fce276d14e677e3b2758c'
+    'd4adf0e2a857d6133d2195fcff10cb7ba6d67e926f906073448f3e35a7940013'
   );
 
-  const p67156Manifest = new Map(
-    (
-      JSON.parse(
-        fs.readFileSync(path.resolve('.staging/p67156/manifest-master.json'), 'utf8')
-      ) as Array<{ id: string; from: BattleSpiritsCard['rarity']; to: BattleSpiritsCard['rarity'] }>
-    ).map((m) => [m.id, m])
+  // All 106 P6.7.9 recovered cards remain English community-wiki with zero Japanese script
+  const targetSets = new Set(['26RSD11', 'PB41', 'PB42', 'PB44', 'PB46', 'PB48']);
+  const p679Records = currentCatalog.cards.filter(
+    (c) => targetSets.has(c.setCode) || c.id === 'bsc37-bsc37-rv005-rv'
   );
-
-  const P671756_BSC37_ASSOC_IDS = new Set([
-    'bsc51-bsc37-rv002-rv',
-    'bsc51-bsc37-rv007-rv',
-    'bsc51-bsc37-rv010-rv',
-    'bsc51-bsc37-rv012-rv',
-    'bsc51-bsc37-xx01',
-  ]);
-  const modified: BattleSpiritsCard[] = [];
-  let untouched = 0;
-
-  for (const rawCard of currentCatalog.cards) {
-    const prev = backupById.get(rawCard.id);
-    if (!prev) {
-      assert.ok(
-        rawCard.setCode === '26RCB02' ||
-          rawCard.setCode === '26RSD12' ||
-          /^PC(?:0[1-9]|1[0-2])$/.test(rawCard.setCode) ||
-          rawCard.id === 'px26-std-rpx26-02' ||
-          (rawCard.setCode === 'BSC37' &&
-            /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(rawCard.id)),
-        `Unexpected added card ID outside P6.7.14.2 / P6.7.15.2-R1 / P6.7.17.3 / P6.7.17.5 scope: ${rawCard.id}`
-      );
-      continue;
-    }
-    const card = (() => {
-      if (!P671756_BSC37_ASSOC_IDS.has(rawCard.id)) return rawCard;
-      assert.equal(rawCard.originalSetCode, 'BSC37', `${rawCard.id} originalSetCode mismatch`);
-      assert.deepEqual(rawCard.associatedSetCodes, ['BSC37'], `${rawCard.id} associatedSetCodes mismatch`);
-      const copy = { ...rawCard };
-      delete copy.originalSetCode;
-      delete copy.associatedSetCodes;
-      return copy;
-    })();
-    // Official identity, artwork, Japanese originals, and rulings must never change
-    assert.equal(card.cardNumber, prev.cardNumber, `${card.id} cardNumber changed`);
-    assert.equal(card.setCode, prev.setCode, `${card.id} setCode changed`);
-    assert.equal(card.artworkImage, prev.artworkImage, `${card.id} artworkImage changed`);
-    assert.deepEqual(card.jpEffects, prev.jpEffects, `${card.id} jpEffects changed`);
-    assert.equal(card.jpName, prev.jpName, `${card.id} jpName changed`);
-    assert.deepEqual(card.rulings, prev.rulings, `${card.id} rulings changed`);
-    assert.equal(card.secondaryColor, prev.secondaryColor, `${card.id} secondaryColor changed`);
-
-    const rarChange = p67156Manifest.get(card.id);
-    const comparable = rarChange
-      ? (() => {
-          assert.equal(card.rarity, rarChange.to, `${card.id} unexpected rarity after P6.7.15.6`);
-          assert.equal(prev.rarity, rarChange.from, `${card.id} unexpected baseline rarity`);
-          return { ...card, rarity: rarChange.from };
-        })()
-      : card;
-
-    if (JSON.stringify(comparable) === JSON.stringify(prev)) {
-      untouched += 1;
-    } else {
-      modified.push(comparable);
-    }
-  }
-
-  for (const prev of backupCatalog.cards) {
-    assert.ok(currentById.has(prev.id), `Unexpected removed card ID: ${prev.id}`);
-  }
-
-  assert.equal(modified.length, 106, `Expected exactly 106 modified cards, got ${modified.length}`);
-  assert.equal(untouched, 15_360, `Expected exactly 15,360 untouched cards, got ${untouched}`);
+  assert.equal(p679Records.length, 106);
 
   const perSet = new Map<string, number>();
-  for (const card of modified) {
+  for (const card of p679Records) {
     assert.equal(card.isWikiLoaded, true, `${card.id} must be marked isWikiLoaded: true`);
     assert.equal(card.effectLanguage, 'en', `${card.id} must tag effectLanguage: 'en'`);
     assert.equal(card.effectSource, 'community-wiki', `${card.id} must tag effectSource: 'community-wiki'`);
@@ -172,7 +99,6 @@ test('P6.7.9 catalog diff vs P6.7 backup modifies exactly 106 records and preser
     );
     perSet.set(card.setCode, (perSet.get(card.setCode) || 0) + 1);
   }
-
   assert.deepEqual(Object.fromEntries([...perSet.entries()].sort()), {
     '26RSD11': 16,
     BSC37: 1,
