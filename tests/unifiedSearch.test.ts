@@ -257,7 +257,7 @@ test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately
   const expectedRevivalCount = catalogData.cards.filter((c) => c.isRevival === true).length;
 
   assert.equal(expectedTokenCount, 4);
-  assert.equal(expectedRevivalCount, 877);
+  assert.equal(expectedRevivalCount, 888);
   assert.equal(cardCountsBySetCode.get('TOKENS'), expectedTokenCount);
   assert.equal(cardCountsBySetCode.get('REVIVAL'), expectedRevivalCount);
 
@@ -287,7 +287,7 @@ test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately
   const revivalSets = searchSets('REVIVAL');
   const revivalEntry = revivalSets.find((s) => s.set.setCode === 'REVIVAL');
   assert.ok(revivalEntry, 'REVIVAL virtual hub must match search query "REVIVAL"');
-  assert.equal(revivalEntry.cardCount, 877);
+  assert.equal(revivalEntry.cardCount, 888);
   assert.equal(revivalEntry.hasStaticCards, true);
   const revivalHtml = renderToStaticMarkup(
     React.createElement(UnifiedSetMatchesPanel, {
@@ -296,7 +296,7 @@ test('Phase E.6-P5.4: TOKENS and REVIVAL aggregate real catalog flags accurately
       onSelectSet: () => {},
     })
   );
-  assert.ok(revivalHtml.includes('877 cards'));
+  assert.ok(revivalHtml.includes('888 cards'));
   assert.equal(revivalHtml.includes('0 offline · Wiki Live'), false);
 
   // Genuine metadata-only sets remain flagged for Wiki Live

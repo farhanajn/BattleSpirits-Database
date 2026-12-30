@@ -772,7 +772,7 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   "PB36": {"name":"Battle Spirits Battlers Goods Set: Kamen Rider 03"},
   "PB37": {"name":"Battle Spirits Premium Gekiha BOX","releaseDate":"October 14th, 2024"},
   "PB38": {"name":"Battle Spirits Diva General Election BOX 2024","releaseDate":"October 14th, 2024"},
-  "PB39": {"name":"Battle Spirits Premium Pentan BOX II","releaseDate":"October 31st, 2024"},
+  "PB39": {"name":"Battle Spirits Premium Pentan BOX II","releaseDate":"March 21, 2025"},
   "PB40": {"name":"Battle Spirits Memorial Batosupi Set Vol","releaseDate":"November 5th, 2024"},
   "PB41": {"name":"Battle Spirits Collaboration Starter: Inherited Justice","releaseDate":"June 19th, 2025"},
   "PB42": {"name":"Battle Spirits Collaboration Starter Kamen Rider: The Bond of Snacks","releaseDate":"July 24th, 2025"},

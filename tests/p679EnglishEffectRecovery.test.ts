@@ -63,13 +63,13 @@ function searchCards(query: string) {
 }
 
 test('P6.7.9 self-contained current-catalog invariants hold without .staging backup', () => {
-  assert.equal(currentCatalog.cards.length, 15_639);
-  assert.equal(currentById.size, 15_639);
+  assert.equal(currentCatalog.cards.length, 15_659);
+  assert.equal(currentById.size, 15_659);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_945_842);
+  assert.equal(currentLoaded.raw.length, 36_002_150);
   assert.equal(
     sha256(currentLoaded.raw),
-    'd4adf0e2a857d6133d2195fcff10cb7ba6d67e926f906073448f3e35a7940013'
+    '1eb797dddde6f89c4c8842bd96a483137f038b432e528703b01f61496b913f69'
   );
 
   // All 106 P6.7.9 recovered cards remain English community-wiki with zero Japanese script
@@ -131,7 +131,7 @@ test('P6.7.9 set and Revival counts remain exact', () => {
   assert.equal(rawCounts.get('PB41'), 20);
   assert.equal(rawCounts.get('PB46'), 20);
   assert.equal(rawCounts.get('26RSD11'), 16);
-  assert.equal(rawCounts.get('REVIVAL'), 877);
+  assert.equal(rawCounts.get('REVIVAL'), 888);
 
   const consolidatedRevival = filterConsolidatedCatalogCards(
     consolidated,
@@ -146,7 +146,7 @@ test('P6.7.9 set and Revival counts remain exact', () => {
       preserveRequestedSort: true,
     }
   );
-  assert.equal(consolidatedRevival.cards.length, 777, `Expected 777 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
+  assert.equal(consolidatedRevival.cards.length, 788, `Expected 788 consolidated REVIVAL cards, got ${consolidatedRevival.cards.length}`);
 });
 
 test('Leaves Dagger & Stem Lance recovered effects, Soul Magic reminder, and set-aware variant selection', () => {

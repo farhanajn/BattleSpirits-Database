@@ -5,13 +5,13 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 export const APPROVED_CATALOG_SHA256 =
-  'd4adf0e2a857d6133d2195fcff10cb7ba6d67e926f906073448f3e35a7940013';
+  '1eb797dddde6f89c4c8842bd96a483137f038b432e528703b01f61496b913f69';
 export const REVERTED_BASELINE_SHA256 =
   '139e58a44fc5ffb6c679268eb06dcb8375b00247ca205e3275db9ad24fac1249';
-export const EXPECTED_RAW_BYTES = 35_945_842;
-export const EXPECTED_CARD_COUNT = 15_639;
+export const EXPECTED_RAW_BYTES = 36_002_150;
+export const EXPECTED_CARD_COUNT = 15_659;
 export const EXPECTED_SET_COUNT = 329;
-export const EXPECTED_MISSING_ART_COUNT = 12_871;
+export const EXPECTED_MISSING_ART_COUNT = 12_891;
 export const EXPECTED_UNAVAILABLE_ART_COUNT = 1;
 export const EXPECTED_UNAVAILABLE_CARD_ID = 'rp26-std-rp26-06';
 export const MAX_COMPRESSED_BYTES = 16 * 1024 * 1024; // Comfortably below Cloud Run's 32 MiB limit

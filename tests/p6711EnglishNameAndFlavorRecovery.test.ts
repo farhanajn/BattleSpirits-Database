@@ -165,13 +165,13 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
 
 test('P6.7.11 self-contained approved English names, flavor text, and excluded PB41-006 remain exact', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_639);
-  assert.equal(currentById.size, 15_639);
+  assert.equal(currentCatalog.cards.length, 15_659);
+  assert.equal(currentById.size, 15_659);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 35_945_842);
+  assert.equal(currentLoaded.raw.length, 36_002_150);
   assert.equal(
     sha256(currentLoaded.raw),
-    'd4adf0e2a857d6133d2195fcff10cb7ba6d67e926f906073448f3e35a7940013'
+    '1eb797dddde6f89c4c8842bd96a483137f038b432e528703b01f61496b913f69'
   );
 
   for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {
@@ -196,25 +196,26 @@ test('P6.7.11 preserves P6.7.9 106 recovered English-effect cards and P6.3.9 cac
   const recovered = currentCatalog.cards.filter(
     (c) => c.effectLanguage === 'en' && c.effectSource === 'community-wiki'
   );
-  // Exclude the 173 records imported after P6.7.11 (69 Aikatsu! + 80 PC + 1 RPX26-02 + 14 BSC37 + 9 PB29),
+  // Exclude the 193 records imported after P6.7.11 (69 Aikatsu! + 80 PC + 1 RPX26-02 + 14 BSC37 + 9 PB29 + 20 PB39),
   // noting 26RCB02/26RSD12 already had 30 pre-existing records inside the P6.7.11 baseline.
   const postP6711AddedExact = recovered.filter(
     (c) =>
       (/^PC(?:0[1-9]|1[0-2])$/.test(c.setCode) ||
         c.id === 'px26-std-rpx26-02' ||
         c.setCode === 'PB29' ||
+        c.setCode === 'PB39' ||
         (c.setCode === 'BSC37' &&
           /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(c.id)) ||
         (isPostP6711AddedCard(c) && (c.setCode === '26RCB02' || c.setCode === '26RSD12')))
   );
-  assert.equal(recovered.length, 279);
+  assert.equal(recovered.length, 299);
   // The 106 P6.7.9 recovered records live strictly inside 26RSD11/PB41/PB42/PB44/PB46/PB48 + bsc37-bsc37-rv005-rv
   const p679Sets = new Set(['26RSD11', 'PB41', 'PB42', 'PB44', 'PB46', 'PB48']);
   const p679Recovered = recovered.filter(
     (c) => p679Sets.has(c.setCode) || c.id === 'bsc37-bsc37-rv005-rv'
   );
   assert.equal(p679Recovered.length, 106);
-  assert.ok(postP6711AddedExact.length >= 173);
+  assert.ok(postP6711AddedExact.length >= 193);
 
   const storeSrc = fs.readFileSync(path.resolve('src/utils/offlineCardStore.ts'), 'utf8');
   assert.ok(storeSrc.includes('isStaleSoulMagicHydration'));

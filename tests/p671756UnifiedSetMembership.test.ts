@@ -62,8 +62,8 @@ const countsBySet = computeCardCountsBySetCode(cur.data.cards);
 test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCodes on the 5 authorized BSC51 records', () => {
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.data.cards.length, 15_639);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_639);
+  assert.equal(cur.data.cards.length, 15_659);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_659);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -71,8 +71,8 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_639);
-  assert.equal(meta.uniqueIdCount, 15_639);
+  assert.equal(meta.cardCount, 15_659);
+  assert.equal(meta.uniqueIdCount, 15_659);
   assert.equal(meta.setCount, 329);
 
   // BSC37.totalCardsInSet stays 24 per direct-record convention
@@ -201,7 +201,7 @@ test('P6.7.17.5.6 helper preserves unverified prefix separation, virtual hubs, a
 
   // Virtual hubs unchanged
   assert.equal(countsBySet.get('TOKENS'), 4);
-  assert.equal(countsBySet.get('REVIVAL'), 877);
+  assert.equal(countsBySet.get('REVIVAL'), 888);
 
   // Duplicate card objects with identical ID are deduplicated per set
   const sample = cur.data.cards.find((c) => c.id === 'bsc51-bsc37-xx01')!;
