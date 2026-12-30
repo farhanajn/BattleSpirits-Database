@@ -165,13 +165,13 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
 
 test('P6.7.11 self-contained approved English names, flavor text, and excluded PB41-006 remain exact', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_675);
-  assert.equal(currentById.size, 15_675);
+  assert.equal(currentCatalog.cards.length, 15_682);
+  assert.equal(currentById.size, 15_682);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_044_465);
+  assert.equal(currentLoaded.raw.length, 36_063_427);
   assert.equal(
     sha256(currentLoaded.raw),
-    'a332a2e6f070905f9072422d30c7d0340545eb522f49bece2fd658e486a19f19'
+    '6d5de1dce610c7cf65c4992a4504d34bdaf99207739410e99320b9fb794bf3c9'
   );
 
   for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {
@@ -205,18 +205,19 @@ test('P6.7.11 preserves P6.7.9 106 recovered English-effect cards and P6.3.9 cac
         c.setCode === 'PB29' ||
         c.setCode === 'PB39' ||
         c.setCode === 'PB08' ||
+        c.setCode === 'PB02' ||
         (c.setCode === 'BSC37' &&
           /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(c.id)) ||
         (isPostP6711AddedCard(c) && (c.setCode === '26RCB02' || c.setCode === '26RSD12')))
   );
-  assert.equal(recovered.length, 315);
+  assert.equal(recovered.length, 322);
   // The 106 P6.7.9 recovered records live strictly inside 26RSD11/PB41/PB42/PB44/PB46/PB48 + bsc37-bsc37-rv005-rv
   const p679Sets = new Set(['26RSD11', 'PB41', 'PB42', 'PB44', 'PB46', 'PB48']);
   const p679Recovered = recovered.filter(
     (c) => p679Sets.has(c.setCode) || c.id === 'bsc37-bsc37-rv005-rv'
   );
   assert.equal(p679Recovered.length, 106);
-  assert.ok(postP6711AddedExact.length >= 209);
+  assert.ok(postP6711AddedExact.length >= 216);
 
   const storeSrc = fs.readFileSync(path.resolve('src/utils/offlineCardStore.ts'), 'utf8');
   assert.ok(storeSrc.includes('isStaleSoulMagicHydration'));

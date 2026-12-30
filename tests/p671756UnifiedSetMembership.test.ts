@@ -31,6 +31,7 @@ const AUTHORIZED_FIVE_IDS = [
 ];
 
 const AUTHORIZED_PB08_CB32_IDS = ['cb32-pb08-013', 'cb32-pb08-x02'];
+const AUTHORIZED_PB02_CB28_IDS = ['cb28-pb02-g02', 'cb28-pb02-g08', 'cb28-pb02-g09'];
 
 function sha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -64,8 +65,8 @@ const countsBySet = computeCardCountsBySetCode(cur.data.cards);
 test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCodes on the 5 authorized BSC51 records', () => {
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.data.cards.length, 15_675);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_675);
+  assert.equal(cur.data.cards.length, 15_682);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_682);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -73,27 +74,36 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_675);
-  assert.equal(meta.uniqueIdCount, 15_675);
+  assert.equal(meta.cardCount, 15_682);
+  assert.equal(meta.uniqueIdCount, 15_682);
   assert.equal(meta.setCount, 329);
 
   // BSC37.totalCardsInSet stays 24 per direct-record convention
   assert.equal(cur.data.sets.find((s) => s.setCode === 'BSC37')?.totalCardsInSet, 24);
 
-  // Verify the 5 authorized BSC51->BSC37 records and 2 authorized CB32->PB08 records carry the exact
+  // Verify the 5 authorized BSC51->BSC37, 2 authorized CB32->PB08, and 3 authorized CB28->PB02 records carry the exact
   // membership metadata and zero other records in the live catalog carry originalSetCode or associatedSetCodes.
   // (The historical byte-for-byte pre-P6.7.17.5.6 preimage check lives in
   // tests/historical/p671756UnifiedSetMembership.historical.test.ts.)
   const authSet = new Set(AUTHORIZED_FIVE_IDS);
   const pb08Cb32Set = new Set(AUTHORIZED_PB08_CB32_IDS);
+  const pb02Cb28Set = new Set(AUTHORIZED_PB02_CB28_IDS);
   const modifiedIds: string[] = [];
   const pb08AssocIds: string[] = [];
+  const pb02AssocIds: string[] = [];
   for (const after of cur.data.cards) {
     if (pb08Cb32Set.has(after.id)) {
       assert.equal(after.setCode, 'CB32');
       assert.equal(after.originalSetCode, 'PB08');
       assert.deepEqual(after.associatedSetCodes, ['PB08']);
       pb08AssocIds.push(after.id);
+      continue;
+    }
+    if (pb02Cb28Set.has(after.id)) {
+      assert.equal(after.setCode, 'CB28');
+      assert.equal(after.originalSetCode, 'PB02');
+      assert.deepEqual(after.associatedSetCodes, ['PB02']);
+      pb02AssocIds.push(after.id);
       continue;
     }
     if (!authSet.has(after.id)) {
@@ -108,6 +118,7 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   }
   assert.deepEqual(modifiedIds.sort(), [...AUTHORIZED_FIVE_IDS].sort());
   assert.deepEqual(pb08AssocIds.sort(), [...AUTHORIZED_PB08_CB32_IDS].sort());
+  assert.deepEqual(pb02AssocIds.sort(), [...AUTHORIZED_PB02_CB28_IDS].sort());
 
   // Protected offlineCardStore.ts unchanged
   assert.equal(

@@ -107,26 +107,26 @@ test('P6.7.15.6 self-contained catalog invariants hold for rarity distribution, 
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.gz.length, 4_615_900);
+  assert.equal(cur.gz.length, 4_618_796);
   assert.equal(
     sha256(cur.gz),
-    'a0a0c90775f18032fce591533c84670d20c327d2bc6895c1789c597ad356f90f'
+    '154423e829d609012ab72162486f3f292151085331cd750e122e5f95423ffbac'
   );
-  assert.equal(cur.raw.length, 36_044_465);
+  assert.equal(cur.raw.length, 36_063_427);
   assert.equal(
     sha256(cur.raw),
-    'a332a2e6f070905f9072422d30c7d0340545eb522f49bece2fd658e486a19f19'
+    '6d5de1dce610c7cf65c4992a4504d34bdaf99207739410e99320b9fb794bf3c9'
   );
   assert.equal(meta.gzipSha256, sha256(cur.gz));
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_675);
-  assert.equal(meta.uniqueIdCount, 15_675);
+  assert.equal(meta.cardCount, 15_682);
+  assert.equal(meta.uniqueIdCount, 15_682);
   assert.equal(meta.setCount, 329);
 
-  assert.equal(cur.data.cards.length, 15_675);
-  assert.equal(curById.size, 15_675);
+  assert.equal(cur.data.cards.length, 15_682);
+  assert.equal(curById.size, 15_682);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
   assert.equal(cur.data.sets.find((s) => s.setCode === 'PX26-STD')?.totalCardsInSet, 2);
@@ -147,7 +147,7 @@ test('P6.7.15.6 self-contained catalog invariants hold for rarity distribution, 
     AX: 18,
     TX: 126,
     TR: 400,
-    PB: 99,
+    PB: 106,
     CP: 50,
     P: 451,
   });

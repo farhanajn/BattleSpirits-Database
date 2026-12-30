@@ -32,8 +32,8 @@ test('P6.7.17.3 self-contained check verifies RPX26-02 fields, provenance, PX26-
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.data.cards.length, 15_675);
-  assert.equal(curById.size, 15_675);
+  assert.equal(cur.data.cards.length, 15_682);
+  assert.equal(curById.size, 15_682);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -41,8 +41,8 @@ test('P6.7.17.3 self-contained check verifies RPX26-02 fields, provenance, PX26-
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_675);
-  assert.equal(meta.uniqueIdCount, 15_675);
+  assert.equal(meta.cardCount, 15_682);
+  assert.equal(meta.uniqueIdCount, 15_682);
   assert.equal(meta.setCount, 329);
 
   const card = curById.get('px26-std-rpx26-02');

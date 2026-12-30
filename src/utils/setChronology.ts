@@ -260,7 +260,7 @@ const OFFICIAL_SET_RELEASE_DATES: Record<string, string> = {
 
   // Premium Bandai PB01 - PB50
   PB01: '2019-01-18',
-  PB02: '2021-02-01',
+  PB02: '2019-09-20',
   PB03: '2019-09-10',
   PB04: '2019-09-10',
   PB05: '2019-11-20',

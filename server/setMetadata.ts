@@ -739,7 +739,7 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   "BSC50": {"name":"Anime Booster: Resonating Stars","releaseDate":"December 27th, 2025"},
   "BSC51": {"name":"Diva Booster - Memorial Record"},
   "PB01": {"name":"Battle Spirits Premium Heroines BOX","releaseDate":"January 18th, 2019"},
-  "PB02": {"name":"Collaboration Starter: Destroy All Toho Kaiju","releaseDate":"February 1st, 2021"},
+  "PB02": {"name":"Collaboration Starter: Destroy All Toho Kaiju","releaseDate":"September 20, 2019"},
   "PB03": {"name":"Battle Spirits Battlers Goods Set: Battle Spirits Brave","releaseDate":"September 10th, 2019"},
   "PB04": {"name":"Battle Spirits Battlers Goods Set: Saikyo Ginga Ultimate Zero ~Battle Spirits~","releaseDate":"September 10th, 2019"},
   "PB05": {"name":"Battle Spirits Premium BOX: Chocolate Operation","releaseDate":"November 20th, 2019"},

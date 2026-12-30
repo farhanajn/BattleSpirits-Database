@@ -63,13 +63,13 @@ function searchCards(query: string) {
 }
 
 test('P6.7.9 self-contained current-catalog invariants hold without .staging backup', () => {
-  assert.equal(currentCatalog.cards.length, 15_675);
-  assert.equal(currentById.size, 15_675);
+  assert.equal(currentCatalog.cards.length, 15_682);
+  assert.equal(currentById.size, 15_682);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_044_465);
+  assert.equal(currentLoaded.raw.length, 36_063_427);
   assert.equal(
     sha256(currentLoaded.raw),
-    'a332a2e6f070905f9072422d30c7d0340545eb522f49bece2fd658e486a19f19'
+    '6d5de1dce610c7cf65c4992a4504d34bdaf99207739410e99320b9fb794bf3c9'
   );
 
   // All 106 P6.7.9 recovered cards remain English community-wiki with zero Japanese script
