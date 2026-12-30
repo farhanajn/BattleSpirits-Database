@@ -19,11 +19,11 @@ import {
 
 const ROOT = process.cwd();
 const EXPECTED_GZIP_SHA256 =
-  '6a7428b54cf33869ecc8895012a19ca58f6948f7a404776f4cfd6b42e62132f9';
+  'a0a0c90775f18032fce591533c84670d20c327d2bc6895c1789c597ad356f90f';
 const EXPECTED_RAW_SHA256 =
-  '1eb797dddde6f89c4c8842bd96a483137f038b432e528703b01f61496b913f69';
+  'a332a2e6f070905f9072422d30c7d0340545eb522f49bece2fd658e486a19f19';
 const EXPECTED_META_SHA256 =
-  '472ba439a9a6ea5bc16018f3b52bf8fdc8d830469cd07769cad59b2c599939f9';
+  '371bc53d6908d53c1a7660745d5c41724f83282dda730b7da6b81c19c87e0399';
 const EXPECTED_OFFLINE_STORE_SHA256 =
   '2bc5132b48bc4c08a99b523597ac2e658540b103a26020f38a0e6cd341bf4a82';
 
@@ -172,8 +172,8 @@ describe('P6.7.16.2 — real catalog resolution and preservation', () => {
   const catalog = loadLiveCatalog();
 
   it('preserves exact P6.7.15.6 catalog counts and artifact fingerprints', () => {
-    assert.equal(catalog.cards.length, 15659);
-    assert.equal(new Set(catalog.cards.map((c) => c.id)).size, 15659);
+    assert.equal(catalog.cards.length, 15675);
+    assert.equal(new Set(catalog.cards.map((c) => c.id)).size, 15675);
     assert.equal(catalog.productSets.length, 329);
     assert.equal(new Set(catalog.productSets.map((s) => s.setCode)).size, 329);
     assert.equal(sha256(catalog.gzipBuf), EXPECTED_GZIP_SHA256);

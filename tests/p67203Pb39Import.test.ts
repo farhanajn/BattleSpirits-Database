@@ -10,15 +10,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_609_290;
+const EXPECTED_GZIP_BYTES = 4_615_900;
 const EXPECTED_GZIP_SHA256 =
-  '6a7428b54cf33869ecc8895012a19ca58f6948f7a404776f4cfd6b42e62132f9';
-const EXPECTED_RAW_BYTES = 36_002_150;
+  'a0a0c90775f18032fce591533c84670d20c327d2bc6895c1789c597ad356f90f';
+const EXPECTED_RAW_BYTES = 36_044_465;
 const EXPECTED_RAW_SHA256 =
-  '1eb797dddde6f89c4c8842bd96a483137f038b432e528703b01f61496b913f69';
+  'a332a2e6f070905f9072422d30c7d0340545eb522f49bece2fd658e486a19f19';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  '472ba439a9a6ea5bc16018f3b52bf8fdc8d830469cd07769cad59b2c599939f9';
+  '371bc53d6908d53c1a7660745d5c41724f83282dda730b7da6b81c19c87e0399';
 
 const EXPECTED_PB39_IDS: Array<{
   id: string;
@@ -88,11 +88,11 @@ test('P6.7.20.3 artifact hashes, counts, and PB39 ProductSet metadata match appr
   assert.equal(metaBuf.length, EXPECTED_META_BYTES);
   assert.equal(sha256(metaBuf), EXPECTED_META_SHA256);
 
-  assert.equal(meta.cardCount, 15_659);
-  assert.equal(meta.uniqueIdCount, 15_659);
+  assert.equal(meta.cardCount, 15_675);
+  assert.equal(meta.uniqueIdCount, 15_675);
   assert.equal(meta.setCount, 329);
-  assert.equal(data.cards.length, 15_659);
-  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_659);
+  assert.equal(data.cards.length, 15_675);
+  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_675);
   assert.equal(data.sets.length, 329);
 
   const pb39Set = data.sets.find((s) => s.setCode === 'PB39');

@@ -57,8 +57,8 @@ test('P6.7.17.5 self-contained check verifies all 14 native BSC37 cards, overlap
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.data.cards.length, 15_659);
-  assert.equal(curById.size, 15_659);
+  assert.equal(cur.data.cards.length, 15_675);
+  assert.equal(curById.size, 15_675);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -66,8 +66,8 @@ test('P6.7.17.5 self-contained check verifies all 14 native BSC37 cards, overlap
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_659);
-  assert.equal(meta.uniqueIdCount, 15_659);
+  assert.equal(meta.cardCount, 15_675);
+  assert.equal(meta.uniqueIdCount, 15_675);
   assert.equal(meta.setCount, 329);
 
   assert.ok(curById.has('px26-std-rpx26-02'));

@@ -744,7 +744,7 @@ export const WIKI_SET_METADATA: Record<string, { name: string; releaseDate?: str
   "PB04": {"name":"Battle Spirits Battlers Goods Set: Saikyo Ginga Ultimate Zero ~Battle Spirits~","releaseDate":"September 10th, 2019"},
   "PB05": {"name":"Battle Spirits Premium BOX: Chocolate Operation","releaseDate":"November 20th, 2019"},
   "PB06": {"name":"Battle Spirits Saga Brave Premium Saga Box","releaseDate":"March 1st, 2020"},
-  "PB08": {"name":"Collaboration Starter: Showdown! Belial Army","releaseDate":"June 26th, 2020"},
+  "PB08": {"name":"Collaboration Starter: Showdown! Belial Army","releaseDate":"October 20, 2020"},
   "PB09": {"name":"Seiyuu Lovers 10th Anniversary Memorial Battle Spirits Set","releaseDate":"October 23th, 2020"},
   "PB10": {"name":"Battlers Goods Set: Mobile Suit Gundam 00","releaseDate":"November 27th, 2020","wikiTitle":"PB10/PB11"},
   "PB11": {"name":"Battlers Goods Set: Mobile Suit Gundam SEED","releaseDate":"November 27th, 2020","wikiTitle":"PB10/PB11"},
