@@ -81,16 +81,40 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   // BSC37.totalCardsInSet stays 24 per direct-record convention
   assert.equal(cur.data.sets.find((s) => s.setCode === 'BSC37')?.totalCardsInSet, 24);
 
-  // Verify the 5 authorized BSC51->BSC37, 2 authorized CB32->PB08, and 3 authorized CB28->PB02 records carry the exact
-  // membership metadata and zero other records in the live catalog carry originalSetCode or associatedSetCodes.
+  // Verify the 5 authorized BSC51->BSC37, 2 CB32->PB08, 3 CB28->PB02, and 21 P6.7.24.2 Priority 1 records carry
+  // the exact membership metadata and zero other records in the live catalog carry originalSetCode or associatedSetCodes.
   // (The historical byte-for-byte pre-P6.7.17.5.6 preimage check lives in
   // tests/historical/p671756UnifiedSetMembership.historical.test.ts.)
+  const P67242_EXPECTED = new Map<string, { setCode: string; orig?: string; assoc: string[] }>([
+    ['bsc51-pb27-001', { setCode: 'BSC51', orig: 'PB27', assoc: ['PB27'] }],
+    ['bs52-bs52-tx03-a-', { setCode: 'BS52', assoc: ['PC01'] }],
+    ['bs52-bs52-tx03-b-', { setCode: 'BS52', assoc: ['PC01'] }],
+    ['bs64-bs64-084', { setCode: 'BS64', assoc: ['PC06'] }],
+    ['bs60-bs60-089', { setCode: 'BS60', assoc: ['PC06'] }],
+    ['bs61-bs61-070', { setCode: 'BS61', assoc: ['PC06'] }],
+    ['bs64-bs64-087', { setCode: 'BS64', assoc: ['PC06'] }],
+    ['bs60-bs60-094', { setCode: 'BS60', assoc: ['PC06'] }],
+    ['bs60-bs60-096', { setCode: 'BS60', assoc: ['PC06'] }],
+    ['bs62-bs62-070', { setCode: 'BS62', assoc: ['PC07'] }],
+    ['bs65-bs65-078', { setCode: 'BS65', assoc: ['PC07'] }],
+    ['bs60-bs60-090', { setCode: 'BS60', assoc: ['PC07'] }],
+    ['bs63-bs63-086', { setCode: 'BS63', assoc: ['PC07'] }],
+    ['bs65-bs65-083', { setCode: 'BS65', assoc: ['PC07'] }],
+    ['bs65-bs65-089', { setCode: 'BS65', assoc: ['PC07'] }],
+    ['bsc51-pb05-d01', { setCode: 'BSC51', orig: 'PB05', assoc: ['PB05'] }],
+    ['bsc51-pb05-d02', { setCode: 'BSC51', orig: 'PB05', assoc: ['PB05'] }],
+    ['bsc51-pb05-d03', { setCode: 'BSC51', orig: 'PB05', assoc: ['PB05'] }],
+    ['bsc41-pb09-002-a-c8134e51', { setCode: 'BSC41', orig: 'PB09', assoc: ['PB09'] }],
+    ['bsc41-pb09-002-b-c00122e6', { setCode: 'BSC41', orig: 'PB09', assoc: ['PB09'] }],
+    ['bsc50-pb33-008', { setCode: 'BSC50', orig: 'PB33', assoc: ['PB33'] }],
+  ]);
   const authSet = new Set(AUTHORIZED_FIVE_IDS);
   const pb08Cb32Set = new Set(AUTHORIZED_PB08_CB32_IDS);
   const pb02Cb28Set = new Set(AUTHORIZED_PB02_CB28_IDS);
   const modifiedIds: string[] = [];
   const pb08AssocIds: string[] = [];
   const pb02AssocIds: string[] = [];
+  const p67242Ids: string[] = [];
   for (const after of cur.data.cards) {
     if (pb08Cb32Set.has(after.id)) {
       assert.equal(after.setCode, 'CB32');
@@ -106,6 +130,14 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
       pb02AssocIds.push(after.id);
       continue;
     }
+    const p67242Spec = P67242_EXPECTED.get(after.id);
+    if (p67242Spec) {
+      assert.equal(after.setCode, p67242Spec.setCode);
+      assert.equal(after.originalSetCode, p67242Spec.orig);
+      assert.deepEqual(after.associatedSetCodes, p67242Spec.assoc);
+      p67242Ids.push(after.id);
+      continue;
+    }
     if (!authSet.has(after.id)) {
       assert.equal(after.originalSetCode, undefined, `Unexpected originalSetCode on ${after.id}`);
       assert.equal(after.associatedSetCodes, undefined, `Unexpected associatedSetCodes on ${after.id}`);
@@ -119,6 +151,7 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.deepEqual(modifiedIds.sort(), [...AUTHORIZED_FIVE_IDS].sort());
   assert.deepEqual(pb08AssocIds.sort(), [...AUTHORIZED_PB08_CB32_IDS].sort());
   assert.deepEqual(pb02AssocIds.sort(), [...AUTHORIZED_PB02_CB28_IDS].sort());
+  assert.equal(p67242Ids.length, 21);
 
   // Protected offlineCardStore.ts unchanged
   assert.equal(

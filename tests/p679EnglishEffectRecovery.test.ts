@@ -66,10 +66,10 @@ test('P6.7.9 self-contained current-catalog invariants hold without .staging bac
   assert.equal(currentCatalog.cards.length, 15_682);
   assert.equal(currentById.size, 15_682);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_063_427);
+  assert.equal(currentLoaded.raw.length, 36_064_232);
   assert.equal(
     sha256(currentLoaded.raw),
-    '6d5de1dce610c7cf65c4992a4504d34bdaf99207739410e99320b9fb794bf3c9'
+    'e6d9a725be6c64b90c75c6af9c48a1fef9cd8f98fa0f89d144592e5cf56fe79a'
   );
 
   // All 106 P6.7.9 recovered cards remain English community-wiki with zero Japanese script

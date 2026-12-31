@@ -11,15 +11,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_618_796;
+const EXPECTED_GZIP_BYTES = 4_619_098;
 const EXPECTED_GZIP_SHA256 =
-  '154423e829d609012ab72162486f3f292151085331cd750e122e5f95423ffbac';
-const EXPECTED_RAW_BYTES = 36_063_427;
+  '55a5b0f895c2c488b46833a31755695227407fcbcd55b2ad4166a3e6b0f7444f';
+const EXPECTED_RAW_BYTES = 36_064_232;
 const EXPECTED_RAW_SHA256 =
-  '6d5de1dce610c7cf65c4992a4504d34bdaf99207739410e99320b9fb794bf3c9';
+  'e6d9a725be6c64b90c75c6af9c48a1fef9cd8f98fa0f89d144592e5cf56fe79a';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  '0256fb8e642ddc982c377229f217b4cd5e67b88e8bb0cb433bdb6b922b4c9849';
+  '7b5031a73ecc1dfbac7cbe2ffdd531616b54220595d88871035b522e5c779eca';
 
 const EXPECTED_PB08_IDS: Array<{
   id: string;
