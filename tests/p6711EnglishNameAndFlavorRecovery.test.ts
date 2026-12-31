@@ -165,13 +165,13 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
 
 test('P6.7.11 self-contained approved English names, flavor text, and excluded PB41-006 remain exact', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_682);
-  assert.equal(currentById.size, 15_682);
+  assert.equal(currentCatalog.cards.length, 15_690);
+  assert.equal(currentById.size, 15_690);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_064_232);
+  assert.equal(currentLoaded.raw.length, 36_081_129);
   assert.equal(
     sha256(currentLoaded.raw),
-    'e6d9a725be6c64b90c75c6af9c48a1fef9cd8f98fa0f89d144592e5cf56fe79a'
+    'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff'
   );
 
   for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {

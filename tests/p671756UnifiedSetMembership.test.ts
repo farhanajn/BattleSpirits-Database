@@ -65,8 +65,8 @@ const countsBySet = computeCardCountsBySetCode(cur.data.cards);
 test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCodes on the 5 authorized BSC51 records', () => {
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
 
-  assert.equal(cur.data.cards.length, 15_682);
-  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_682);
+  assert.equal(cur.data.cards.length, 15_690);
+  assert.equal(new Set(cur.data.cards.map((c) => c.id)).size, 15_690);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
 
@@ -74,8 +74,8 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.equal(meta.decompressedSha256, sha256(cur.raw));
   assert.equal(meta.compressedBytes, cur.gz.length);
   assert.equal(meta.decompressedBytes, cur.raw.length);
-  assert.equal(meta.cardCount, 15_682);
-  assert.equal(meta.uniqueIdCount, 15_682);
+  assert.equal(meta.cardCount, 15_690);
+  assert.equal(meta.uniqueIdCount, 15_690);
   assert.equal(meta.setCount, 329);
 
   // BSC37.totalCardsInSet stays 24 per direct-record convention
@@ -107,6 +107,13 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
     ['bsc41-pb09-002-a-c8134e51', { setCode: 'BSC41', orig: 'PB09', assoc: ['PB09'] }],
     ['bsc41-pb09-002-b-c00122e6', { setCode: 'BSC41', orig: 'PB09', assoc: ['PB09'] }],
     ['bsc50-pb33-008', { setCode: 'BSC50', orig: 'PB33', assoc: ['PB33'] }],
+    ['bsc51-bsc18-010', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc18-011', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc28-001', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc31-016', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc31-033', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc31-x03', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc33-037', { setCode: 'BSC51', assoc: ['PB05'] }],
   ]);
   const authSet = new Set(AUTHORIZED_FIVE_IDS);
   const pb08Cb32Set = new Set(AUTHORIZED_PB08_CB32_IDS);
@@ -151,7 +158,7 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.deepEqual(modifiedIds.sort(), [...AUTHORIZED_FIVE_IDS].sort());
   assert.deepEqual(pb08AssocIds.sort(), [...AUTHORIZED_PB08_CB32_IDS].sort());
   assert.deepEqual(pb02AssocIds.sort(), [...AUTHORIZED_PB02_CB28_IDS].sort());
-  assert.equal(p67242Ids.length, 21);
+  assert.equal(p67242Ids.length, 28);
 
   // Protected offlineCardStore.ts unchanged
   assert.equal(

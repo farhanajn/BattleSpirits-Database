@@ -72,12 +72,12 @@ test('P6.7.15.2-R1 self-contained manifest check verifies all 80 PC01-PC12 cards
   const cur = loadGz(CATALOG_GZ);
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.data.cards.length, 15_682);
-  assert.equal(curById.size, 15_682);
+  assert.equal(cur.data.cards.length, 15_690);
+  assert.equal(curById.size, 15_690);
   assert.equal(cur.data.sets.length, 329);
   assert.equal(new Set(cur.data.sets.map((s) => s.setCode)).size, 329);
-  assert.equal(cur.raw.length, 36_064_232);
-  assert.equal(sha256(cur.raw), 'e6d9a725be6c64b90c75c6af9c48a1fef9cd8f98fa0f89d144592e5cf56fe79a');
+  assert.equal(cur.raw.length, 36_081_129);
+  assert.equal(sha256(cur.raw), 'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff');
 
   for (let i = 1; i <= 12; i++) {
     const code = `PC${String(i).padStart(2, '0')}`;
