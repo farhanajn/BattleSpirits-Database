@@ -18,15 +18,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_621_194;
+const EXPECTED_GZIP_BYTES = 4_628_931;
 const EXPECTED_GZIP_SHA256 =
-  '9aec2dd004797de1a1ba0ef592af437e476803474b8654cf6785c2aaed712896';
-const EXPECTED_RAW_BYTES = 36_081_129;
+  'e4103f3ccfb4e0e2aa9d0bd134fe43c74d57ce7c7f226c7f30222c8316f05d85';
+const EXPECTED_RAW_BYTES = 36_123_900;
 const EXPECTED_RAW_SHA256 =
-  'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff';
+  '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  '37a4e5665facd46b1b755e87e5ca6bd1d028148085d71ecc223a6a622b9dbef1';
+  'e2d2e5a432bba869471f7cb4333e8568c5870d387e093217733f60163687fccf';
 
 function sha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -66,11 +66,11 @@ test('P6.7.24.5 catalog integrity, 8 new native cards, PB05/PB33 metadata, and 7
   assert.equal(metaBuf.length, EXPECTED_META_BYTES);
   assert.equal(sha256(metaBuf), EXPECTED_META_SHA256);
 
-  assert.equal(meta.cardCount, 15_690);
-  assert.equal(meta.uniqueIdCount, 15_690);
+  assert.equal(meta.cardCount, 15_703);
+  assert.equal(meta.uniqueIdCount, 15_703);
   assert.equal(meta.setCount, 329);
-  assert.equal(data.cards.length, 15_690);
-  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_690);
+  assert.equal(data.cards.length, 15_703);
+  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_703);
   assert.equal(data.sets.length, 329);
 
   // 8 newly imported native cards
@@ -90,20 +90,30 @@ test('P6.7.24.5 catalog integrity, 8 new native cards, PB05/PB33 metadata, and 7
     assert.equal(card.cardNumber, spec.cardNumber);
     assert.equal(card.setCode, spec.setCode);
     assert.equal(card.jpName, spec.jpName);
-    assert.equal(card.name, spec.jpName); // no invented English name
     assert.equal(card.rarity, spec.rarity);
     assert.equal(card.type, spec.type);
-    assert.deepEqual(card.effects, []); // no invented English effects
     assert.ok(card.jpEffects && card.jpEffects.length > 0);
-    assert.equal(card.effectLanguage, 'ja');
-    assert.equal(card.effectSource, 'official-bandai-jp');
-    assert.equal(card.flavorText, '');
-    assert.equal(card.illustrator, '');
+    assert.deepEqual(card.symbols, {});
     assert.equal(card.artworkImage, '');
     assert.equal(card.artworkStatus, 'missing');
-    assert.deepEqual(card.symbols, {});
     assert.equal(card.originalSetCode, undefined);
     assert.equal(card.associatedSetCodes, undefined);
+    if (spec.setCode === 'PB33') {
+      // P6.7.24.9 recovered verified Battle Spirits Wiki community English translations for PB33-001..007
+      assert.notEqual(card.name, spec.jpName);
+      assert.ok(card.effects.length > 0);
+      assert.equal(card.effectLanguage, 'en');
+      assert.equal(card.effectSource, 'community-wiki');
+      assert.ok(card.flavorText.length > 0);
+      assert.ok(card.illustrator.length > 0);
+    } else {
+      assert.equal(card.name, spec.jpName); // pb05-pb05-d04 unchanged
+      assert.deepEqual(card.effects, []);
+      assert.equal(card.effectLanguage, 'ja');
+      assert.equal(card.effectSource, 'official-bandai-jp');
+      assert.equal(card.flavorText, '');
+      assert.equal(card.illustrator, '');
+    }
   }
 
   // Verified ProductSet metadata updates (PB05 & PB33 only)

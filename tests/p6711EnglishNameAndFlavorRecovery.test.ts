@@ -165,13 +165,13 @@ function search(query: string, extra: Partial<typeof INITIAL_FILTER_STATE> = {})
 
 test('P6.7.11 self-contained approved English names, flavor text, and excluded PB41-006 remain exact', () => {
   assert.equal(Object.keys(APPROVED_NAMES).length, 89);
-  assert.equal(currentCatalog.cards.length, 15_690);
-  assert.equal(currentById.size, 15_690);
+  assert.equal(currentCatalog.cards.length, 15_703);
+  assert.equal(currentById.size, 15_703);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_081_129);
+  assert.equal(currentLoaded.raw.length, 36_123_900);
   assert.equal(
     sha256(currentLoaded.raw),
-    'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff'
+    '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d'
   );
 
   for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {
@@ -206,11 +206,14 @@ test('P6.7.11 preserves P6.7.9 106 recovered English-effect cards and P6.3.9 cac
         c.setCode === 'PB39' ||
         c.setCode === 'PB08' ||
         c.setCode === 'PB02' ||
+        c.setCode === 'PB09' ||
+        c.setCode === 'PB33' ||
+        c.id === 'bsc50-pb33-008' ||
         (c.setCode === 'BSC37' &&
           /^bsc37-bsc37-(?:010|rv0(?:0[134689]|11)-rv|rvx0[1-3]-rv|x0[1-3])$/.test(c.id)) ||
         (isPostP6711AddedCard(c) && (c.setCode === '26RCB02' || c.setCode === '26RSD12')))
   );
-  assert.equal(recovered.length, 322);
+  assert.equal(recovered.length, 343);
   // The 106 P6.7.9 recovered records live strictly inside 26RSD11/PB41/PB42/PB44/PB46/PB48 + bsc37-bsc37-rv005-rv
   const p679Sets = new Set(['26RSD11', 'PB41', 'PB42', 'PB44', 'PB46', 'PB48']);
   const p679Recovered = recovered.filter(

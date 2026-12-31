@@ -55,11 +55,11 @@ test('P6.7.14.2 self-contained manifest check verifies all 54 26RCB02 + 15 26RSD
   const cur = loadGz(CATALOG_GZ);
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.data.cards.length, 15_690);
-  assert.equal(curById.size, 15_690);
+  assert.equal(cur.data.cards.length, 15_703);
+  assert.equal(curById.size, 15_703);
   assert.equal(cur.data.sets.length, 329);
-  assert.equal(cur.raw.length, 36_081_129);
-  assert.equal(sha256(cur.raw), 'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff');
+  assert.equal(cur.raw.length, 36_123_900);
+  assert.equal(sha256(cur.raw), '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d');
 
   const expectedIds = [...EXPECTED_NEW_RCB02_IDS, ...EXPECTED_NEW_RSD12_IDS];
   assert.equal(new Set(expectedIds).size, 69);

@@ -321,16 +321,16 @@ test('Incomplete Side B reprint falls back cleanly without breaking pairing or m
   assert.equal(group.tenseiPair.sideBBySideACardId['pb25-007-a'], undefined);
 });
 
-test('Real Battle Spirits catalog links all 318 official Tensei/Rebirth pairs accurately while keeping Original/Revival Worlds and BS77-052 separate', () => {
+test('Real Battle Spirits catalog links all 320 official Tensei/Rebirth pairs accurately while keeping Original/Revival Worlds and BS77-052 separate', () => {
   const m1 = mergeCardsIntoMap({}, BATTLE_SPIRITS_CARDS).next;
   const m2 = mergeCardsIntoMap(m1, REAL_CATALOG_CARDS).next;
   const runtimeCards = Object.values(m2);
   const consolidated = consolidateCatalogCards(runtimeCards, PRODUCT_SETS);
 
-  assert.equal(consolidated.stats.tenseiConfirmedPairCount, 318);
+  assert.equal(consolidated.stats.tenseiConfirmedPairCount, 320);
   assert.equal(consolidated.stats.tenseiUncertainCandidateCount, 0);
   const tenseiGroupCount = consolidated.pairedCatalogGroups.filter((g) => Boolean(g.tenseiPair)).length;
-  assert.equal(tenseiGroupCount, 279);
+  assert.equal(tenseiGroupCount, 281);
   assert.equal(
     consolidated.pairedCatalogCards.length,
     consolidated.consolidatedCards.length - tenseiGroupCount

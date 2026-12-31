@@ -12,15 +12,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_621_194;
+const EXPECTED_GZIP_BYTES = 4_628_931;
 const EXPECTED_GZIP_SHA256 =
-  '9aec2dd004797de1a1ba0ef592af437e476803474b8654cf6785c2aaed712896';
-const EXPECTED_RAW_BYTES = 36_081_129;
+  'e4103f3ccfb4e0e2aa9d0bd134fe43c74d57ce7c7f226c7f30222c8316f05d85';
+const EXPECTED_RAW_BYTES = 36_123_900;
 const EXPECTED_RAW_SHA256 =
-  'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff';
+  '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  '37a4e5665facd46b1b755e87e5ca6bd1d028148085d71ecc223a6a622b9dbef1';
+  'e2d2e5a432bba869471f7cb4333e8568c5870d387e093217733f60163687fccf';
 
 const EXPECTED_PB02_NATIVE: Array<{
   id: string;
@@ -65,11 +65,11 @@ test('P6.7.22.1 artifact hashes, counts, PB02 ProductSet metadata, and release-d
   assert.equal(metaBuf.length, EXPECTED_META_BYTES);
   assert.equal(sha256(metaBuf), EXPECTED_META_SHA256);
 
-  assert.equal(meta.cardCount, 15_690);
-  assert.equal(meta.uniqueIdCount, 15_690);
+  assert.equal(meta.cardCount, 15_703);
+  assert.equal(meta.uniqueIdCount, 15_703);
   assert.equal(meta.setCount, 329);
-  assert.equal(data.cards.length, 15_690);
-  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_690);
+  assert.equal(data.cards.length, 15_703);
+  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_703);
   assert.equal(data.sets.length, 329);
 
   const pb02Set = data.sets.find((s) => s.setCode === 'PB02');
@@ -188,11 +188,11 @@ test('P6.7.22.1 verifies all 7 native PB02 cards, 3 CB28 associations, exclusion
   assert.equal(data.cards.filter((c) => c.setCode === 'BSC19').length, 0);
   assert.equal(data.cards.filter((c) => c.setCode === 'BSC26').length, 0);
 
-  // Total catalog-wide originalSetCode/associatedSetCodes = 38 (10 prior + 21 P6.7.24.2 + 7 P6.7.24.5 PB05)
+  // Total catalog-wide originalSetCode/associatedSetCodes = 46 (10 prior + 21 P6.7.24.2 + 7 P6.7.24.5 PB05 + 8 P6.7.24.8 PB09)
   const assocAll = data.cards.filter(
     (c) => c.originalSetCode || (Array.isArray(c.associatedSetCodes) && c.associatedSetCodes.length > 0)
   );
-  assert.equal(assocAll.length, 38);
+  assert.equal(assocAll.length, 46);
 
   // Unified counts & REVIVAL reconciliation preserved identically
   const counts = computeCardCountsBySetCode(data.cards);

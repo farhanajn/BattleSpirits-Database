@@ -11,15 +11,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_621_194;
+const EXPECTED_GZIP_BYTES = 4_628_931;
 const EXPECTED_GZIP_SHA256 =
-  '9aec2dd004797de1a1ba0ef592af437e476803474b8654cf6785c2aaed712896';
-const EXPECTED_RAW_BYTES = 36_081_129;
+  'e4103f3ccfb4e0e2aa9d0bd134fe43c74d57ce7c7f226c7f30222c8316f05d85';
+const EXPECTED_RAW_BYTES = 36_123_900;
 const EXPECTED_RAW_SHA256 =
-  'be8257be7d0498611e3aad1a5d72916d7d857778788f57b87f4d5f652f3e3cff';
+  '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  '37a4e5665facd46b1b755e87e5ca6bd1d028148085d71ecc223a6a622b9dbef1';
+  'e2d2e5a432bba869471f7cb4333e8568c5870d387e093217733f60163687fccf';
 
 const AUTHORIZED_21: Array<{
   id: string;
@@ -77,12 +77,12 @@ test('P6.7.24.2 artifact hashes, counts, 21 authorized associations, exclusions,
   assert.equal(sha256(raw), EXPECTED_RAW_SHA256);
   assert.equal(metaBuf.length, EXPECTED_META_BYTES);
   assert.equal(sha256(metaBuf), EXPECTED_META_SHA256);
-  assert.equal(meta.cardCount, 15_690);
-  assert.equal(meta.uniqueIdCount, 15_690);
+  assert.equal(meta.cardCount, 15_703);
+  assert.equal(meta.uniqueIdCount, 15_703);
   assert.equal(meta.setCount, 329);
 
-  assert.equal(data.cards.length, 15_690);
-  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_690);
+  assert.equal(data.cards.length, 15_703);
+  assert.equal(new Set(data.cards.map((c) => c.id)).size, 15_703);
   assert.equal(data.sets.length, 329);
 
   const byId = new Map(data.cards.map((c) => [c.id, c]));
@@ -107,24 +107,26 @@ test('P6.7.24.2 artifact hashes, counts, 21 authorized associations, exclusions,
     assert.equal(card.associatedSetCodes, undefined, `Unexpected associatedSetCodes on excluded ${exId}`);
   }
 
-  // Unresolved sets must have zero associations added
+  // Unresolved sets must have zero unauthorized associations added
+  // (pb09-pb15-01 legitimately records originalSetCode: 'PB15' for the verified P6.7.24.8 PB09 reprint)
   for (const forbidden of ['PB15', 'PC02', 'PC05']) {
     assert.equal(
       data.cards.filter(
         (c) =>
-          c.originalSetCode === forbidden ||
-          (Array.isArray(c.associatedSetCodes) && c.associatedSetCodes.includes(forbidden))
+          !(forbidden === 'PB15' && c.id === 'pb09-pb15-01') &&
+          (c.originalSetCode === forbidden ||
+            (Array.isArray(c.associatedSetCodes) && c.associatedSetCodes.includes(forbidden)))
       ).length,
       0,
       `Forbidden association added for ${forbidden}`
     );
   }
 
-  // Total association-bearing records = 10 prior + 21 P6.7.24.2 + 7 P6.7.24.5 PB05 = 38
+  // Total association-bearing records = 10 prior + 21 P6.7.24.2 + 7 P6.7.24.5 PB05 + 8 P6.7.24.8 PB09 = 46
   const assocAll = data.cards.filter(
     (c) => c.originalSetCode || (Array.isArray(c.associatedSetCodes) && c.associatedSetCodes.length > 0)
   );
-  assert.equal(assocAll.length, 38);
+  assert.equal(assocAll.length, 46);
 
   // Unified set membership counts
   const counts = computeCardCountsBySetCode(data.cards);
@@ -132,7 +134,7 @@ test('P6.7.24.2 artifact hashes, counts, 21 authorized associations, exclusions,
   assert.equal(counts.get('PC06'), 8); // 2 native + 6 associated
   assert.equal(counts.get('PC07'), 8); // 2 native + 6 associated
   assert.equal(counts.get('PB05'), 11); // 1 native (D04) + 3 prior (D01-D03) + 7 BSC51 single-record reprints
-  assert.equal(counts.get('PB09'), 2); // 2 paired A/B faces (1 physical card)
+  assert.equal(counts.get('PB09'), 15); // 15 official face rows (12 physical cards: 4 native + 8 reprints)
   assert.equal(counts.get('PB27'), 1);
   assert.equal(counts.get('PB33'), 8); // 7 native (001-007) + 1 prior (bsc50-pb33-008)
   assert.equal(counts.get('PB02'), 10);
