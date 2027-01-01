@@ -3,6 +3,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import {
+  validateCatalogWideSafeguards,
+  validateProductSetMetadata,
+} from '../src/utils/importQualitySafeguards.ts';
+import {
+  isAuthorizedLegacyBlankJpProductSet,
+  isAuthorizedLegacyFeaturedCardInvalidSet,
+} from '../src/utils/legacySafeguardAllowlists.ts';
+
+/** Historical virtual/aggregator sets that carry jpName with 0 native cards and legacy placeholder featuredCardId. */
+const LEGACY_VIRTUAL_JP_SETS = new Set(['TOKENS', 'REVIVAL']);
 
 export const APPROVED_CATALOG_SHA256 =
   '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d';
@@ -72,6 +83,79 @@ function validateParsedCatalog(parsed, label) {
   if (brokenCount !== 0) {
     throw new Error(`[compressed-catalog] ${label}: expected 0 broken-artwork cards, got ${brokenCount}.`);
   }
+
+  // P6.7.24.16: Single-source-of-truth safeguards with exact identity-based legacy allowlists
+  // (122 exact pre-existing complete+unavailableFields IDs, 19 exact pre-existing PB39 Poporucha IDs).
+  // No newly added card can bypass either exception.
+  const wideResult = validateCatalogWideSafeguards(parsed.cards, {
+    allowLegacyCompleteWithUnavailable: true,
+    allowLegacyPb39IllustratorUnavailable: true,
+  });
+  if (!wideResult.ok || wideResult.errors.length > 0) {
+    const sample = wideResult.errors
+      .slice(0, 5)
+      .map((e) => `[${e.code}] ${e.target}: ${e.message}`)
+      .join('; ');
+    throw new Error(
+      `[compressed-catalog] ${label}: catalog-wide safeguards failed (${wideResult.errors.length} error(s)): ${sample}`
+    );
+  }
+
+  // Validate EVERY card-containing ProductSet (nativeCount > 0), including sets with blank jpName,
+  // plus every verified set with non-empty jpName (except exact 0-native legacy virtual aggregators).
+  const nativeCardCountsBySet = new Map();
+  for (const c of parsed.cards) {
+    const code = c?.setCode;
+    if (!code) continue;
+    nativeCardCountsBySet.set(code, (nativeCardCountsBySet.get(code) || 0) + 1);
+  }
+  const seenSetCodes = new Set();
+  for (const setObj of parsed.sets) {
+    const code = setObj?.setCode;
+    if (!code) {
+      throw new Error(`[compressed-catalog] ${label}: encountered ProductSet missing setCode.`);
+    }
+    if (seenSetCodes.has(code)) {
+      throw new Error(`[compressed-catalog] ${label}: duplicate ProductSet setCode "${code}".`);
+    }
+    seenSetCodes.add(code);
+
+    const hasVerifiedJpName = Boolean(setObj.jpName && String(setObj.jpName).trim());
+    const nativeCount = nativeCardCountsBySet.get(code) || 0;
+    if (nativeCount === 0 && LEGACY_VIRTUAL_JP_SETS.has(code)) continue;
+    if (nativeCount === 0 && !hasVerifiedJpName) continue;
+
+    const isLegacyBlankJp =
+      nativeCount > 0 && !hasVerifiedJpName && isAuthorizedLegacyBlankJpProductSet(code);
+    if (nativeCount > 0 && !hasVerifiedJpName && !isLegacyBlankJp) {
+      throw new Error(
+        `[compressed-catalog] ${label}: card-containing ProductSet "${code}" (native=${nativeCount}) is missing required jpName.`
+      );
+    }
+
+    const setRes = validateProductSetMetadata(setObj, parsed.cards, {
+      verifiedJpName: hasVerifiedJpName ? setObj.jpName : undefined,
+      isVerifiedSet: hasVerifiedJpName,
+    });
+    const blockingErrors = setRes.errors.filter((e) => {
+      if (
+        e.code === 'FEATURED_CARD_INVALID' &&
+        isAuthorizedLegacyFeaturedCardInvalidSet(code, setObj.featuredCardId)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (blockingErrors.length > 0) {
+      const sample = blockingErrors
+        .map((e) => `[${e.code}] ${e.target}: ${e.message}`)
+        .join('; ');
+      throw new Error(
+        `[compressed-catalog] ${label}: ProductSet "${code}" failed validation: ${sample}`
+      );
+    }
+  }
+
   return {
     cardCount: parsed.cards.length,
     uniqueIdCount: uniqueIds.size,

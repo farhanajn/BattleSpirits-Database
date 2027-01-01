@@ -122,6 +122,12 @@ export interface CardCompletenessHints {
     | 'confirmed_non_card'
     | 'uncertain_needs_review';
   wikiMatchConfidence?: number;
+  /** Direct evidence flags indicating official English availability or confirmed unavailability. */
+  verifiedOfficialEnglishName?: boolean;
+  verifiedOfficialEnglishEffect?: boolean;
+  officialEnglishNameUnavailableConfirmed?: boolean;
+  officialEnglishEffectUnavailableConfirmed?: boolean;
+  isCommunityEnglishSource?: boolean;
 }
 
 export interface EvaluatedCompleteness {
@@ -132,6 +138,8 @@ export interface EvaluatedCompleteness {
   metadataVerified: boolean;
   metadataStatus: CardMetadataStatus;
   completionStatus: CardCompletionStatus;
+  englishNameStatus?: import('../types/card.ts').EnglishAvailabilityStatus;
+  englishEffectStatus?: import('../types/card.ts').EnglishAvailabilityStatus;
   unavailableFields: string[];
   failedFields: string[];
   needsManualReview: boolean;
@@ -218,13 +226,108 @@ export function evaluateCardCompleteness(
     metadataVerified = true;
   }
 
-  const unavailableFields = Array.from(
-    new Set([
-      ...(artworkStatus === 'unavailable' ? ['artwork'] : []),
-      ...(effectStatus === 'unavailable' ? ['effectText'] : []),
-      ...(metadataStatus === 'unavailable' ? ['metadata'] : []),
-    ])
+  // Non-destructive unavailableFields merging:
+  // Preserve all existing entries unless there is direct evidence that a field became available.
+  const mergedUnavailable = new Set<string>(
+    Array.isArray(card.unavailableFields)
+      ? card.unavailableFields.map((f) => String(f || '').trim()).filter(Boolean)
+      : []
   );
+
+  if (artworkStatus === 'unavailable') {
+    mergedUnavailable.add('artwork');
+  } else if (artworkVerified && artRaw && !isPlaceholder) {
+    mergedUnavailable.delete('artwork');
+  }
+
+  if (effectStatus === 'unavailable') {
+    mergedUnavailable.add('effectText');
+  } else if (effectStatus === 'verified' || effectStatus === 'no_printed_effect') {
+    mergedUnavailable.delete('effectText');
+  }
+
+  if (metadataStatus === 'unavailable') {
+    mergedUnavailable.add('metadata');
+  } else if (metadataVerified) {
+    mergedUnavailable.delete('metadata');
+  }
+
+  // Official English availability fields are never silently erased without direct official evidence.
+  if (hints?.verifiedOfficialEnglishName === true) {
+    mergedUnavailable.delete('officialEnglishName');
+  } else if (hints?.officialEnglishNameUnavailableConfirmed === true) {
+    mergedUnavailable.add('officialEnglishName');
+  }
+
+  if (hints?.verifiedOfficialEnglishEffect === true) {
+    mergedUnavailable.delete('officialEnglishEffect');
+  } else if (hints?.officialEnglishEffectUnavailableConfirmed === true) {
+    mergedUnavailable.add('officialEnglishEffect');
+  }
+
+  // Explicit English availability states distinguishing all 6 statuses without guessing
+  const hasEnglishEffectText = hasRealEffects && !jpOnlyFallback;
+  const hasVerifiedJpEffect =
+    (hasRealEffects && jpOnlyFallback) ||
+    Boolean(hints?.hasJpEffectOnly) ||
+    Boolean(card.jpEffects && card.jpEffects.length > 0) ||
+    Boolean(card.jpEffect && card.jpEffect.trim());
+  const isCommunitySource = Boolean(
+    hints?.isCommunityEnglishSource || card.effectSource === 'community-wiki'
+  );
+
+  let englishEffectStatus: import('../types/card.ts').EnglishAvailabilityStatus | undefined;
+  if (hints?.verifiedOfficialEnglishEffect === true || (card.effectSource === 'official-en' && hasEnglishEffectText && !isCommunitySource)) {
+    englishEffectStatus = 'official_verified';
+  } else if (hasEnglishEffectText && isCommunitySource) {
+    englishEffectStatus = 'community_available';
+  } else if (card.effectSource === 'unknown') {
+    englishEffectStatus = 'provenance_uncertain';
+  } else if (hasVerifiedJpEffect && !hasEnglishEffectText) {
+    englishEffectStatus = 'jp_only_verified';
+  } else if (
+    hints?.officialEnglishEffectUnavailableConfirmed === true ||
+    mergedUnavailable.has('officialEnglishEffect')
+  ) {
+    englishEffectStatus = 'official_unavailable_confirmed';
+  } else if (card.englishEffectStatus) {
+    englishEffectStatus = card.englishEffectStatus;
+  } else {
+    englishEffectStatus = 'unresearched';
+  }
+
+  const trimmedName = String(card.name || '').trim();
+  const trimmedJpName = String(card.jpName || '').trim();
+  const hasLatinTranslatedName =
+    Boolean(trimmedName) &&
+    !JAPANESE_CHAR_RE.test(trimmedName) &&
+    (!trimmedJpName || trimmedName !== trimmedJpName);
+
+  let englishNameStatus: import('../types/card.ts').EnglishAvailabilityStatus | undefined;
+  if (hints?.verifiedOfficialEnglishName === true) {
+    englishNameStatus = 'official_verified';
+  } else if (card.englishNameStatus === 'official_verified' && !isCommunitySource) {
+    englishNameStatus = 'official_verified';
+  } else if (hasLatinTranslatedName && isCommunitySource) {
+    englishNameStatus = 'community_available';
+  } else if (card.effectSource === 'unknown' && hasLatinTranslatedName) {
+    englishNameStatus = 'provenance_uncertain';
+  } else if (trimmedJpName && (!trimmedName || JAPANESE_CHAR_RE.test(trimmedName))) {
+    englishNameStatus = mergedUnavailable.has('officialEnglishName')
+      ? 'official_unavailable_confirmed'
+      : 'jp_only_verified';
+  } else if (
+    hints?.officialEnglishNameUnavailableConfirmed === true ||
+    mergedUnavailable.has('officialEnglishName')
+  ) {
+    englishNameStatus = 'official_unavailable_confirmed';
+  } else if (card.englishNameStatus) {
+    englishNameStatus = card.englishNameStatus;
+  } else {
+    englishNameStatus = 'unresearched';
+  }
+
+  const unavailableFields = Array.from(mergedUnavailable);
 
   const failedFields = Array.from(
     new Set([
@@ -242,7 +345,7 @@ export function evaluateCardCompleteness(
   let completionStatus: CardCompletionStatus;
   if (isNonCard) {
     completionStatus = 'needs_review';
-  } else if (artworkVerified && effectVerified && metadataVerified) {
+  } else if (artworkVerified && effectVerified && metadataVerified && unavailableFields.length === 0) {
     completionStatus = 'complete';
   } else if (card.isWikiLoaded || artworkVerified || effectVerified) {
     completionStatus = 'partial';
@@ -258,6 +361,8 @@ export function evaluateCardCompleteness(
     metadataVerified,
     metadataStatus,
     completionStatus,
+    englishNameStatus,
+    englishEffectStatus,
     unavailableFields,
     failedFields,
     needsManualReview: isNonCard,

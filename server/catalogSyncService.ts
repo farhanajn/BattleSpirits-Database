@@ -28,6 +28,13 @@ import {
   type CatalogBackupScope,
   type CatalogImportBatchRecord,
 } from '../src/utils/catalogBackupAndRollback.ts';
+import {
+  ImportSafeguardError,
+  isAuthorizedLegacyCompleteUnavailable,
+  isAuthorizedLegacyPb39Illustrator,
+  validateTranslationProvenance,
+  validateVerificationHonesty,
+} from '../src/utils/importQualitySafeguards.ts';
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 import {
   classifyWikiPageBundle,
@@ -3517,6 +3524,72 @@ export function validateCatalogImport(
           'Reprocess to sanitize oversized title metadata.'
         );
       }
+
+      const safeguardViolation = checkImportSafeguards(entry);
+      if (safeguardViolation) {
+        return buildRejection(
+          safeguardViolation,
+          'invalid_or_unsafe',
+          false,
+          'Fix provenance, artwork verification, or duplicate set associations before importing.'
+        );
+      }
+      return null;
+    };
+
+    // P6.7.24.16: OFFICIAL_EN_EFFECT_FALSELY_CLAIMED and OFFICIAL_EN_NAME_FALSELY_CLAIMED are now
+    // strictly enforced in the runtime import gate after non-destructive Wiki hydration preserves them.
+    const STRICT_PROVENANCE_ERROR_CODES = new Set([
+      'COMMUNITY_LABELED_OFFICIAL',
+      'COMMUNITY_LANGUAGE_MISMATCH',
+      'OFFICIAL_JP_LANGUAGE_MISMATCH',
+      'OFFICIAL_EN_LANGUAGE_MISMATCH',
+      'OFFICIAL_EN_EFFECT_FALSELY_CLAIMED',
+      'OFFICIAL_EN_NAME_FALSELY_CLAIMED',
+      'OFFICIAL_EN_NOT_RELEASED',
+      'JP_NAME_OVERWRITTEN',
+      'JP_EFFECTS_OVERWRITTEN',
+      'JP_FLAVOR_OVERWRITTEN',
+      'DISPLAY_NAME_EMPTY',
+    ]);
+
+    const checkImportSafeguards = (targetEntry: DiscoveredCardEntry): string | null => {
+      if (Array.isArray(targetEntry.card.associatedSetCodes)) {
+        const upper = targetEntry.card.associatedSetCodes.map((s) => String(s || '').trim().toUpperCase());
+        if (new Set(upper).size !== upper.length) {
+          return `[DUPLICATE_REPRINT_ASSOCIATION] Duplicate values in associatedSetCodes: [${targetEntry.card.associatedSetCodes.join(', ')}]`;
+        }
+      }
+      const honesty = validateVerificationHonesty(targetEntry.card);
+      const hardHonesty = honesty.errors.filter((e) => {
+        if (e.code === 'COMPLETION_CONTRADICTS_UNAVAILABLE' && isAuthorizedLegacyCompleteUnavailable(targetEntry.card)) {
+          return false;
+        }
+        if (e.code === 'ILLUSTRATOR_STATUS_CONTRADICTION' && isAuthorizedLegacyPb39Illustrator(targetEntry.card)) {
+          return false;
+        }
+        return true;
+      });
+      if (hardHonesty.length > 0) {
+        return `[${hardHonesty[0].code}] ${hardHonesty[0].message}`;
+      }
+      const previousCard = targetEntry.matchedExistingId
+        ? state.importedCards[targetEntry.matchedExistingId]
+        : undefined;
+      const prov = validateTranslationProvenance(targetEntry.card, { previousCard });
+      const hardProv = prov.errors.filter((e) => {
+        if (STRICT_PROVENANCE_ERROR_CODES.has(e.code)) return true;
+        if (
+          (e.code === 'MISSING_EFFECT_LANGUAGE' || e.code === 'MISSING_EFFECT_PROVENANCE') &&
+          Boolean(targetEntry.card.isWikiLoaded)
+        ) {
+          return true;
+        }
+        return false;
+      });
+      if (hardProv.length > 0) {
+        return `[${hardProv[0].code}] ${hardProv[0].message}`;
+      }
       return null;
     };
 
@@ -3534,6 +3607,20 @@ export function validateCatalogImport(
       selectedSetCodes.add(entry.sourceSetCode);
     } else if (entry.classification === 'updated_metadata') {
       if ((includeApprovedUpdates && entry.approvedForImport) || explicitListProvided) {
+        const safeguardViolation = checkImportSafeguards(entry);
+        if (safeguardViolation) {
+          skippedInvalid++;
+          warnings.push(`${safeguardViolation}: ${entry.discoveryKey}`);
+          rejectedCards.push(
+            buildRejection(
+              safeguardViolation,
+              'invalid_or_unsafe',
+              false,
+              'Fix provenance, artwork verification, or duplicate set associations before applying metadata update.'
+            )
+          );
+          continue;
+        }
         willUpdateMetadata++;
         selectedKeys.push(entry.discoveryKey);
         selectedSetCodes.add(entry.sourceSetCode);
@@ -3939,6 +4026,8 @@ export function executeCatalogImport(
     databaseId?: string;
     roundIndex?: number;
     previousBatchId?: string;
+    /** Explicit opt-in required to skip invalid entries and commit the remaining valid batch. Defaults to false (atomic batch rejection). */
+    allowPartialImport?: boolean;
   },
   deps?: CatalogDependencies
 ): ImportExecutionResult {
@@ -3951,6 +4040,22 @@ export function executeCatalogImport(
   const resolvedStatePath = resolveStateFilePath(deps?.stateFilePath);
   const state = getActiveCatalogState(resolvedStatePath);
   const validation = validateCatalogImport(options, deps);
+
+  // P6.7.24.16: Default to atomic batch rejection if ANY candidate record failed safeguard/safety checks.
+  const safeguardRejections = validation.rejectedCards.filter(
+    (r) => r.diagnosticCategory === 'invalid_or_unsafe'
+  );
+  if (safeguardRejections.length > 0 && !options?.allowPartialImport) {
+    throw new ImportSafeguardError(
+      'executeCatalogImport',
+      safeguardRejections.map((r) => ({
+        code: 'IMPORT_BATCH_SAFEGUARD_VIOLATION',
+        target: r.discoveryKey || r.cardNumber || r.name,
+        message: r.reason,
+      }))
+    );
+  }
+
   const existingCards = getBaselineBsDatabaseCards(deps);
   const existingById = new Map(existingCards.map((c) => [c.id, c]));
 

@@ -16,6 +16,11 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  assertSafeguardPass,
+  validateCatalogWideSafeguards,
+  validateProductSetMetadata,
+} from './src/utils/importQualitySafeguards.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2211,15 +2216,54 @@ async function main() {
     if (c.isRevival) revivalTotal++;
   }
 
+  const isPartialSetRun = Boolean(requestedSets && requestedSets.size > 0);
   const finalSets = fullDirectory.map((s) => {
     const sc = s.setCode.toUpperCase();
     const loadedCount =
       sc === 'TOKENS' ? tokenTotal : sc === 'REVIVAL' ? revivalTotal : countBySet.get(sc) || 0;
+    // P6.7.24.16: Never overwrite totalCardsInSet with a partial count during --sets runs.
+    const nextTotal = isPartialSetRun
+      ? s.totalCardsInSet || loadedCount
+      : loadedCount || s.totalCardsInSet;
     return {
       ...s,
-      totalCardsInSet: loadedCount || s.totalCardsInSet,
+      totalCardsInSet: nextTotal,
     };
   });
+
+  // P6.7.24.16: Run mandatory shared safeguards before writing public/cards.json.
+  assertSafeguardPass(
+    'download-data.js catalog-wide validation',
+    validateCatalogWideSafeguards(allFinalCards, {
+      allowLegacyCompleteWithUnavailable: true,
+      allowLegacyPb39IllustratorUnavailable: true,
+    })
+  );
+  const nativeCountsBySet = new Map();
+  for (const c of allFinalCards) {
+    const sc = String(c?.setCode || '').trim();
+    if (!sc) continue;
+    nativeCountsBySet.set(sc, (nativeCountsBySet.get(sc) || 0) + 1);
+  }
+  const LEGACY_VIRTUAL_JP_SETS = new Set(['TOKENS', 'REVIVAL']);
+  for (const setObj of finalSets) {
+    const code = String(setObj?.setCode || '').trim();
+    const nativeCount = nativeCountsBySet.get(code) || 0;
+    const hasJpName = Boolean(setObj?.jpName && String(setObj.jpName).trim());
+    if (nativeCount === 0 && (LEGACY_VIRTUAL_JP_SETS.has(code) || !hasJpName)) continue;
+    if (nativeCount > 0 && !hasJpName) {
+      throw new Error(
+        `[import-safeguards] download-data.js refused: card-containing ProductSet "${code}" is missing required jpName.`
+      );
+    }
+    assertSafeguardPass(
+      `download-data.js ProductSet(${code})`,
+      validateProductSetMetadata(setObj, allFinalCards, {
+        isVerifiedSet: true,
+        manifestIsComplete: !isPartialSetRun,
+      })
+    );
+  }
 
   console.log('5/5 Writing normalized public/cards.json...');
   const payload = {

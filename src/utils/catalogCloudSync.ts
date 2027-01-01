@@ -51,6 +51,15 @@ import {
 } from './cardFilterNormalization';
 import { isPlaceholderArtworkUrl } from './cardCompletion';
 import {
+  ImportSafeguardError,
+  isAuthorizedLegacyCompleteUnavailable,
+  isAuthorizedLegacyPb39Illustrator,
+  type SafeguardIssue,
+  validateProductSetMetadata,
+  validateTranslationProvenance,
+  validateVerificationHonesty,
+} from './importQualitySafeguards';
+import {
   clearPublishedCatalogCooldown,
   guardFirestoreWrite,
   isCloudQuotaCooldownActive,
@@ -974,6 +983,8 @@ export interface PublishCatalogOptions {
   previousBatchId?: string;
   projectId?: string;
   databaseId?: string;
+  /** Optional full baseline card list used to validate ProductSet.featuredCardId resolution on incremental publishes. */
+  existingCatalogCards?: readonly BattleSpiritsCard[];
   adapter?: PublishCatalogFirestoreAdapter;
   invalidateServerCache?: (payload: {
     upsertSets: ProductSet[];
@@ -1071,6 +1082,89 @@ export async function publishCatalogAdditionsToFirestore(
     throw new Error(
       'Cloud sync refused: expectedBackupScope must contain valid inspectedSetIds and inspectedCardIds arrays.'
     );
+  }
+
+  // P6.7.24.16: Fail-closed safeguard validation of the COMPLETE card & ProductSet payload
+  // strictly BEFORE any Firestore lookup or writeBatch/setDoc/updateDoc call.
+  // Intra-batch ID collisions continue to be isolated fail-closed via hasIntraBatchCardIdentityCollision.
+  const payloadSafeguardErrors: SafeguardIssue[] = [];
+  for (const c of cards) {
+    const targetId = String(c?.id || c?.cardNumber || 'unknown');
+
+    if (Array.isArray(c.associatedSetCodes)) {
+      const upper = c.associatedSetCodes.map((s) => String(s || '').trim().toUpperCase());
+      if (new Set(upper).size !== upper.length) {
+        payloadSafeguardErrors.push({
+          code: 'DUPLICATE_REPRINT_ASSOCIATION',
+          target: targetId,
+          message: `Duplicate values in associatedSetCodes: [${c.associatedSetCodes.join(', ')}].`,
+        });
+      }
+    }
+
+    const honesty = validateVerificationHonesty(c);
+    for (const err of honesty.errors) {
+      if (
+        err.code === 'COMPLETION_CONTRADICTS_UNAVAILABLE' &&
+        isAuthorizedLegacyCompleteUnavailable(c)
+      ) {
+        continue;
+      }
+      if (
+        err.code === 'ILLUSTRATOR_STATUS_CONTRADICTION' &&
+        isAuthorizedLegacyPb39Illustrator(c)
+      ) {
+        continue;
+      }
+      payloadSafeguardErrors.push(err);
+    }
+
+    const prov = validateTranslationProvenance(c);
+    for (const err of prov.errors) {
+      // Allow unhydrated synthetic fixtures only when no effectSource is set and no community URL is present,
+      // while strictly blocking all false claims, language mismatches, overwrites, and empty display names.
+      if (
+        (err.code === 'MISSING_EFFECT_LANGUAGE' || err.code === 'MISSING_EFFECT_PROVENANCE') &&
+        !c.isWikiLoaded &&
+        !c.effectSource &&
+        !c.wikiUrl
+      ) {
+        continue;
+      }
+      payloadSafeguardErrors.push(err);
+    }
+  }
+
+  const validationCatalogMap = new Map<string, BattleSpiritsCard>();
+  for (const c of options?.existingCatalogCards || []) {
+    validationCatalogMap.set(c.id, c);
+  }
+  for (const c of cards) {
+    if (!validationCatalogMap.has(c.id)) {
+      validationCatalogMap.set(c.id, c);
+    }
+  }
+  const validationCatalog = Array.from(validationCatalogMap.values());
+  for (const s of sets) {
+    const setRes = validateProductSetMetadata(s, validationCatalog, {
+      isLegacyPlaceholder: !s.featuredCardId && !s.jpName,
+    });
+    for (const err of setRes.errors) {
+      // On incremental publishes without existingCatalogCards, featuredCardId may already exist in Firestore
+      // rather than inside this delta batch; still reject duplicate matches inside the batch and all other errors.
+      if (
+        err.code === 'FEATURED_CARD_INVALID' &&
+        !options?.existingCatalogCards &&
+        /resolved to 0 records/.test(err.message)
+      ) {
+        continue;
+      }
+      payloadSafeguardErrors.push(err);
+    }
+  }
+
+  if (payloadSafeguardErrors.length > 0) {
+    throw new ImportSafeguardError('publishCatalogAdditionsToFirestore', payloadSafeguardErrors);
   }
 
   const safeAdminUid = sanitizeFirestoreId(rawAdminUid, 'admin');

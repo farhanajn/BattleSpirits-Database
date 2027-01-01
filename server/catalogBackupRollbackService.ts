@@ -442,6 +442,26 @@ export async function executeRuntimeCatalogRollback(params: {
       }
     }
   }
+  // P6.7.24.16: Ensure rollback only restores an exact backup bound to the recorded batch lineage
+  // and cannot be repurposed as an alternate path to ingest unverified catalog records.
+  if (backupBundle && batch!.backupId && backupBundle.backupId !== batch!.backupId) {
+    appendRejectedAudit(
+      `Rollback refused: backup "${backupBundle.backupId}" does not match batch "${params.batchId}" recorded backup "${batch!.backupId}".`,
+      400,
+      backupBundle
+    );
+  }
+  if (
+    backupBundle &&
+    batch!.backupSha256 &&
+    backupBundle.manifest?.payloadSha256?.toLowerCase() !== batch!.backupSha256.toLowerCase()
+  ) {
+    appendRejectedAudit(
+      `Rollback refused: backup payload SHA-256 does not match batch "${params.batchId}" recorded backupSha256.`,
+      400,
+      backupBundle
+    );
+  }
 
   const plan = await planSelectiveCatalogRollback({
     request: {

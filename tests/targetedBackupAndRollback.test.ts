@@ -91,6 +91,9 @@ function makeCard(overrides: Partial<BattleSpiritsCard> & { id: string; setCode:
     families: overrides.families || ['Astral Dragon'],
     symbols: overrides.symbols || { Red: 1 },
     effects: overrides.effects || [{ timing: 'Lv1·Lv2', text: 'Test effect.' }],
+    effectLanguage: overrides.effectLanguage || 'en',
+    effectSource: overrides.effectSource || 'community-wiki',
+    unavailableFields: overrides.unavailableFields || ['officialEnglishEffect', 'officialEnglishName'],
     keywords: overrides.keywords || [],
     flavorText: overrides.flavorText || '',
     illustrator: overrides.illustrator || 'Test Illustrator',
@@ -118,7 +121,7 @@ function makeSet(setCode: string): ProductSet {
     colors: ['Red'],
     blockLabel: '26R',
     tagline: '',
-    featuredCardId: '',
+    featuredCardId: `${setCode.toLowerCase()}-001`,
     totalCardsInSet: 40,
     wikiUrl: `https://battle-spirits.fandom.com/wiki/${setCode}`,
   };

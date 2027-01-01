@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
+import { isCommunityWikiUrl } from '../src/utils/importQualitySafeguards.ts';
 import type {
   BattleSpiritsCard,
   BattleSymbolKind,
@@ -2782,14 +2783,48 @@ export function hydrateCardFromWikitext(
 
   const hasJpOnlyEffects =
     effects.length > 0 && hasJapaneseOnlyEffects(effects);
+  const preserveOfficialEn =
+    base.effectSource === 'official-en' &&
+    base.englishEffectStatus === 'official_verified';
   const effectLanguage: BattleSpiritsCard['effectLanguage'] =
-    effects.length > 0 ? (hasJpOnlyEffects ? 'ja' : 'en') : base.effectLanguage;
+    effects.length > 0
+      ? hasJpOnlyEffects
+        ? 'ja'
+        : preserveOfficialEn
+        ? base.effectLanguage || 'en'
+        : 'en'
+      : base.effectLanguage;
   const effectSource: BattleSpiritsCard['effectSource'] =
     effects.length > 0
       ? hasJpOnlyEffects
         ? 'official-bandai-jp'
+        : preserveOfficialEn
+        ? 'official-en'
         : 'community-wiki'
       : base.effectSource;
+
+  const isCommunityEnHydration =
+    effectSource === 'community-wiki' && effects.length > 0 && !hasJpOnlyEffects;
+  const wikiIsCommunity = isCommunityWikiUrl(base.wikiUrl);
+  const hasCommunityTranslatedName =
+    Boolean(resolvedName && jpName && resolvedName !== jpName) &&
+    !/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(resolvedName) &&
+    base.englishNameStatus !== 'official_verified';
+  const markOfficialEnNameUnavailable =
+    (isCommunityEnHydration || base.effectSource === 'community-wiki' || wikiIsCommunity) &&
+    hasCommunityTranslatedName;
+
+  const preservedUnavailable = new Set<string>(
+    Array.isArray(base.unavailableFields)
+      ? base.unavailableFields.map((f) => String(f || '').trim()).filter(Boolean)
+      : []
+  );
+  if (isCommunityEnHydration) {
+    preservedUnavailable.add('officialEnglishEffect');
+  }
+  if (markOfficialEnNameUnavailable) {
+    preservedUnavailable.add('officialEnglishName');
+  }
 
   const hydratedDraft: BattleSpiritsCard = {
     ...base,
@@ -2814,6 +2849,7 @@ export function hydrateCardFromWikitext(
     jpEffects: base.jpEffects,
     effectLanguage,
     effectSource,
+    unavailableFields: Array.from(preservedUnavailable),
     keywords: Array.from(new Set([...keywordsRaw, ...(base.keywords || [])])),
     flavorText,
     illustrator,
@@ -2830,13 +2866,25 @@ export function hydrateCardFromWikitext(
     hasCardTable: true,
     hasNoPrintedEffectCategory,
     hasJpEffectOnly,
+    isCommunityEnglishSource: isCommunityEnHydration || wikiIsCommunity,
+    verifiedOfficialEnglishEffect: preserveOfficialEn ? true : undefined,
+    verifiedOfficialEnglishName: base.englishNameStatus === 'official_verified' ? true : undefined,
+    officialEnglishEffectUnavailableConfirmed: isCommunityEnHydration ? true : undefined,
+    officialEnglishNameUnavailableConfirmed: markOfficialEnNameUnavailable ? true : undefined,
     wikiMatchConfidence: 100,
     ...(primaryArtUrl ? {} : { artworkFailureReason: 'missing' }),
   });
 
+  // Never claim completionStatus="complete" if unavailableFields is non-empty after non-destructive merge
+  const safeCompletionStatus =
+    completeness.completionStatus === 'complete' && completeness.unavailableFields.length > 0
+      ? 'partial'
+      : completeness.completionStatus;
+
   return {
     ...hydratedDraft,
     ...completeness,
+    completionStatus: safeCompletionStatus,
     recordSaved: true,
   };
 }

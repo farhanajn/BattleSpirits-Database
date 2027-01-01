@@ -16,6 +16,14 @@ import {
 } from '../src/utils/cardCompletion.ts';
 import { isValidManualArtworkUrl } from '../src/utils/ManualWikiMapping.ts';
 import {
+  ImportSafeguardError,
+  isAuthorizedLegacyCompleteUnavailable,
+  isAuthorizedLegacyPb39Illustrator,
+  type SafeguardIssue,
+  validateTranslationProvenance,
+  validateVerificationHonesty,
+} from '../src/utils/importQualitySafeguards.ts';
+import {
   batchFetchWikiPages,
   batchVerifyWikiFilesExist,
   cleanWikitextInline,
@@ -709,6 +717,9 @@ function mergeArtworkOnlyCardFields(
     } else {
       delete merged.galleryImages;
     }
+  }
+  if (updates.artworkVerified && Array.isArray(merged.unavailableFields) && merged.unavailableFields.includes('artwork')) {
+    merged.unavailableFields = merged.unavailableFields.filter((f) => f !== 'artwork');
   }
   return merged;
 }
@@ -1754,6 +1765,47 @@ async function runStrictArtworkOnlyRepairBatch(params: {
       updated.completionStatus !== original.completionStatus;
 
     if (permittedFieldChanged) {
+      const origProvCodes = new Set(
+        validateTranslationProvenance(original).errors.map((e) => e.code)
+      );
+      const repairErrors: SafeguardIssue[] = [];
+      if (Array.isArray(updated.associatedSetCodes)) {
+        const upper = updated.associatedSetCodes.map((s) => String(s || '').trim().toUpperCase());
+        if (new Set(upper).size !== upper.length) {
+          repairErrors.push({
+            code: 'DUPLICATE_REPRINT_ASSOCIATION',
+            target: updated.id,
+            message: `Duplicate values in associatedSetCodes: [${updated.associatedSetCodes.join(', ')}].`,
+          });
+        }
+      }
+      const honesty = validateVerificationHonesty(updated);
+      for (const err of honesty.errors) {
+        if (err.code === 'COMPLETION_CONTRADICTS_UNAVAILABLE' && isAuthorizedLegacyCompleteUnavailable(updated)) {
+          continue;
+        }
+        if (err.code === 'ILLUSTRATOR_STATUS_CONTRADICTION' && isAuthorizedLegacyPb39Illustrator(updated)) {
+          continue;
+        }
+        repairErrors.push(err);
+      }
+      const prov = validateTranslationProvenance(updated, { previousCard: original });
+      const PREEXISTING_ONLY_CODES = new Set([
+        'MISSING_EFFECT_LANGUAGE',
+        'MISSING_EFFECT_PROVENANCE',
+        'OFFICIAL_EN_NAME_FALSELY_CLAIMED',
+        'OFFICIAL_EN_EFFECT_FALSELY_CLAIMED',
+      ]);
+      for (const err of prov.errors) {
+        if (PREEXISTING_ONLY_CODES.has(err.code) && origProvCodes.has(err.code)) {
+          continue;
+        }
+        repairErrors.push(err);
+      }
+      if (repairErrors.length > 0) {
+        throw new ImportSafeguardError('runCatalogRepairBatch (artwork_only)', repairErrors);
+      }
+
       const pubIdx = publicIndexById.get(updated.id);
       if (publicPayload && pubIdx !== undefined) {
         publicPayload.cards[pubIdx] = updated;
@@ -2219,6 +2271,16 @@ export async function runCatalogRepairBatch(
           isWikiLoaded: true,
           effectStatus: hydrated.effectStatus,
           effectVerified: hydrated.effectVerified,
+          effectLanguage: hydrated.effectLanguage ?? working.effectLanguage,
+          effectSource: hydrated.effectSource ?? working.effectSource,
+          englishNameStatus: hydrated.englishNameStatus ?? working.englishNameStatus,
+          englishEffectStatus: hydrated.englishEffectStatus ?? working.englishEffectStatus,
+          unavailableFields: Array.from(
+            new Set([
+              ...(working.unavailableFields || []),
+              ...(hydrated.unavailableFields || []),
+            ])
+          ),
         };
       }
     } else {
@@ -2368,6 +2430,49 @@ export async function runCatalogRepairBatch(
       repairState.stats.stillUnresolved++;
     }
     updatedCards.push(updated);
+
+    if (didRepair || cardSubstantivelyChanged) {
+      const origProvCodes = new Set(
+        validateTranslationProvenance(original).errors.map((e) => e.code)
+      );
+      const repairErrors: SafeguardIssue[] = [];
+      if (Array.isArray(updated.associatedSetCodes)) {
+        const upper = updated.associatedSetCodes.map((s) => String(s || '').trim().toUpperCase());
+        if (new Set(upper).size !== upper.length) {
+          repairErrors.push({
+            code: 'DUPLICATE_REPRINT_ASSOCIATION',
+            target: updated.id,
+            message: `Duplicate values in associatedSetCodes: [${updated.associatedSetCodes.join(', ')}].`,
+          });
+        }
+      }
+      const honesty = validateVerificationHonesty(updated);
+      for (const err of honesty.errors) {
+        if (err.code === 'COMPLETION_CONTRADICTS_UNAVAILABLE' && isAuthorizedLegacyCompleteUnavailable(updated)) {
+          continue;
+        }
+        if (err.code === 'ILLUSTRATOR_STATUS_CONTRADICTION' && isAuthorizedLegacyPb39Illustrator(updated)) {
+          continue;
+        }
+        repairErrors.push(err);
+      }
+      const prov = validateTranslationProvenance(updated, { previousCard: original });
+      const PREEXISTING_ONLY_CODES = new Set([
+        'MISSING_EFFECT_LANGUAGE',
+        'MISSING_EFFECT_PROVENANCE',
+        'OFFICIAL_EN_NAME_FALSELY_CLAIMED',
+        'OFFICIAL_EN_EFFECT_FALSELY_CLAIMED',
+      ]);
+      for (const err of prov.errors) {
+        if (PREEXISTING_ONLY_CODES.has(err.code) && origProvCodes.has(err.code)) {
+          continue;
+        }
+        repairErrors.push(err);
+      }
+      if (repairErrors.length > 0) {
+        throw new ImportSafeguardError('runCatalogRepairBatch', repairErrors);
+      }
+    }
 
     // Write back into publicPayload & state.importedCards ONLY when substantive repair/changes occurred
     const pubIdx = publicIndexById.get(updated.id);

@@ -315,7 +315,9 @@ test('3. Missing artwork only, missing effect only, and both missing repair clea
   assert.equal(res.stats.repairedEffects, 2);
 
   const afterAudit = await auditCatalogRecords({ verifyArtworkOnline: true }, deps);
-  assert.equal(afterAudit.completeVerifiedCount, 3);
+  // Community-wiki cards honestly keep officialEnglishName/officialEnglishEffect in unavailableFields,
+  // so evaluateCardCompleteness classifies them as 'partial' rather than falsely claiming 'complete'.
+  assert.equal(afterAudit.completeVerifiedCount, 0);
   assert.equal(afterAudit.categories.missingArtworkUrl, 0);
   assert.equal(afterAudit.categories.placeholderArtwork, 0);
   assert.equal(afterAudit.categories.missingEffectText, 0);
@@ -451,7 +453,9 @@ test('4. Johnny Bepp (26RCB02-057 vs SD50-CP01) prevents cross-edition false hyd
   assert.equal(wyvern.artworkImage, '/api/wiki/image?file=BS50-RV012.png');
   assert.equal(wyvern.artworkVerified, true);
   assert.equal(wyvern.effectVerified, true);
-  assert.equal(wyvern.completionStatus, 'complete');
+  assert.equal(wyvern.completionStatus, 'partial');
+  assert.ok(wyvern.unavailableFields?.includes('officialEnglishEffect'));
+  assert.ok(wyvern.unavailableFields?.includes('officialEnglishName'));
 });
 
 test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable checkpointing & rejected recovery', async () => {
@@ -517,6 +521,9 @@ test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable ch
             name: 'Recovered Promo',
             wikiTitle: 'Recovered Promo',
             artworkImage: '/api/wiki/image?file=BS72-100.png',
+            effectLanguage: 'en',
+            effectSource: 'community-wiki',
+            unavailableFields: ['officialEnglishEffect', 'officialEnglishName'],
           }),
           sourceSetCode: 'BS72',
           sourceWikiTitle: 'Recovered Promo',
@@ -649,14 +656,18 @@ test('5. ManualWikiMapping preservation, vanilla no_printed_effect, resumable ch
     );
     assert.equal(manualCard.effects[0].text, '[Lv1] Enriched effect while preserving manual art.');
     assert.deepEqual(manualCard.families, ['Astral Dragon']);
-    assert.equal(manualCard.completionStatus, 'complete');
+    assert.equal(manualCard.artworkVerified, true);
+    assert.equal(manualCard.effectVerified, true);
+    assert.equal(manualCard.completionStatus, 'partial');
+    assert.ok(manualCard.unavailableFields?.includes('officialEnglishEffect'));
 
     const vanilla = persisted.cards.find((c) => c.id === 'bs01-009')!;
     assert.equal(vanilla.effects.length, 0);
     assert.equal(vanilla.effectStatus, 'no_printed_effect');
     assert.equal(vanilla.effectVerified, true);
     assert.equal(vanilla.artworkStatus, 'verified');
-    assert.equal(vanilla.completionStatus, 'complete');
+    assert.equal(vanilla.completionStatus, 'partial');
+    assert.ok(vanilla.unavailableFields?.includes('officialEnglishName'));
 
     // Non-card page in discoveredCards is marked needsManualReview and not imported
     const savedState = loadCatalogScanState(env.stateFilePath);
@@ -1131,11 +1142,15 @@ test('12. artwork_only strictly changes only the 5 permitted fields, skips full 
     );
     assert.equal(afterManual.artworkVerified, true);
 
-    // Every non-permitted field remains deeply identical
-    assert.deepEqual(
-      omitPermittedArtworkFields(afterMissing),
-      omitPermittedArtworkFields(originalMissingArtCard)
-    );
+    // Resolved artwork is removed from unavailableFields so completionStatus='complete' stays honest
+    assert.deepEqual(afterMissing.unavailableFields, []);
+
+    // Every other non-permitted field remains deeply identical
+    const afterOmitted = omitPermittedArtworkFields(afterMissing);
+    const origOmitted = omitPermittedArtworkFields(originalMissingArtCard);
+    delete afterOmitted.unavailableFields;
+    delete origOmitted.unavailableFields;
+    assert.deepEqual(afterOmitted, origOmitted);
     assert.deepEqual(
       omitPermittedArtworkFields(afterGallery),
       omitPermittedArtworkFields(originalVerifiedWithBadGallery)

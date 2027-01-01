@@ -80,6 +80,14 @@ export type CardCompletionStatus =
   | 'incomplete'
   | 'needs_review';
 
+export type EnglishAvailabilityStatus =
+  | 'official_verified'
+  | 'community_available'
+  | 'jp_only_verified'
+  | 'official_unavailable_confirmed'
+  | 'unresearched'
+  | 'provenance_uncertain';
+
 export interface BattleSpiritsCard {
   id: string;
   cardNumber: string;
@@ -139,6 +147,8 @@ export interface BattleSpiritsCard {
   }[];
   effectLanguage?: 'en' | 'ja';
   effectSource?: 'community-wiki' | 'official-bandai-jp' | 'official-en' | 'unknown';
+  englishNameStatus?: EnglishAvailabilityStatus;
+  englishEffectStatus?: EnglishAvailabilityStatus;
   isWikiLoaded?: boolean;
   createdAt?: string | number;
   importedAt?: string | number;
