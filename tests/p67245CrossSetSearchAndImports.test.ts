@@ -18,15 +18,15 @@ const ROOT = process.cwd();
 const CATALOG_GZ = path.join(ROOT, 'public', 'cards.json.gz');
 const CATALOG_META = path.join(ROOT, 'public', 'cards.json.gz.meta.json');
 
-const EXPECTED_GZIP_BYTES = 4_628_931;
+const EXPECTED_GZIP_BYTES = 4_628_947;
 const EXPECTED_GZIP_SHA256 =
-  'e4103f3ccfb4e0e2aa9d0bd134fe43c74d57ce7c7f226c7f30222c8316f05d85';
-const EXPECTED_RAW_BYTES = 36_123_900;
+  'fe6120afee965cc24b3dcfe311b35291bd8c872cb35c0a12f006ff4d9df27e57';
+const EXPECTED_RAW_BYTES = 36_123_990;
 const EXPECTED_RAW_SHA256 =
-  '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d';
+  'a143437177fb2be1955e28d7c13d3817d9eb594c9eff7029afd1f9c66c7013b3';
 const EXPECTED_META_BYTES = 425;
 const EXPECTED_META_SHA256 =
-  'e2d2e5a432bba869471f7cb4333e8568c5870d387e093217733f60163687fccf';
+  '37c0682424126c687daecbd2a61f69c0994ee4c81f11742f23c2d468cdf9dd05';
 
 function sha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -147,12 +147,22 @@ test('P6.7.24.5 catalog integrity, 8 new native cards, PB05/PB33 metadata, and 7
     assert.deepEqual(c.associatedSetCodes, ['PB05']);
   }
 
-  // Multi-record candidates and Revival-only records must remain untouched
+  // P6.7.24.20 owner-approved 3-record PB05 canonical reprint associations
+  for (const [id, expectedSet] of [
+    ['bs33-bs33-079', 'BS33'],
+    ['bsc51-bsc23-051', 'BSC51'],
+    ['bsc51-bsc33-cp02', 'BSC51'],
+  ] as const) {
+    const c = byId.get(id);
+    assert.ok(c, `Missing P6.7.24.20 target ${id}`);
+    assert.equal(c.setCode, expectedSet);
+    assert.equal(c.originalSetCode, undefined);
+    assert.deepEqual(c.associatedSetCodes, ['PB05']);
+  }
+
+  // Remaining SD58 duplicates and Revival-only records must remain untouched
   for (const untouchedId of [
-    'bs33-bs33-079',
-    'bsc51-bsc23-051',
     'sd58-bsc23-051',
-    'bsc51-bsc33-cp02',
     'sd58-bsc33-cp02',
     'pb48-pb48-rv002-rv',
     'bsc39-bsc39-rv002-rv',
@@ -167,7 +177,7 @@ test('P6.7.24.5 catalog integrity, 8 new native cards, PB05/PB33 metadata, and 7
 
   // Unified counts
   const counts = computeCardCountsBySetCode(data.cards);
-  assert.equal(counts.get('PB05'), 11);
+  assert.equal(counts.get('PB05'), 14);
   assert.equal(counts.get('PB33'), 8);
   assert.equal(counts.get('PB08'), 18); // untouched
 });
@@ -274,7 +284,7 @@ test('Cross-set reprint search: multi-associated reprint is never duplicated, un
   assert.ok(pb33All.some((c) => c.id === 'bsc50-pb33-008'));
 
   const pb05All = filterCatalogCards(data.cards, { ...BASE_FILTER, setCode: 'PB05' });
-  assert.equal(pb05All.length, 11);
+  assert.equal(pb05All.length, 14);
   assert.ok(pb05All.some((c) => c.id === 'pb05-pb05-d04'));
   assert.ok(pb05All.some((c) => c.id === 'bsc51-bsc18-010'));
   assert.ok(pb05All.some((c) => c.id === 'bsc51-pb05-d01'));

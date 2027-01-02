@@ -114,6 +114,10 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
     ['bsc51-bsc31-033', { setCode: 'BSC51', assoc: ['PB05'] }],
     ['bsc51-bsc31-x03', { setCode: 'BSC51', assoc: ['PB05'] }],
     ['bsc51-bsc33-037', { setCode: 'BSC51', assoc: ['PB05'] }],
+    // P6.7.24.20 owner-approved PB05 canonical reprint associations (3)
+    ['bs33-bs33-079', { setCode: 'BS33', assoc: ['PB05'] }],
+    ['bsc51-bsc23-051', { setCode: 'BSC51', assoc: ['PB05'] }],
+    ['bsc51-bsc33-cp02', { setCode: 'BSC51', assoc: ['PB05'] }],
   ]);
   const P67248_PB09_REPRINTS = new Map<string, string>([
     ['pb09-bsc23-cp02', 'BSC23'],
@@ -177,7 +181,7 @@ test('P6.7.17.5.6 catalog diff modifies only originalSetCode and associatedSetCo
   assert.deepEqual(modifiedIds.sort(), [...AUTHORIZED_FIVE_IDS].sort());
   assert.deepEqual(pb08AssocIds.sort(), [...AUTHORIZED_PB08_CB32_IDS].sort());
   assert.deepEqual(pb02AssocIds.sort(), [...AUTHORIZED_PB02_CB28_IDS].sort());
-  assert.equal(p67242Ids.length, 28);
+  assert.equal(p67242Ids.length, 31);
   assert.equal(p67248Ids.length, 8);
 
   // Protected offlineCardStore.ts unchanged

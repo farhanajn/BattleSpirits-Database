@@ -107,15 +107,15 @@ test('P6.7.15.6 self-contained catalog invariants hold for rarity distribution, 
   const meta = JSON.parse(fs.readFileSync(CATALOG_META, 'utf8'));
   const curById = new Map(cur.data.cards.map((c) => [c.id, c]));
 
-  assert.equal(cur.gz.length, 4_628_931);
+  assert.equal(cur.gz.length, 4_628_947);
   assert.equal(
     sha256(cur.gz),
-    'e4103f3ccfb4e0e2aa9d0bd134fe43c74d57ce7c7f226c7f30222c8316f05d85'
+    'fe6120afee965cc24b3dcfe311b35291bd8c872cb35c0a12f006ff4d9df27e57'
   );
-  assert.equal(cur.raw.length, 36_123_900);
+  assert.equal(cur.raw.length, 36_123_990);
   assert.equal(
     sha256(cur.raw),
-    '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d'
+    'a143437177fb2be1955e28d7c13d3817d9eb594c9eff7029afd1f9c66c7013b3'
   );
   assert.equal(meta.gzipSha256, sha256(cur.gz));
   assert.equal(meta.decompressedSha256, sha256(cur.raw));

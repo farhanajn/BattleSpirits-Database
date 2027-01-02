@@ -168,10 +168,10 @@ test('P6.7.11 self-contained approved English names, flavor text, and excluded P
   assert.equal(currentCatalog.cards.length, 15_703);
   assert.equal(currentById.size, 15_703);
   assert.equal(currentCatalog.sets.length, 329);
-  assert.equal(currentLoaded.raw.length, 36_123_900);
+  assert.equal(currentLoaded.raw.length, 36_123_990);
   assert.equal(
     sha256(currentLoaded.raw),
-    '12b4ceb330e98096d81a9ed6007c3bfe80283b64cdb3640cc1ffc9d94420643d'
+    'a143437177fb2be1955e28d7c13d3817d9eb594c9eff7029afd1f9c66c7013b3'
   );
 
   for (const [id, expectedName] of Object.entries(APPROVED_NAMES)) {
